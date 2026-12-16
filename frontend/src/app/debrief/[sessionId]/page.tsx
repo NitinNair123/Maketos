@@ -1,0 +1,973 @@
+"use client";
+
+import { use, useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  PersonaSelfMemory,
+  SessionStateResponse,
+  createBranchSession,
+  createFollowUpSession,
+  deleteSession,
+  fetchDebriefReport,
+  fetchSessionState,
+} from "@/lib/api";
+
+interface TrajectoryPoint {
+  turn_index: number;
+  speaker: string;
+  trust_score: number;
+  patience_score: number;
+  perceived_value_score: number;
+  reservation_price: number;
+}
+
+interface DebriefData {
+  outcome: string;
+  coaching_flags: string[];
+  what_went_well: { turn_index: number; quote: string; insight: string }[];
+  mistakes_and_missed_opportunities: {
+    turn_index: number;
+    quote: string;
+    what_went_wrong?: string;
+    insight?: string;
+  }[];
+  what_to_say_instead: {
+    turn_index: number;
+    original_quote: string;
+    better_response: string;
+    why_it_works: string;
+  }[];
+  earned_achievements: { id: string; title: string; reason: string }[];
+  behind_the_curtain: {
+    customer_archetype_revealed: string;
+    convertibility_truth: string;
+    unconvertible_reason: string | null;
+    budget_reality_vs_claim: {
+      product_list_price: number;
+      what_customer_claimed_budget: number | null;
+      initial_expected_price: number;
+      initial_reservation_price: number;
+      final_reservation_price: number;
+      actual_hard_budget_cap: number;
+      lowest_price_you_offered: number | null;
+    };
+    competitor_bluff_vs_truth: {
+      competitor_name: string | null;
+      claimed_competitor_price: number | null;
+      actual_competitor_price: number | null;
+      was_bluffing_lower: boolean;
+      competitor_mentioned_on_call?: boolean;
+    };
+    decision_authority_truth: {
+      authority_type: string;
+      final_decision_maker: string;
+      approval_truly_required: boolean;
+      was_using_stakeholder_as_fake_excuse: boolean;
+      stakeholder_mentioned_on_call?: boolean;
+    };
+    misconceptions_audit: {
+      initial_misconceptions: string[];
+      still_unresolved: string[];
+      resolved_by_you: string[];
+    };
+    persona_self_memory?: PersonaSelfMemory;
+    turn_by_turn_trajectory?: TrajectoryPoint[];
+  };
+}
+
+function outcomeBadgeClass(outcome: string): string {
+  if (outcome === "purchased") return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+  if (outcome === "disqualified_cleanly") return "border-sky-500/40 bg-sky-500/15 text-sky-300";
+  if (outcome === "hung_up") return "border-rose-500/40 bg-rose-500/15 text-rose-300";
+  return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+}
+
+function buildPolylinePoints(
+  points: TrajectoryPoint[],
+  accessor: (p: TrajectoryPoint) => number,
+  width: number,
+  height: number,
+  padX: number,
+  padY: number
+): string {
+  if (points.length === 0) return "";
+  const usableW = width - padX * 2;
+  const usableH = height - padY * 2;
+  return points
+    .map((pt, idx) => {
+      const x =
+        points.length === 1
+          ? padX + usableW / 2
+          : padX + (idx / (points.length - 1)) * usableW;
+      const clamped = Math.max(0, Math.min(100, accessor(pt)));
+      const y = padY + usableH - (clamped / 100) * usableH;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+function TrajectoryChart({ points }: { points: TrajectoryPoint[] }) {
+  // Keep one point per customer response (plus turn 0) to avoid duplicate paired snapshots
+  const customerPoints = points.filter((p) => p.speaker === "customer");
+  const series = customerPoints.length > 0 ? customerPoints : points;
+  if (series.length === 0) return null;
+
+  const width = 560;
+  const height = 170;
+  const padX = 28;
+  const padY = 18;
+  const usableW = width - padX * 2;
+  const usableH = height - padY * 2;
+
+  const trustLine = buildPolylinePoints(series, (p) => p.trust_score, width, height, padX, padY);
+  const patienceLine = buildPolylinePoints(series, (p) => p.patience_score, width, height, padX, padY);
+  const valueLine = buildPolylinePoints(series, (p) => p.perceived_value_score, width, height, padX, padY);
+
+  const first = series[0];
+  const last = series[series.length - 1];
+  const resDelta = Math.round(last.reservation_price - first.reservation_price);
+
+  return (
+    <div className="space-y-4">
+      {/* Legend + Delta summary */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[11px]">
+        <div className="flex flex-wrap items-center gap-3.5 text-zinc-300">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            Trust ({Math.round(first.trust_score)} → {Math.round(last.trust_score)})
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-400" />
+            Patience ({Math.round(first.patience_score)} → {Math.round(last.patience_score)})
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-violet-400" />
+            Perceived Value ({Math.round(first.perceived_value_score)} → {Math.round(last.perceived_value_score)})
+          </span>
+        </div>
+        <span
+          className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium ${
+            resDelta >= 0
+              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+              : "border-rose-500/25 bg-rose-500/10 text-rose-300"
+          }`}
+        >
+          Willingness to Pay: ₹{Math.round(first.reservation_price).toLocaleString("en-IN")} → ₹
+          {Math.round(last.reservation_price).toLocaleString("en-IN")} (
+          {resDelta >= 0 ? "+" : "-"}₹{Math.abs(resDelta).toLocaleString("en-IN")})
+        </span>
+      </div>
+
+      {/* Responsive SVG Line Chart */}
+      <div className="overflow-x-auto rounded-2xl border border-white/[0.06] bg-[#0a0b10] p-3">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          role="img"
+          aria-label="Turn-by-turn customer trust, patience, and perceived value trajectory"
+          className="h-44 w-full min-w-[320px]"
+        >
+          {[0, 25, 50, 75, 100].map((tick) => {
+            const y = padY + usableH - (tick / 100) * usableH;
+            return (
+              <g key={tick}>
+                <line
+                  x1={padX}
+                  y1={y}
+                  x2={width - padX}
+                  y2={y}
+                  stroke="rgba(255,255,255,0.06)"
+                  strokeDasharray={tick === 50 ? "3 3" : undefined}
+                />
+                <text
+                  x={padX - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  fill="#71717a"
+                  fontSize="9"
+                  fontFamily="monospace"
+                >
+                  {tick}
+                </text>
+              </g>
+            );
+          })}
+
+          {series.length > 1 && (
+            <>
+              <polyline fill="none" stroke="#34d399" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={trustLine} />
+              <polyline fill="none" stroke="#fbbf24" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={patienceLine} />
+              <polyline fill="none" stroke="#a78bfa" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" points={valueLine} />
+            </>
+          )}
+
+          {series.map((pt, idx) => {
+            const x =
+              series.length === 1
+                ? padX + usableW / 2
+                : padX + (idx / (series.length - 1)) * usableW;
+            const yTrust = padY + usableH - (Math.max(0, Math.min(100, pt.trust_score)) / 100) * usableH;
+            const yPat = padY + usableH - (Math.max(0, Math.min(100, pt.patience_score)) / 100) * usableH;
+            const yVal = padY + usableH - (Math.max(0, Math.min(100, pt.perceived_value_score)) / 100) * usableH;
+            return (
+              <g key={pt.turn_index}>
+                <circle cx={x} cy={yTrust} r="3" fill="#34d399" />
+                <circle cx={x} cy={yPat} r="3" fill="#fbbf24" />
+                <circle cx={x} cy={yVal} r="3" fill="#a78bfa" />
+                <text
+                  x={x}
+                  y={height - 3}
+                  textAnchor="middle"
+                  fill="#71717a"
+                  fontSize="9"
+                  fontFamily="monospace"
+                >
+                  T{pt.turn_index}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+export default function DebriefPage({ params }: { params: Promise<{ sessionId: string }> }) {
+  const { sessionId } = use(params);
+  const router = useRouter();
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const deletingRef = useRef<boolean>(false);
+  const deleteTitleId = useId();
+  const truthCaptionId = useId();
+
+  const [report, setReport] = useState<DebriefData | null>(null);
+  const [sessionDetails, setSessionDetails] = useState<SessionStateResponse | null>(null);
+  const [showTranscript, setShowTranscript] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isActiveSessionError, setIsActiveSessionError] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [launchingFollowUp, setLaunchingFollowUp] = useState<boolean>(false);
+  const [branchingTurn, setBranchingTurn] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const actionLockRef = useRef<boolean>(false);
+
+  const loadDebrief = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setIsActiveSessionError(false);
+    try {
+      const [data, sessionState] = await Promise.all([
+        fetchDebriefReport<DebriefData>(sessionId),
+        fetchSessionState(sessionId).catch(() => null),
+      ]);
+      setReport(data);
+      if (sessionState) setSessionDetails(sessionState);
+    } catch (e) {
+      const status = (e as { status?: number })?.status;
+      if (status === 409) setIsActiveSessionError(true);
+      setError(e instanceof Error ? e.message : "Failed to load debrief");
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void loadDebrief();
+  }, [loadDebrief]);
+
+  async function handleConfirmDelete() {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteSession(sessionId);
+      if (deleteDialogRef.current) {
+        deleteDialogRef.current.returnValue = "";
+        deleteDialogRef.current.close();
+      }
+      router.push("/");
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : "Could not delete session from local database. Please retry."
+      );
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  }
+
+  function resolveSafeVoiceStrategy(): string | null {
+    // Strictly preserve 0-credit Browser mode when parent session used browser fallback (or state unavailable)
+    if (!sessionDetails || sessionDetails.pinned_voice?.provider === "browser_fallback") {
+      return "silent_dev";
+    }
+    return null;
+  }
+
+  async function handleStartFollowUp() {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setLaunchingFollowUp(true);
+    setActionError(null);
+    try {
+      const followUp = await createFollowUpSession(sessionId, {
+        days_elapsed: 3,
+        voice_strategy: resolveSafeVoiceStrategy(),
+      });
+      try {
+        sessionStorage.setItem(`session_boot_${followUp.session_id}`, JSON.stringify(followUp));
+      } catch {
+        // Ignore storage quota errors; call page hydrates from GET /api/sessions/{id}
+      }
+      router.push(`/call/${followUp.session_id}`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not launch follow-up call. Please retry."
+      );
+      actionLockRef.current = false;
+      setLaunchingFollowUp(false);
+    }
+  }
+
+  async function handleRetryBranch(turnIndex: number) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setBranchingTurn(turnIndex);
+    setActionError(null);
+    try {
+      const branch = await createBranchSession(sessionId, {
+        branch_from_turn_index: turnIndex,
+        voice_strategy: resolveSafeVoiceStrategy(),
+      });
+      try {
+        sessionStorage.setItem(`session_boot_${branch.session_id}`, JSON.stringify(branch));
+      } catch {
+        // Ignore storage quota errors; call page hydrates from GET /api/sessions/{id}
+      }
+      router.push(`/call/${branch.session_id}`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not create practice branch. Please retry."
+      );
+      actionLockRef.current = false;
+      setBranchingTurn(null);
+    }
+  }
+
+  if (error) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center p-8 text-center">
+        <p role="alert" className="text-sm text-rose-300">
+          {error}
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          {isActiveSessionError && (
+            <Link
+              href={`/call/${sessionId}`}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              Return to Active Call
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadDebrief()}
+            className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+          >
+            Retry
+          </button>
+          <Link
+            href="/"
+            className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500"
+          >
+            Return Home
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (loading || !report) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center gap-3 p-12 text-center">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-violet-500/30 border-t-violet-400" />
+        <p className="text-sm text-zinc-400">Analyzing conversation against hidden customer psychology...</p>
+      </main>
+    );
+  }
+
+  const btc = report.behind_the_curtain;
+  const bud = btc.budget_reality_vs_claim;
+  const comp = btc.competitor_bluff_vs_truth;
+  const auth = btc.decision_authority_truth;
+  const misc = btc.misconceptions_audit;
+  const selfMemory = btc.persona_self_memory;
+  const trajectory = btc.turn_by_turn_trajectory || [];
+  const prospectName = sessionDetails?.lead_card?.full_name || "Prospect";
+  const prospectFirstName = prospectName.split(" ")[0];
+
+  return (
+    <div className="min-h-screen pb-16">
+      {/* Top Bar */}
+      <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#090a0f]/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+          <Link href="/" className="text-sm font-bold tracking-tight text-white">
+            SalesSim <span className="font-normal text-zinc-500">/ Debrief</span>
+          </Link>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                deleteDialogRef.current?.showModal();
+              }}
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20"
+            >
+              Delete Session
+            </button>
+            <Link
+              href="/"
+              className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110"
+            >
+              Next Customer →
+            </Link>
+          </div>
+        </div>
+      </nav>
+
+      <main className="mx-auto max-w-5xl space-y-7 px-5 pt-8">
+        {/* Outcome Hero */}
+        <header className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${outcomeBadgeClass(
+                report.outcome
+              )}`}
+            >
+              {report.outcome.replace(/_/g, " ")}
+            </span>
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs text-zinc-300">
+              Archetype: <strong className="text-white">{btc.customer_archetype_revealed}</strong>
+            </span>
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs capitalize text-zinc-400">
+              {btc.convertibility_truth.replace(/_/g, " ")}
+            </span>
+            {sessionDetails?.product?.name && (
+              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs text-zinc-400">
+                {sessionDetails.product.name}
+              </span>
+            )}
+            {sessionDetails?.is_practice_branch && (
+              <span className="rounded-full border border-sky-500/35 bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300">
+                Practice Branch · Turn #{sessionDetails.branch_from_turn_index ?? 0}
+              </span>
+            )}
+            {(sessionDetails?.call_number ?? 1) > 1 && !sessionDetails?.is_practice_branch && (
+              <span className="rounded-full border border-sky-500/35 bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300">
+                Follow-Up Call #{sessionDetails?.call_number}
+              </span>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Behind the Curtain &amp; Coaching Debrief
+            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              {sessionDetails?.is_practice_branch && sessionDetails.parent_session_id && (
+                <Link
+                  href={`/debrief/${sessionDetails.parent_session_id}`}
+                  className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+                >
+                  Original Debrief
+                </Link>
+              )}
+              <button
+                type="button"
+                disabled={launchingFollowUp || branchingTurn !== null}
+                onClick={handleStartFollowUp}
+                className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 px-4 py-2 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/25 active:scale-[0.98] disabled:opacity-50"
+              >
+                {launchingFollowUp ? (
+                  <>
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-sky-200/30 border-t-sky-200" />
+                    Dialing Follow-Up...
+                  </>
+                ) : (
+                  "Follow-Up Call (3 Days Later)"
+                )}
+              </button>
+            </div>
+          </div>
+          {actionError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200"
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="shrink-0 text-rose-300 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {report.coaching_flags && report.coaching_flags.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {report.coaching_flags.map((flag) => (
+                <span
+                  key={flag}
+                  className="rounded-md border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] text-violet-200"
+                >
+                  {flag.replace(/_/g, " ")}
+                </span>
+              ))}
+            </div>
+          )}
+          {btc.unconvertible_reason && (
+            <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              <strong>Unconvertible Lead Truth:</strong> {btc.unconvertible_reason}
+            </p>
+          )}
+        </header>
+
+        {/* Achievements */}
+        {report.earned_achievements.length > 0 && (
+          <section className="animate-fade-up rounded-3xl border border-emerald-500/25 bg-emerald-500/[0.06] p-5">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+              Skill Achievements Earned
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {report.earned_achievements.map((ach) => (
+                <div key={ach.id} className="rounded-2xl border border-emerald-500/20 bg-[#11121a]/90 p-4">
+                  <div className="text-sm font-bold text-white">{ach.title}</div>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">{ach.reason}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Behind the Curtain Truth Table */}
+        <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <h2 className="text-base font-bold text-white">Customer Claim vs. Hidden Reality</h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            What {prospectName} showed you on the call compared to their actual internal state.
+          </p>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby={truthCaptionId}
+            className="truth-table-wrapper mt-4 overflow-hidden rounded-2xl border border-white/[0.07]"
+          >
+            <table className="text-left text-xs">
+              <caption id={truthCaptionId} className="sr-only">
+                Comparison of what the customer claimed versus hidden ground truth
+              </caption>
+              <thead className="bg-[#0a0b10] text-[11px] uppercase tracking-wider text-zinc-400">
+                <tr>
+                  <th className="p-3.5 font-semibold">Dimension</th>
+                  <th className="p-3.5 font-semibold">What They Showed / Bluffed</th>
+                  <th className="p-3.5 font-semibold">Actual Hidden Truth</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                <tr className="bg-white/[0.01]">
+                  <th className="p-3.5 font-medium text-zinc-200">Budget &amp; Willingness</th>
+                  <td data-label="Customer Claim" className="p-3.5 text-amber-300">
+                    {bud.what_customer_claimed_budget != null
+                      ? `Claimed max ₹${bud.what_customer_claimed_budget.toLocaleString("en-IN")}`
+                      : "Withheld exact budget"}
+                  </td>
+                  <td data-label="Actual Truth" className="p-3.5 font-mono text-emerald-300">
+                    ₹{bud.initial_reservation_price.toLocaleString("en-IN")} → ₹
+                    {bud.final_reservation_price.toLocaleString("en-IN")} (Cap ₹
+                    {bud.actual_hard_budget_cap.toLocaleString("en-IN")})
+                  </td>
+                </tr>
+                <tr>
+                  <th className="p-3.5 font-medium text-zinc-200">Price Protection</th>
+                  <td data-label="List Price" className="p-3.5 font-mono text-zinc-300">
+                    List: ₹{bud.product_list_price.toLocaleString("en-IN")}
+                  </td>
+                  <td data-label="Your Lowest Offer" className="p-3.5 text-zinc-200">
+                    {bud.lowest_price_you_offered != null
+                      ? `Lowest offered: ₹${bud.lowest_price_you_offered.toLocaleString("en-IN")}`
+                      : "Held full list price"}
+                  </td>
+                </tr>
+                <tr className="bg-white/[0.01]">
+                  <th className="p-3.5 font-medium text-zinc-200">Competitor Comparison</th>
+                  <td
+                    data-label="Claimed Offer"
+                    className={`p-3.5 ${
+                      comp.competitor_mentioned_on_call === false ? "text-zinc-400" : "text-amber-300"
+                    }`}
+                  >
+                    {comp.competitor_mentioned_on_call === false ? (
+                      "Not brought up on call"
+                    ) : (
+                      <>
+                        {comp.competitor_name || "Alternative"} at{" "}
+                        {comp.claimed_competitor_price != null
+                          ? `₹${comp.claimed_competitor_price.toLocaleString("en-IN")}`
+                          : "unspecified"}
+                        {comp.was_bluffing_lower ? " (Bluff)" : ""}
+                      </>
+                    )}
+                  </td>
+                  <td data-label="Actual Offer" className="p-3.5 font-mono text-zinc-200">
+                    {comp.actual_competitor_price != null
+                      ? `${comp.competitor_name || "Actual"}: ₹${comp.actual_competitor_price.toLocaleString("en-IN")}`
+                      : "Not applicable / none"}
+                  </td>
+                </tr>
+                <tr>
+                  <th className="p-3.5 font-medium text-zinc-200">Decision Authority</th>
+                  <td
+                    data-label="Stated Authority"
+                    className={`p-3.5 ${
+                      auth.stakeholder_mentioned_on_call === false ? "text-zinc-400" : "text-zinc-300"
+                    }`}
+                  >
+                    {auth.final_decision_maker === "self"
+                      ? "Self (no stakeholder raised)"
+                      : auth.stakeholder_mentioned_on_call === false
+                      ? "Not brought up on call"
+                      : `Mentioned: ${auth.final_decision_maker}`}
+                  </td>
+                  <td data-label="Authority Truth" className="p-3.5 text-zinc-200">
+                    {auth.was_using_stakeholder_as_fake_excuse
+                      ? "Fake excuse — actually independent decision-maker"
+                      : auth.approval_truly_required
+                      ? `Genuine approval required from ${auth.final_decision_maker}`
+                      : "Independent decision-maker"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Persona Self-Memory & Backstory Revealed */}
+        {selfMemory && (
+          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-white">Persona Backstory &amp; Self-Memory</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  The private life context {prospectFirstName} stayed consistent with throughout the call.
+                </p>
+              </div>
+              <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-[11px] font-medium text-violet-300">
+                Self-Memory Active
+              </span>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                { label: "Buying For", value: selfMemory.buying_for },
+                { label: "Current Situation", value: selfMemory.current_situation },
+                { label: "Specific Pain Point", value: selfMemory.specific_pain_point },
+                { label: "Daily Context", value: selfMemory.daily_context },
+                { label: "Family / Team Context", value: selfMemory.family_or_team_context },
+                { label: "Current Alternative", value: selfMemory.current_alternative_used },
+              ]
+                .filter((item) => item.value && item.value.trim().length > 0)
+                .map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-3.5 text-xs"
+                  >
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      {item.label}
+                    </div>
+                    <p className="mt-1 break-words leading-relaxed text-zinc-200">{item.value}</p>
+                  </div>
+                ))}
+            </div>
+
+            {selfMemory.personal_facts_disclosed && selfMemory.personal_facts_disclosed.length > 0 && (
+              <div className="mt-4 rounded-2xl border border-violet-500/20 bg-violet-500/[0.05] p-3.5 text-xs">
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                  Personal Facts Disclosed Aloud on Call
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selfMemory.personal_facts_disclosed.map((fact, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-lg border border-violet-500/25 bg-[#0a0b10]/90 px-2.5 py-1 text-[11px] text-zinc-200"
+                    >
+                      {fact}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Visual Psychology Trajectory */}
+        {trajectory.length > 0 && (
+          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+            <h2 className="text-base font-bold text-white">Customer Psychology Trajectory</h2>
+            <p className="mt-1 mb-4 text-xs text-zinc-400">
+              How {prospectFirstName}&apos;s hidden trust, patience, and perceived value shifted across each turn.
+            </p>
+            <TrajectoryChart points={trajectory} />
+          </section>
+        )}
+
+        {/* Hidden Misconceptions Audit */}
+        {misc && misc.initial_misconceptions.length > 0 && (
+          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-white">Hidden Misconceptions Audit</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Skeptical beliefs the prospect held entering the call — and which ones you overcame.
+                </p>
+              </div>
+              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-zinc-300">
+                {misc.resolved_by_you.length}/{misc.initial_misconceptions.length} resolved
+              </span>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {misc.initial_misconceptions.map((belief, idx) => {
+                const resolved = misc.resolved_by_you.includes(belief);
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-start gap-3 rounded-2xl border p-4 text-xs ${
+                      resolved
+                        ? "border-emerald-500/25 bg-emerald-500/[0.06]"
+                        : "border-amber-500/20 bg-amber-500/[0.05]"
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        resolved
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-amber-500/20 text-amber-300"
+                      }`}
+                    >
+                      {resolved ? "✓" : "!"}
+                    </span>
+                    <div className="min-w-0">
+                      <div
+                        className={`text-[10px] font-semibold uppercase tracking-wider ${
+                          resolved ? "text-emerald-300" : "text-amber-300"
+                        }`}
+                      >
+                        {resolved ? "Resolved by You" : "Left Unresolved"}
+                      </div>
+                      <p className="mt-1 break-words leading-relaxed text-zinc-200">{belief}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Strengths & Mistakes */}
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
+            <h2 className="text-sm font-bold text-emerald-400">What You Did Well</h2>
+            {report.what_went_well.length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                Complete a longer discovery and pitch exchange to unlock specific strength highlights.
+              </p>
+            ) : (
+              report.what_went_well.map((item, i) => (
+                <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
+                  <span className="font-mono text-[10px] text-zinc-400">Turn #{item.turn_index}</span>
+                  <blockquote className="break-words border-l-2 border-emerald-500 pl-3 italic text-zinc-200">
+                    &ldquo;{item.quote}&rdquo;
+                  </blockquote>
+                  <p className="break-words leading-relaxed text-zinc-400">{item.insight}</p>
+                </div>
+              ))
+            )}
+          </section>
+
+          <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
+            <h2 className="text-sm font-bold text-rose-400">Mistakes &amp; Missed Opportunities</h2>
+            {report.mistakes_and_missed_opportunities.length === 0 ? (
+              <p className="text-xs text-zinc-400">No major mistakes flagged in this session.</p>
+            ) : (
+              report.mistakes_and_missed_opportunities.map((m, i) => (
+                <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
+                  <span className="font-mono text-[10px] text-zinc-400">Turn #{m.turn_index}</span>
+                  <blockquote className="break-words border-l-2 border-rose-500 pl-3 italic text-zinc-200">
+                    &ldquo;{m.quote}&rdquo;
+                  </blockquote>
+                  <p className="break-words leading-relaxed text-zinc-400">
+                    {m.what_went_wrong || m.insight}
+                  </p>
+                </div>
+              ))
+            )}
+          </section>
+        </div>
+
+        {/* Better Rewrites */}
+        <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-6">
+          <h2 className="text-sm font-bold text-violet-300">What You Could Have Said Instead</h2>
+          {report.what_to_say_instead.length === 0 ? (
+            <p className="text-xs text-zinc-400">Try Hard mode to unlock deeper objection-handling rewrites.</p>
+          ) : (
+            <div className="space-y-3">
+              {report.what_to_say_instead.map((alt, i) => (
+                <div key={i} className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
+                  <div className="break-words text-zinc-400">
+                    Turn #{alt.turn_index} · Instead of:{" "}
+                    <span className="italic text-zinc-300">&ldquo;{alt.original_quote}&rdquo;</span>
+                  </div>
+                  <div className="break-words rounded-xl border border-violet-500/30 bg-violet-500/10 p-3.5 text-zinc-100">
+                    <strong className="text-violet-300">Try saying:</strong> &ldquo;{alt.better_response}&rdquo;
+                  </div>
+                  <p className="break-words leading-relaxed text-zinc-400">
+                    <strong className="text-zinc-300">Why it works:</strong> {alt.why_it_works}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Full Transcript Review */}
+        {sessionDetails && sessionDetails.turns.length > 0 && (
+          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white">Full Call Transcript</h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Review all {sessionDetails.turns.length} turns alongside turn numbers referenced in your coaching report.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-expanded={showTranscript}
+                onClick={() => setShowTranscript((v) => !v)}
+                className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+              >
+                {showTranscript ? "Hide Transcript" : "Show Full Transcript"}
+              </button>
+            </div>
+
+            {showTranscript && (
+              <div className="mt-4 space-y-3 border-t border-white/[0.06] pt-4">
+                {sessionDetails.turns.map((turn) => {
+                  const isRep = turn.speaker === "trainee";
+                  const isBranchingThis = branchingTurn === turn.turn_index;
+                  return (
+                    <div
+                      key={`${turn.turn_index}-${turn.speaker}`}
+                      className={`rounded-2xl border p-3.5 text-xs ${
+                        isRep
+                          ? "border-violet-500/25 bg-violet-500/[0.08]"
+                          : "border-white/[0.06] bg-[#0a0b10]/90"
+                      }`}
+                    >
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                            Turn #{turn.turn_index}
+                          </span>
+                          <span className={`font-semibold ${isRep ? "text-violet-300" : "text-zinc-200"}`}>
+                            {isRep ? "You" : prospectFirstName}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={branchingTurn !== null || launchingFollowUp}
+                          onClick={() => void handleRetryBranch(turn.turn_index)}
+                          title="Start an isolated practice branch from this turn without overwriting your original call"
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-40"
+                        >
+                          {isBranchingThis ? "Branching..." : "Retry from here"}
+                        </button>
+                      </div>
+                      <p className="whitespace-pre-wrap break-words leading-relaxed text-zinc-200">
+                        {turn.transcript}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {/* Delete Confirmation Modal */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby={deleteTitleId}
+        onClick={(e) => {
+          if (e.target === deleteDialogRef.current && !deleting) {
+            deleteDialogRef.current.close();
+          }
+        }}
+        onClose={() => {
+          if (deleteDialogRef.current) deleteDialogRef.current.returnValue = "";
+          setDeleteError(null);
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-white/[0.1] bg-[#12131c] p-6 text-zinc-100 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={deleteTitleId} className="text-lg font-bold text-white">
+            Delete This Session Permanently?
+          </h2>
+          <button
+            type="button"
+            aria-label="Close modal"
+            disabled={deleting}
+            onClick={() => deleteDialogRef.current?.close()}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+          >
+            ✕
+          </button>
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+          This immediately removes the transcript, state snapshots, and coaching report from your local database.
+        </p>
+        {deleteError && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200"
+          >
+            {deleteError}
+          </div>
+        )}
+        <div className="mt-6 flex justify-end gap-2 text-xs">
+          <button
+            type="button"
+            autoFocus
+            disabled={deleting}
+            onClick={() => deleteDialogRef.current?.close()}
+            className="rounded-xl border border-white/[0.1] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={handleConfirmDelete}
+            className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+          >
+            {deleting ? "Deleting..." : "Delete Permanently"}
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

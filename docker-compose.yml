@@ -1,0 +1,15 @@
+# Optional Phase 3/4 Scale Stack (Not required for Phase 1–2 SQLite MVP)
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: salessim
+      POSTGRES_PASSWORD: salessim_local_password
+      POSTGRES_DB: salessim
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

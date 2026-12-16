@@ -1,0 +1,217 @@
+"""Information-Barrier Disclosure Policy Compiler.
+
+Guarantees that raw hidden secrets (true_budget, hard_budget_cap, initial_reservation_price,
+true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter the Speaking LLM's prompt context.
+"""
+
+import re
+from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
+
+
+def _safe_prompt_text(text: str, max_len: int = 220) -> str:
+    """Strip newlines and prompt-section delimiters from dynamic fields."""
+    cleaned = re.sub(r"[\r\n\t]+", " ", text or "").strip()
+    cleaned = re.sub(r"={3,}|<\/?[a-z_]+>", "", cleaned, flags=re.I).strip()
+    return cleaned[:max_len]
+
+
+def _qualitative_patience_cue(patience_score: int) -> str:
+    if patience_score <= 0:
+        return "completely out of patience and ending the call"
+    if patience_score < 25:
+        return "visibly irritated and close to hanging up"
+    if patience_score < 45:
+        return "short on time and easily annoyed by fluff"
+    if patience_score < 70:
+        return "measured and attentive if kept relevant"
+    return "patient and willing to hear details"
+
+
+def compile_disclosure_policy(
+    state: CustomerWorldState,
+    current_rep_offer: float | None = None,
+    relationship_memory: list[dict] | None = None,
+) -> SanitizedSpeakerPromptState:
+    identity = state.identity
+    self_mem = state.self_memory
+    price = state.price
+    truth = state.truth
+    authority = state.authority
+    psych = state.psych
+
+    # 1. Persona Summary (Public & experiential traits + product list price, NO raw financial ceilings)
+    list_price_int = int(round(price.product_selling_price))
+    persona_summary = (
+        f"Name: {_safe_prompt_text(identity.full_name, 80)}, {identity.age}, "
+        f"{_safe_prompt_text(identity.profession, 100)} in {_safe_prompt_text(identity.city, 60)}. "
+        f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} (public list price: ₹{list_price_int:,}). "
+        f"Personality: {', '.join(psych.permanent_personality)}. "
+        f"Category familiarity: {psych.knowledge_profile.replace('_', ' ')}. "
+        f"Past experience: {_safe_prompt_text(truth.past_purchase_experience, 200)}"
+    )
+
+    # 1b. Grounded Persona Self-Memory (prevents persona forgetting who they are or contradicting backstory!)
+    mem_parts = []
+    if self_mem.buying_for:
+        mem_parts.append(f"Buying for: {_safe_prompt_text(self_mem.buying_for, 140)}")
+    if self_mem.current_situation:
+        mem_parts.append(f"Current situation: {_safe_prompt_text(self_mem.current_situation, 180)}")
+    if self_mem.specific_pain_point:
+        mem_parts.append(f"Main pain point: {_safe_prompt_text(self_mem.specific_pain_point, 180)}")
+    if self_mem.daily_context:
+        mem_parts.append(f"Daily schedule: {_safe_prompt_text(self_mem.daily_context, 160)}")
+    if self_mem.family_or_team_context:
+        mem_parts.append(f"Family/team context: {_safe_prompt_text(self_mem.family_or_team_context, 160)}")
+    if self_mem.current_alternative_used:
+        mem_parts.append(f"Currently using: {_safe_prompt_text(self_mem.current_alternative_used, 160)}")
+    if self_mem.personal_facts_disclosed:
+        disclosed = "; ".join(_safe_prompt_text(f, 120) for f in self_mem.personal_facts_disclosed[-8:])
+        mem_parts.append(f"Personal details you already mentioned aloud (NEVER contradict): {disclosed}")
+    self_memory_summary = " | ".join(mem_parts) if mem_parts else "Evaluating this offering carefully for your needs."
+
+    # 1c. Cross-Call Relationship Memory (populated on Follow-Up calls; NEVER leaks hidden budget ceilings)
+    rel_parts: list[str] = []
+    for entry in (relationship_memory or [])[-3:]:
+        if isinstance(entry, dict) and entry.get("summary_text"):
+            rel_parts.append(_safe_prompt_text(str(entry["summary_text"]), 200))
+    relationship_memory_summary = (
+        " ".join(rel_parts)
+        if rel_parts
+        else "First call with this salesperson — you have not spoken to them before."
+    )
+
+    # 2. Communication Style Directive (Strict language enforcement, NO canned quotable sales sentences!)
+    lang_directive = (
+        "Speak casual, natural urban Indian Hinglish in Roman script (mixing everyday spoken Hindi and English naturally, "
+        "the way an actual Indian caller talks on the phone — never formal textbook Hindi or corporate-speak)."
+        if psych.language_style == "hinglish"
+        else (
+            "Speak ONLY casual, natural Indian English on a real phone call (contractions, everyday phrasing, never stiff or scripted). "
+            "STRICT LANGUAGE RULE: Do NOT use any Hindi or Hinglish words (never say 'haan', 'bhai', 'bhaiya', 'dekhiye', 'arre', 'theek hai', 'kya', 'nahi', 'chaliye', 'bataiye')."
+        )
+    )
+    len_directive = {
+        "blunt_short": "Give crisp 8-16 word complete answers. Do not over-explain unless genuinely excited.",
+        "moderate": "Speak 1-2 short natural spoken sentences (12-24 words).",
+        "talkative": "Expressive 2-sentence conversational replies (18-30 words).",
+    }[psych.verbosity]
+    communication_rules = f"{lang_directive} {len_directive}"
+
+    # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price
+    #    AND NEVER contradicts an already-stated claimed_budget mid-call!)
+    if truth.claimed_budget is not None:
+        claimed = int(round(truth.claimed_budget))
+        if psych.trust_score >= 70 and price.budget_disclosure_style != "negotiating_lowball":
+            budget_inst = (
+                f"Earlier you anchored your budget around ₹{claimed:,}. NEVER deny or contradict that figure—"
+                f"if asked, acknowledge you initially wanted to stay around ₹{claimed:,}, though you could consider "
+                "stretching slightly if the value is clearly proven."
+            )
+        else:
+            budget_inst = (
+                f"If asked about budget or pricing, stay consistent that you were looking around ₹{claimed:,} "
+                "and were not planning to stretch beyond that unless convinced."
+            )
+    elif price.budget_disclosure_style == "guarded" and psych.trust_score < 70:
+        budget_inst = (
+            "Do NOT reveal any budget number. If asked your budget, deflect naturally: "
+            "say it depends on whether their offering is actually worth it."
+        )
+    elif price.budget_disclosure_style == "negotiating_lowball":
+        lowball = int(round(price.expected_price * 0.85))
+        budget_inst = (
+            f"If asked about budget or pricing, state firmly that you were looking around ₹{lowball:,} "
+            "and were not planning to stretch beyond that unless convinced."
+        )
+    elif price.budget_disclosure_style == "open" or psych.trust_score >= 70:
+        comfort = int(round(price.comfortable_price))
+        budget_inst = f"If asked about budget, you can mention you ideally wanted to stay near ₹{comfort:,}."
+    else:
+        exp = int(round(price.expected_price))
+        budget_inst = f"You feel an offering in this category should reasonably cost around ₹{exp:,}."
+
+    # 4. Sanitized Competitor Claim Instruction (Exposes bluff/claimed price, NEVER true_competitor_price)
+    comp_name = _safe_prompt_text(truth.true_competitor_name or "", 80)
+    if truth.claimed_competitor_offer and comp_name:
+        comp_amt = int(round(truth.claimed_competitor_offer))
+        if truth.claimed_competitor_offer < price.product_selling_price:
+            competitor_inst = (
+                f"Only when price or alternatives come up, you can mention that {comp_name} "
+                f"has an option around ₹{comp_amt:,}, which is cheaper."
+            )
+        else:
+            competitor_inst = (
+                f"Only when comparing options or quality, you can mention that {comp_name} "
+                f"charges around ₹{comp_amt:,} — more expensive, yes, but they have a well-known brand, so you're skeptical "
+                f"whether this ₹{list_price_int:,} option is actually as reliable."
+            )
+    elif comp_name:
+        competitor_inst = f"When comparing options, you are also looking at {comp_name} and want real differentiation."
+    else:
+        competitor_inst = "You are comparing market alternatives and skeptical of generic marketing claims."
+
+    # 5. Active Objections & Authority Context
+    active_objs = [_safe_prompt_text(m, 160) for m in truth.unresolved_misconceptions[:2]]
+    decision_maker = _safe_prompt_text(authority.final_decision_maker, 80)
+    if authority.approval_required and not authority.approval_addressed:
+        active_objs.append(f"Need {decision_maker}'s agreement before finalizing any payment.")
+    elif authority.uses_authority_as_fake_excuse and psych.trust_score < 65:
+        active_objs.append(f"Use talking to {decision_maker} as a polite excuse if pressured to pay now.")
+
+    if truth.convertibility == "unconvertible_bad_fit":
+        # Tell speaker naturally using competitor name WITHOUT internal label or robotic phrasing
+        settled_ref = comp_name or "another provider"
+        active_objs.insert(
+            0,
+            f"You already signed up and paid with {settled_ref} recently and are happy with how it's going; "
+            "be polite, clarify you aren't looking to switch right now, and do not agree to buy.",
+        )
+
+    # 6. Hard Decision & Hang-Up Gate Instruction
+    effective_offer = current_rep_offer or price.lowest_rep_offered_price or price.product_selling_price
+    if psych.deal_outcome == "disqualified_cleanly":
+        closing_perm = (
+            "The salesperson respectfully recognised this isn't the right fit right now. "
+            "Thank them warmly for being honest and wrap up the call politely."
+        )
+    elif psych.should_hangup_gate:
+        closing_perm = (
+            "YOUR PATIENCE IS EXHAUSTED. Say one blunt, realistic closing line ending the call right now "
+            "(e.g., 'Look, I'm not interested, please don't call again') and stop."
+        )
+    elif not psych.can_purchase_gate:
+        reasons = []
+        if effective_offer > price.current_reservation_price:
+            reasons.append("the price still feels higher than the value proven so far")
+        if truth.unresolved_misconceptions:
+            reasons.append("your core doubts haven't been proven with concrete facts yet")
+        if authority.approval_required and not authority.approval_addressed:
+            reasons.append(f"you still need to consult {decision_maker}")
+        reason_clause = "; ".join(reasons) if reasons else "you are not fully convinced yet"
+        closing_perm = (
+            f"STRICT SYSTEM RULE: You are FORBIDDEN from agreeing to buy, confirming enrollment/order, "
+            f"or asking for a payment link on this turn because {reason_clause}. "
+            "Push back naturally, ask a pointed question, or ask for time."
+        )
+    else:
+        closing_perm = (
+            "You are genuinely convinced by the value and the price fits! "
+            "If the salesperson asks to proceed or send the enrollment/payment details, agree naturally. "
+            "Otherwise, give a clear positive buying signal (e.g., ask about onboarding or payment/EMI steps)."
+        )
+
+    safe_claims = [_safe_prompt_text(c, 130) for c in truth.claims_made_to_rep[-8:]]
+
+    return SanitizedSpeakerPromptState(
+        persona_summary=persona_summary,
+        self_memory_summary=self_memory_summary,
+        relationship_memory_summary=relationship_memory_summary,
+        communication_rules=communication_rules,
+        current_emotion_and_tone=f"{psych.current_emotion.replace('_', ' ')} ({_qualitative_patience_cue(psych.patience_score)})",
+        budget_instruction=budget_inst,
+        competitor_claim_instruction=competitor_inst,
+        active_objections_to_press=active_objs,
+        prior_claims_you_must_not_contradict=safe_claims,
+        closing_permission=closing_perm,
+        must_end_call_now=psych.should_hangup_gate,
+    )

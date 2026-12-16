@@ -1,0 +1,143 @@
+"""Deterministic Pricing, Suspicion, Close-Gate & Hang-Up Autonomy Engine.
+
+Runs synchronously in <1ms before the customer speaks (using SyncTurnSignals from offer_parser.py)
+AND re-evaluates after async rubric updates—eliminating 1-turn price-reaction lag.
+"""
+
+from app.engines.offer_parser import SyncTurnSignals
+from app.models.domain import CustomerWorldState
+
+
+TERMINAL_OUTCOMES = ("purchased", "hung_up", "disqualified_cleanly")
+
+
+def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_mood: str) -> str:
+    if patience <= 0:
+        return "done_hanging_up"
+    if patience < 25:
+        return "irritated_and_impatient"
+    if trust < 25:
+        return "suspicious_and_defensive"
+    if trust >= 72 and value >= 68:
+        return "convinced_and_engaged"
+    if trust >= 58:
+        return "interested_but_careful"
+    return initial_mood or "guarded"
+
+
+def evaluate_pricing_and_gates(
+    state: CustomerWorldState,
+    signals: SyncTurnSignals,
+) -> CustomerWorldState:
+    price = state.price
+    truth = state.truth
+    psych = state.psych
+    authority = state.authority
+
+    # Preserve already-finalized terminal outcomes (prevents slow rubric re-eval from regressing purchased/disqualified!)
+    if psych.deal_outcome in TERMINAL_OUTCOMES:
+        value_shift = (psych.perceived_value_score - 45) * 0.0045
+        trust_shift = (psych.trust_score - 45) * 0.0025
+        computed_res = price.initial_reservation_price * (1.0 + value_shift + trust_shift)
+        floor_price = min(price.initial_reservation_price * 0.85, price.expected_price * 0.85)
+        price.current_reservation_price = round(
+            min(price.hard_budget_cap, max(floor_price, computed_res)),
+            2,
+        )
+        return state
+
+    # 1. Interruption & Disrespect Immediate Penalties (Pre-Speech Sync)
+    if signals.interrupted_customer:
+        psych.interruption_count += 1
+        penalty = 10 + min(15, psych.interruption_count * 4)
+        psych.patience_score = max(0, psych.patience_score - penalty)
+        psych.trust_score = max(0, psych.trust_score - 4)
+        if "interrupted_customer_repeatedly" not in state.coaching_flags and psych.interruption_count >= 2:
+            state.coaching_flags.append("interrupted_customer_repeatedly")
+
+    if signals.severe_disrespect_or_spam_push:
+        psych.patience_score = 0
+        psych.trust_score = max(0, psych.trust_score - 30)
+        if "rude_or_aggressive_pressure" not in state.coaching_flags:
+            state.coaching_flags.append("rude_or_aggressive_pressure")
+
+    # 2. Immediate Price Offer & Discount Suspicion Check
+    if signals.offered_price is not None:
+        if price.lowest_rep_offered_price is None or signals.offered_price < price.lowest_rep_offered_price:
+            price.lowest_rep_offered_price = signals.offered_price
+
+        discount_pct = (price.product_selling_price - signals.offered_price) / max(1.0, price.product_selling_price)
+        if discount_pct > 0.15 and psych.perceived_value_score < 55:
+            if "premature_discount_before_value" not in state.coaching_flags:
+                state.coaching_flags.append("premature_discount_before_value")
+
+        if price.buyer_value_orientation == "quality_conscious" and discount_pct >= 0.25 and psych.perceived_value_score < 65:
+            psych.trust_score = max(0, psych.trust_score - 16)
+            psych.perceived_value_score = max(0, psych.perceived_value_score - 12)
+            if "quality_buyer_discount_suspicion" not in state.coaching_flags:
+                state.coaching_flags.append("quality_buyer_discount_suspicion")
+
+    # 3. Dynamic Reservation Price Calculation (Strictly bounded by hard_budget_cap)
+    value_shift = (psych.perceived_value_score - 45) * 0.0045
+    trust_shift = (psych.trust_score - 45) * 0.0025
+    computed_res = price.initial_reservation_price * (1.0 + value_shift + trust_shift)
+    floor_price = min(price.initial_reservation_price * 0.85, price.expected_price * 0.85)
+    price.current_reservation_price = round(
+        min(price.hard_budget_cap, max(floor_price, computed_res)),
+        2,
+    )
+
+    # 4. Polite Disqualification of Unconvertible Bad-Fit Leads
+    if (
+        truth.convertibility == "unconvertible_bad_fit"
+        and signals.polite_disqualification_exit
+        and "rude_or_aggressive_pressure" not in state.coaching_flags
+    ):
+        psych.deal_outcome = "disqualified_cleanly"
+        psych.can_purchase_gate = False
+        psych.should_hangup_gate = False
+        if "cleanly_disqualified_bad_lead" not in state.coaching_flags:
+            state.coaching_flags.append("cleanly_disqualified_bad_lead")
+        psych.current_emotion = "respectful_appreciative"
+        return state
+
+    # 5. Customer Autonomy Hang-Up Gate
+    if psych.patience_score <= 0:
+        psych.should_hangup_gate = True
+        psych.can_purchase_gate = False
+        psych.deal_outcome = "hung_up"
+        psych.current_emotion = "done_hanging_up"
+        return state
+
+    # 6. Hard Purchase Gate (Speaking LLM cannot agree to buy unless this flips True)
+    effective_price = (
+        signals.offered_price
+        or price.lowest_rep_offered_price
+        or price.product_selling_price
+    )
+
+    if truth.convertibility == "unconvertible_bad_fit":
+        psych.can_purchase_gate = False
+    else:
+        # Calibrated thresholds: convertible (64/58), hard_convertible (74/68, aligned with convinced_and_engaged)
+        required_trust = 64 if truth.convertibility == "convertible" else 74
+        required_value = 58 if truth.convertibility == "convertible" else 68
+        misconceptions_resolved = len(truth.unresolved_misconceptions) == 0
+        price_fits = effective_price <= price.current_reservation_price
+        authority_ok = (not authority.approval_required) or authority.approval_addressed or authority.uses_authority_as_fake_excuse
+
+        psych.can_purchase_gate = (
+            psych.trust_score >= required_trust
+            and psych.perceived_value_score >= required_value
+            and misconceptions_resolved
+            and price_fits
+            and authority_ok
+        )
+
+        if psych.can_purchase_gate and signals.asked_to_close:
+            psych.deal_outcome = "purchased"
+
+    psych.current_emotion = derive_emotion_from_psych(
+        psych.trust_score, psych.patience_score, psych.perceived_value_score, psych.initial_mood
+    )
+    return state

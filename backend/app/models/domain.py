@@ -1,0 +1,136 @@
+"""Domain schemas for the 6-Engine Customer World Model and Sanitized Disclosure Barrier."""
+
+from typing import Literal
+from pydantic import BaseModel, Field
+
+
+class PinnedVoiceProfile(BaseModel):
+    """Assigned ONCE per customer at creation so their voice never shifts mid-call or in follow-ups."""
+
+    provider: Literal["sarvam", "elevenlabs", "browser_fallback"]
+    voice_id: str
+    voice_label: str
+    gender: Literal["male", "female"]
+    language_code: str  # e.g., "hi-IN" or "en-IN"
+
+
+class PriceProfile(BaseModel):
+    product_selling_price: float
+    expected_price: float
+    comfortable_price: float
+    initial_reservation_price: float
+    current_reservation_price: float
+    hard_budget_cap: float
+    buyer_value_orientation: Literal["budget_conscious", "balanced", "quality_conscious"]
+    budget_disclosure_style: Literal["open", "guarded", "negotiating_lowball", "context_dependent"]
+    lowest_rep_offered_price: float | None = None
+
+
+class DeceptionAndTruthLayer(BaseModel):
+    # 1. Actual Reality (Hidden Vault)
+    true_budget: float
+    true_competitor_name: str | None = None
+    true_competitor_price: float | None = None
+    true_purchase_urgency: int = Field(default=55, ge=0, le=100)
+    convertibility: Literal["convertible", "hard_convertible", "unconvertible_bad_fit"] = "convertible"
+    unconvertible_reason: str | None = None
+
+    # 2. Beliefs & Past Experiences
+    past_purchase_experience: str
+    misconceptions: list[str] = Field(default_factory=list)
+    unresolved_misconceptions: list[str] = Field(default_factory=list)
+    skepticism_triggers: list[str] = Field(default_factory=list)
+
+    # 3. Strategic Deception & Bluffs
+    claimed_budget: float | None = None
+    claimed_competitor_offer: float | None = None
+    polite_brushoff_excuses: list[str] = Field(default_factory=list)
+
+    # 4. Live Consistency Ledger (what customer already stated aloud)
+    claims_made_to_rep: list[str] = Field(default_factory=list)
+
+
+class DecisionAuthorityProfile(BaseModel):
+    authority_type: Literal["independent", "influenced", "shared", "gatekeeper", "delegated"] = "independent"
+    final_decision_maker: str = "self"
+    approval_required: bool = False
+    stakeholder_objections: list[str] = Field(default_factory=list)
+    uses_authority_as_fake_excuse: bool = False
+    approval_addressed: bool = False
+
+
+class DynamicPsychologicalState(BaseModel):
+    archetype_key: str
+    permanent_personality: list[str]
+    knowledge_profile: Literal[
+        "uninformed",
+        "casual_researcher",
+        "well_informed",
+        "experienced_buyer",
+        "confidently_misinformed",
+    ]
+    language_style: Literal["hinglish", "english"] = "hinglish"
+    verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
+    directness: Literal["direct", "indirect_polite"] = "direct"
+    initial_mood: str = "cautious"
+    current_emotion: str = "guarded"
+    trust_score: int = Field(default=42, ge=0, le=100)
+    patience_score: int = Field(default=68, ge=0, le=100)
+    perceived_value_score: int = Field(default=40, ge=0, le=100)
+    interruption_count: int = 0
+    can_purchase_gate: bool = False
+    should_hangup_gate: bool = False
+    deal_outcome: Literal["in_progress", "purchased", "hung_up", "deferred_followup", "disqualified_cleanly"] = (
+        "in_progress"
+    )
+
+
+class CustomerPublicIdentity(BaseModel):
+    full_name: str
+    age: int
+    profession: str
+    city: str
+    lead_source: str
+    background_summary: str
+    known_requirement: str
+
+
+class PersonaSelfMemory(BaseModel):
+    """Grounded personal dossier so the customer always knows who they are and never contradicts themselves."""
+
+    buying_for: str = ""
+    current_situation: str = ""
+    specific_pain_point: str = ""
+    daily_context: str = ""
+    family_or_team_context: str = ""
+    current_alternative_used: str = ""
+    personal_facts_disclosed: list[str] = Field(default_factory=list)
+
+
+class CustomerWorldState(BaseModel):
+    """Complete customer state snapshot persisted on Customer and snapshotted on every SessionTurn."""
+
+    identity: CustomerPublicIdentity
+    self_memory: PersonaSelfMemory = Field(default_factory=PersonaSelfMemory)
+    pinned_voice: PinnedVoiceProfile
+    price: PriceProfile
+    truth: DeceptionAndTruthLayer
+    authority: DecisionAuthorityProfile
+    psych: DynamicPsychologicalState
+    coaching_flags: list[str] = Field(default_factory=list)
+
+
+class SanitizedSpeakerPromptState(BaseModel):
+    """Information-Barrier output: safe instructions for the Speaking LLM with ZERO raw hidden numbers."""
+
+    persona_summary: str
+    self_memory_summary: str = ""
+    relationship_memory_summary: str = ""
+    communication_rules: str
+    current_emotion_and_tone: str
+    budget_instruction: str
+    competitor_claim_instruction: str
+    active_objections_to_press: list[str]
+    prior_claims_you_must_not_contradict: list[str]
+    closing_permission: str
+    must_end_call_now: bool
