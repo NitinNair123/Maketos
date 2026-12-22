@@ -6,12 +6,26 @@ import { useRouter } from "next/navigation";
 import {
   PersonaSelfMemory,
   SessionStateResponse,
+  TranslatedDebriefResponse,
   createBranchSession,
   createFollowUpSession,
   deleteSession,
   fetchDebriefReport,
   fetchSessionState,
+  translateDebrief,
 } from "@/lib/api";
+
+const TRANSLATE_LANGUAGES = [
+  { code: "hi-IN", label: "Hindi (हिन्दी)" },
+  { code: "ta-IN", label: "Tamil (தமிழ்)" },
+  { code: "te-IN", label: "Telugu (తెలుగు)" },
+  { code: "kn-IN", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "bn-IN", label: "Bengali (বাংলা)" },
+  { code: "mr-IN", label: "Marathi (मराठी)" },
+  { code: "gu-IN", label: "Gujarati (ગુજરાતી)" },
+  { code: "ml-IN", label: "Malayalam (മലയാളം)" },
+  { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
+];
 
 interface TrajectoryPoint {
   turn_index: number;
@@ -252,7 +266,26 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [launchingFollowUp, setLaunchingFollowUp] = useState<boolean>(false);
   const [branchingTurn, setBranchingTurn] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [translateLang, setTranslateLang] = useState<string>("hi-IN");
+  const [translating, setTranslating] = useState<boolean>(false);
+  const [translatedDebrief, setTranslatedDebrief] = useState<TranslatedDebriefResponse | null>(null);
+  const [showTranslated, setShowTranslated] = useState<boolean>(false);
   const actionLockRef = useRef<boolean>(false);
+
+  async function handleTranslateDebrief() {
+    if (translating) return;
+    setTranslating(true);
+    setActionError(null);
+    try {
+      const res = await translateDebrief(sessionId, translateLang);
+      setTranslatedDebrief(res);
+      setShowTranslated(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not translate debrief");
+    } finally {
+      setTranslating(false);
+    }
+  }
 
   const loadDebrief = useCallback(async () => {
     setLoading(true);
@@ -535,6 +568,41 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               <strong>Unconvertible Lead Truth:</strong> {btc.unconvertible_reason}
             </p>
           )}
+          {/* Sarvam Mayura Native-Language Coaching Translator */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-4">
+            <span className="text-[11px] font-medium text-zinc-400">
+              Study coaching in your language (Sarvam Mayura):
+            </span>
+            <select
+              aria-label="Select debrief translation language"
+              value={translateLang}
+              onChange={(e) => setTranslateLang(e.target.value)}
+              className="rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-violet-500/60"
+            >
+              {TRANSLATE_LANGUAGES.map((tl) => (
+                <option key={tl.code} value={tl.code}>
+                  {tl.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={translating}
+              onClick={() => void handleTranslateDebrief()}
+              className="rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-40"
+            >
+              {translating ? "Translating..." : "Translate"}
+            </button>
+            {translatedDebrief && (
+              <button
+                type="button"
+                onClick={() => setShowTranslated((v) => !v)}
+                className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.1]"
+              >
+                {showTranslated ? "Show Original" : "Show Translated"}
+              </button>
+            )}
+          </div>
         </header>
 
         {/* Achievements */}
@@ -780,13 +848,18 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         {/* Strengths & Mistakes */}
         <div className="grid gap-6 md:grid-cols-2">
           <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
-            <h2 className="text-sm font-bold text-emerald-400">What You Did Well</h2>
+            <h2 className="text-sm font-bold text-emerald-400">
+              What You Did Well {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
+            </h2>
             {report.what_went_well.length === 0 ? (
               <p className="text-xs text-zinc-400">
                 Complete a longer discovery and pitch exchange to unlock specific strength highlights.
               </p>
             ) : (
-              report.what_went_well.map((item, i) => (
+              (showTranslated && translatedDebrief?.what_went_well?.length
+                ? translatedDebrief.what_went_well
+                : report.what_went_well
+              ).map((item, i) => (
                 <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
                   <span className="font-mono text-[10px] text-zinc-400">Turn #{item.turn_index}</span>
                   <blockquote className="break-words border-l-2 border-emerald-500 pl-3 italic text-zinc-200">
@@ -799,11 +872,16 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           </section>
 
           <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
-            <h2 className="text-sm font-bold text-rose-400">Mistakes &amp; Missed Opportunities</h2>
+            <h2 className="text-sm font-bold text-rose-400">
+              Mistakes &amp; Missed Opportunities {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
+            </h2>
             {report.mistakes_and_missed_opportunities.length === 0 ? (
               <p className="text-xs text-zinc-400">No major mistakes flagged in this session.</p>
             ) : (
-              report.mistakes_and_missed_opportunities.map((m, i) => (
+              (showTranslated && translatedDebrief?.mistakes_and_missed_opportunities?.length
+                ? translatedDebrief.mistakes_and_missed_opportunities
+                : report.mistakes_and_missed_opportunities
+              ).map((m, i) => (
                 <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
                   <span className="font-mono text-[10px] text-zinc-400">Turn #{m.turn_index}</span>
                   <blockquote className="break-words border-l-2 border-rose-500 pl-3 italic text-zinc-200">
@@ -820,12 +898,17 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Better Rewrites */}
         <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-6">
-          <h2 className="text-sm font-bold text-violet-300">What You Could Have Said Instead</h2>
+          <h2 className="text-sm font-bold text-violet-300">
+            What You Could Have Said Instead {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
+          </h2>
           {report.what_to_say_instead.length === 0 ? (
             <p className="text-xs text-zinc-400">Try Hard mode to unlock deeper objection-handling rewrites.</p>
           ) : (
             <div className="space-y-3">
-              {report.what_to_say_instead.map((alt, i) => (
+              {(showTranslated && translatedDebrief?.what_to_say_instead?.length
+                ? translatedDebrief.what_to_say_instead
+                : report.what_to_say_instead
+              ).map((alt, i) => (
                 <div key={i} className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
                   <div className="break-words text-zinc-400">
                     Turn #{alt.turn_index} · Instead of:{" "}

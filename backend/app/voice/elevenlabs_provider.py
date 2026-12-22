@@ -2,8 +2,8 @@
 
 import base64
 import time
-import httpx
 from app.config import settings
+from app.http_pool import get_shared_http_client
 from app.voice.base import TTSProvider, TTSResult
 
 
@@ -38,16 +38,16 @@ class ElevenLabsTTSProvider(TTSProvider):
             },
         }
         url = f"{self.BASE_URL}/text-to-speech/{voice_id}?optimize_streaming_latency=3"
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            audio_b64 = base64.b64encode(resp.content).decode("ascii")
-            return TTSResult(
-                audio_base64=audio_b64,
-                mime_type="audio/mpeg",
-                provider="elevenlabs",
-                voice_id=voice_id,
-                characters_billed=len(text[:600]),
-                latency_ms=int((time.perf_counter() - start) * 1000),
-                use_browser_speech_fallback=False,
-            )
+        client = get_shared_http_client()
+        resp = await client.post(url, headers=headers, json=payload, timeout=15.0)
+        resp.raise_for_status()
+        audio_b64 = base64.b64encode(resp.content).decode("ascii")
+        return TTSResult(
+            audio_base64=audio_b64,
+            mime_type="audio/mpeg",
+            provider="elevenlabs",
+            voice_id=voice_id,
+            characters_billed=len(text[:600]),
+            latency_ms=int((time.perf_counter() - start) * 1000),
+            use_browser_speech_fallback=False,
+        )

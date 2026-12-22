@@ -1,6 +1,7 @@
-"""Dual-Provider Free-Tier LLM Router (Google Gemini Flash + Groq Llama 3.3) with Zero-Key Local Fallback."""
+"""Multi-Provider LLM Router (Sarvam 105B Primary + Groq Llama 3.3 + Google Gemini Flash) with Zero-Key Local Fallback."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 import hashlib
 import json
 import logging
@@ -9,6 +10,7 @@ import re
 import time
 import httpx
 from app.config import settings
+from app.http_pool import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -17,16 +19,11 @@ _LIST_PRICE_RE = re.compile(r"public list price:\s*(₹[\d,]+)", re.I)
 
 
 def _looks_truncated_reply(text: str, finish_reason: str | None) -> bool:
-    """Detect Gemini/Groq mid-sentence or 1-word truncations like 'Ar', 'Bhai', 'Ek toh price'."""
+    """Only flag genuine API truncation (MAX_TOKENS/LENGTH) or <2 chars — never falsely retry blunt 2-word replies."""
     stripped = (text or "").strip()
-    if not stripped:
+    if len(stripped) < 2:
         return True
     if finish_reason and finish_reason.upper() in ("MAX_TOKENS", "LENGTH"):
-        return True
-    if len(stripped) < 5:
-        return True
-    words = stripped.split()
-    if len(words) <= 2 and stripped[-1] not in ".!?":
         return True
     return False
 
@@ -38,52 +35,319 @@ class LLMRouter:
     def _in_cooldown(self, provider: str) -> bool:
         return time.monotonic() < self._cooldown_until.get(provider, 0.0)
 
+    def _provider_order(self) -> list[str]:
+        primary = (settings.llm_primary_provider or "sarvam").strip().lower()
+        if primary == "groq":
+            return ["groq", "sarvam", "gemini"]
+        if primary == "gemini":
+            return ["gemini", "sarvam", "groq"]
+        return ["sarvam", "groq", "gemini"]
+
+    @staticmethod
+    def _strip_json_fences(raw: str) -> str:
+        text = (raw or "").strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
+            text = re.sub(r"\s*```$", "", text)
+        return text.strip()
+
     async def generate(
         self,
         system_prompt: str,
         messages: list[dict[str, str]],
         json_mode: bool = False,
-        max_tokens: int = 240,
+        max_tokens: int = 180,
         temperature: float = 0.65,
+        model_override: str | None = None,
+        session_affinity: str | None = None,
     ) -> tuple[str, str, int]:
         """Returns (text_output, provider_used, latency_ms)."""
         start = time.perf_counter()
 
-        # 1. Try Groq first for ultra-fast conversational TTFT (~180ms) if GROQ_API_KEY is configured
-        if settings.groq_api_key.strip() and not self._in_cooldown("groq"):
-            try:
-                text = await self._call_with_retry(
-                    provider="groq",
-                    caller=self._call_groq,
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    json_mode=json_mode,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                )
-                return text, "groq", int((time.perf_counter() - start) * 1000)
-            except Exception as exc:
-                logger.warning("Groq LLM failed (%s)", type(exc).__name__)
+        for provider in self._provider_order():
+            if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
+                try:
+                    text = await self._call_with_retry(
+                        provider="sarvam",
+                        caller=lambda **kw: self._call_sarvam(**kw, session_affinity=session_affinity),
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        json_mode=json_mode,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=None,
+                    )
+                    if json_mode:
+                        text = self._strip_json_fences(text)
+                    return text, "sarvam", int((time.perf_counter() - start) * 1000)
+                except Exception as exc:
+                    logger.warning("Sarvam LLM failed (%s)", type(exc).__name__)
 
-        # 2. Try Google AI Studio Gemini Flash Free Tier if GEMINI_API_KEY is configured
-        if settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
-            try:
-                text = await self._call_with_retry(
-                    provider="gemini",
-                    caller=self._call_gemini,
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    json_mode=json_mode,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                )
-                return text, "gemini", int((time.perf_counter() - start) * 1000)
-            except Exception as exc:
-                logger.warning("Gemini LLM failed (%s)", type(exc).__name__)
+            elif provider == "groq" and settings.groq_api_key.strip() and not self._in_cooldown("groq"):
+                try:
+                    text = await self._call_with_retry(
+                        provider="groq",
+                        caller=self._call_groq,
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        json_mode=json_mode,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=None,
+                    )
+                    return text, "groq", int((time.perf_counter() - start) * 1000)
+                except Exception as exc:
+                    logger.warning("Groq LLM failed (%s)", type(exc).__name__)
 
-        # 3. Deterministic Offline Fallback (Never crashes even with zero API keys or rate limits!)
+            elif provider == "gemini" and settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
+                try:
+                    text = await self._call_with_retry(
+                        provider="gemini",
+                        caller=self._call_gemini,
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        json_mode=json_mode,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=model_override,
+                    )
+                    return text, "gemini", int((time.perf_counter() - start) * 1000)
+                except Exception as exc:
+                    logger.warning("Gemini LLM failed (%s)", type(exc).__name__)
+
+        # Deterministic Offline Fallback (Never crashes even with zero API keys or rate limits!)
         text = self._offline_fallback(system_prompt, messages, json_mode)
         return text, "local_rule_fallback", int((time.perf_counter() - start) * 1000)
+
+    async def generate_stream(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        max_tokens: int = 180,
+        temperature: float = 0.65,
+        model_override: str | None = None,
+        session_affinity: str | None = None,
+    ) -> AsyncGenerator[tuple[str, str], None]:
+        """Yields (token_chunk, provider_used) via SSE streaming from Sarvam 105B, Groq, or Gemini with seamless fallback."""
+        for provider in self._provider_order():
+            if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
+                yielded_any = False
+                try:
+                    async for chunk in self._stream_sarvam(
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=None,
+                        session_affinity=session_affinity,
+                    ):
+                        if chunk:
+                            yielded_any = True
+                            yield chunk, "sarvam"
+                    if yielded_any:
+                        return
+                except Exception as exc:
+                    logger.warning("Sarvam stream failed (%s)", type(exc).__name__)
+                    if yielded_any:
+                        return
+
+            elif provider == "groq" and settings.groq_api_key.strip() and not self._in_cooldown("groq"):
+                yielded_any = False
+                try:
+                    async for chunk in self._stream_groq(
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=None,
+                    ):
+                        if chunk:
+                            yielded_any = True
+                            yield chunk, "groq"
+                    if yielded_any:
+                        return
+                except Exception as exc:
+                    logger.warning("Groq stream failed (%s)", type(exc).__name__)
+                    if yielded_any:
+                        return
+
+            elif provider == "gemini" and settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
+                yielded_any = False
+                try:
+                    async for chunk in self._stream_gemini(
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        model_override=model_override,
+                    ):
+                        if chunk:
+                            yielded_any = True
+                            yield chunk, "gemini"
+                    if yielded_any:
+                        return
+                except Exception as exc:
+                    logger.warning("Gemini stream failed (%s)", type(exc).__name__)
+                    if yielded_any:
+                        return
+
+        # Deterministic Offline Fallback streamed in natural small chunks
+        fallback_text = self._offline_fallback(system_prompt, messages, json_mode=False)
+        words = fallback_text.split(" ")
+        for i in range(0, len(words), 4):
+            piece = " ".join(words[i : i + 4])
+            if i + 4 < len(words):
+                piece += " "
+            yield piece, "local_rule_fallback"
+
+    async def _stream_sarvam(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        temperature: float,
+        model_override: str | None = None,
+        session_affinity: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        headers = {
+            "api-subscription-key": settings.sarvam_api_key.strip(),
+            "Content-Type": "application/json",
+        }
+        if session_affinity:
+            headers["x-session-affinity"] = session_affinity
+        target_model = model_override or settings.sarvam_llm_model
+        payload: dict = {
+            "model": target_model,
+            "messages": [{"role": "system", "content": system_prompt}, *messages],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if target_model == "sarvam-105b":
+            payload["reasoning_effort"] = "low"
+        client = get_shared_http_client()
+        async with client.stream(
+            "POST",
+            "https://api.sarvam.ai/v2/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=18.0,
+        ) as resp:
+            if resp.status_code == 429:
+                body = (await resp.aread()).decode("utf-8", errors="ignore")[:200]
+                if "quota" in body.lower() or "rate" in body.lower():
+                    self._cooldown_until["sarvam"] = time.monotonic() + 30.0
+                resp.raise_for_status()
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    evt = json.loads(data_str)
+                    delta = (evt.get("choices") or [{}])[0].get("delta", {}).get("content")
+                    if delta:
+                        yield str(delta)
+                except Exception:
+                    continue
+
+    async def _stream_groq(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        temperature: float,
+        model_override: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        payload: dict = {
+            "model": model_override or settings.groq_model,
+            "messages": [{"role": "system", "content": system_prompt}, *messages],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        client = get_shared_http_client()
+        async with client.stream(
+            "POST",
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {settings.groq_api_key.strip()}"},
+            json=payload,
+            timeout=18.0,
+        ) as resp:
+            if resp.status_code == 429:
+                body = (await resp.aread()).decode("utf-8", errors="ignore")[:200]
+                if "quota" in body.lower() or "rate" in body.lower():
+                    self._cooldown_until["groq"] = time.monotonic() + 30.0
+                resp.raise_for_status()
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    evt = json.loads(data_str)
+                    delta = (evt.get("choices") or [{}])[0].get("delta", {}).get("content")
+                    if delta:
+                        yield str(delta)
+                except Exception:
+                    continue
+
+    async def _stream_gemini(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        temperature: float,
+        model_override: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        contents = []
+        for m in messages:
+            role = "user" if m["role"] == "user" else "model"
+            contents.append({"role": role, "parts": [{"text": m["content"]}]})
+        if not contents:
+            contents.append({"role": "user", "parts": [{"text": "Hello"}]})
+
+        target_model = model_override or settings.gemini_model
+        gen_cfg: dict = {"maxOutputTokens": max_tokens, "temperature": temperature}
+        if target_model.startswith("gemini-2.5"):
+            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:streamGenerateContent?alt=sse"
+        headers = {"x-goog-api-key": settings.gemini_api_key.strip()}
+        payload = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": contents,
+            "generationConfig": gen_cfg,
+        }
+        client = get_shared_http_client()
+        async with client.stream("POST", url, headers=headers, json=payload, timeout=18.0) as resp:
+            if resp.status_code == 429:
+                body = (await resp.aread()).decode("utf-8", errors="ignore")[:200]
+                if "quota" in body.lower():
+                    self._cooldown_until["gemini"] = time.monotonic() + 30.0
+                resp.raise_for_status()
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    evt = json.loads(data_str)
+                    cands = evt.get("candidates") or []
+                    if not cands:
+                        continue
+                    parts = cands[0].get("content", {}).get("parts") or []
+                    text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+                    if text:
+                        yield text
+                except Exception:
+                    continue
 
     async def _call_with_retry(
         self,
@@ -94,10 +358,13 @@ class LLMRouter:
         json_mode: bool,
         max_tokens: int,
         temperature: float,
+        model_override: str | None = None,
     ) -> str:
         last_exc: Exception | None = None
         current_max_tokens = max_tokens
-        for attempt in range(3):
+        # At most 1 retry (2 total attempts) so we never stall live calls with multi-retry loops
+        max_attempts = 2
+        for attempt in range(max_attempts):
             try:
                 text, finish_reason = await caller(
                     system_prompt=system_prompt,
@@ -105,6 +372,7 @@ class LLMRouter:
                     json_mode=json_mode,
                     max_tokens=current_max_tokens,
                     temperature=temperature,
+                    model_override=model_override,
                 )
                 if not json_mode and _looks_truncated_reply(text, finish_reason):
                     logger.warning(
@@ -114,9 +382,8 @@ class LLMRouter:
                         finish_reason,
                         text[:60],
                     )
-                    if attempt < 2:
-                        current_max_tokens = max(current_max_tokens + 180, 420)
-                        await asyncio.sleep(0.15)
+                    if attempt + 1 < max_attempts:
+                        current_max_tokens = max(current_max_tokens + 120, 280)
                         continue
                 if text:
                     return text
@@ -136,22 +403,66 @@ class LLMRouter:
                 if status == 429 and "quota" in body_preview.lower():
                     self._cooldown_until[provider] = time.monotonic() + 30.0
                     raise
-                if status in _RETRYABLE_STATUSES and attempt < 1:
-                    delay = 0.4 + random.uniform(0.05, 0.2)
+                if status in _RETRYABLE_STATUSES and attempt + 1 < max_attempts:
+                    delay = 0.3 + random.uniform(0.05, 0.15)
                     await asyncio.sleep(delay)
                     continue
                 raise
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 last_exc = exc
                 logger.warning("%s network/timeout on attempt %d: %s", provider, attempt + 1, exc)
-                if attempt < 2:
-                    await asyncio.sleep(0.35 + random.uniform(0.05, 0.2))
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep(0.25)
                     continue
                 raise
             except Exception as exc:
                 last_exc = exc
                 raise
         raise last_exc or RuntimeError(f"{provider} failed after retries")
+
+    async def _call_sarvam(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        json_mode: bool,
+        max_tokens: int,
+        temperature: float,
+        model_override: str | None = None,
+        session_affinity: str | None = None,
+    ) -> tuple[str, str | None]:
+        headers = {
+            "api-subscription-key": settings.sarvam_api_key.strip(),
+            "Content-Type": "application/json",
+        }
+        if session_affinity:
+            headers["x-session-affinity"] = session_affinity
+
+        sys_text = system_prompt
+        if json_mode and "json" not in sys_text.lower():
+            sys_text = f"{sys_text}\nRespond ONLY with valid JSON."
+
+        target_model = model_override or settings.sarvam_llm_model
+        payload: dict = {
+            "model": target_model,
+            "messages": [{"role": "system", "content": sys_text}, *messages],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if target_model == "sarvam-105b":
+            payload["reasoning_effort"] = "low"
+        client = get_shared_http_client()
+        resp = await client.post(
+            "https://api.sarvam.ai/v2/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=18.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        choice = data["choices"][0]
+        content = (choice.get("message", {}).get("content") or "").strip()
+        finish_reason = choice.get("finish_reason")
+        return content, finish_reason
 
     async def _call_groq(
         self,
@@ -160,9 +471,10 @@ class LLMRouter:
         json_mode: bool,
         max_tokens: int,
         temperature: float,
+        model_override: str | None = None,
     ) -> tuple[str, str | None]:
         payload: dict = {
-            "model": settings.groq_model,
+            "model": model_override or settings.groq_model,
             "messages": [{"role": "system", "content": system_prompt}, *messages],
             "max_tokens": max_tokens,
             "temperature": temperature,
@@ -170,18 +482,19 @@ class LLMRouter:
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
-        async with httpx.AsyncClient(timeout=18.0) as client:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.groq_api_key.strip()}"},
-                json=payload,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            choice = data["choices"][0]
-            content = (choice.get("message", {}).get("content") or "").strip()
-            finish_reason = choice.get("finish_reason")
-            return content, finish_reason
+        client = get_shared_http_client()
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {settings.groq_api_key.strip()}"},
+            json=payload,
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        choice = data["choices"][0]
+        content = (choice.get("message", {}).get("content") or "").strip()
+        finish_reason = choice.get("finish_reason")
+        return content, finish_reason
 
     async def _call_gemini(
         self,
@@ -190,6 +503,7 @@ class LLMRouter:
         json_mode: bool,
         max_tokens: int,
         temperature: float,
+        model_override: str | None = None,
     ) -> tuple[str, str | None]:
         contents = []
         for m in messages:
@@ -198,36 +512,34 @@ class LLMRouter:
         if not contents:
             contents.append({"role": "user", "parts": [{"text": "Hello"}]})
 
+        target_model = model_override or settings.gemini_model
         gen_cfg: dict = {"maxOutputTokens": max_tokens, "temperature": temperature}
-        if settings.gemini_model.startswith("gemini-2.5"):
-            # Disable hidden thinking tokens so fast conversational replies don't truncate to 1 word
+        if target_model.startswith("gemini-2.5"):
+            # Disable hidden thinking tokens so fast conversational replies stay low-latency
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.gemini_model}:generateContent"
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent"
         headers = {"x-goog-api-key": settings.gemini_api_key.strip()}
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": contents,
             "generationConfig": gen_cfg,
         }
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            candidates = data.get("candidates") or []
-            if not candidates:
-                raise ValueError(f"Gemini returned no candidates: {str(data)[:160]}")
-            cand = candidates[0]
-            parts = cand.get("content", {}).get("parts") or []
-            # Concatenate ALL text parts so multi-part responses are never truncated
-            full_text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict)).strip()
-            finish_reason = cand.get("finishReason")
-            return full_text, finish_reason
+        client = get_shared_http_client()
+        resp = await client.post(url, headers=headers, json=payload, timeout=18.0)
+        resp.raise_for_status()
+        data = resp.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise ValueError(f"Gemini returned no candidates: {str(data)[:160]}")
+        cand = candidates[0]
+        parts = cand.get("content", {}).get("parts") or []
+        # Concatenate ALL text parts so multi-part responses are never truncated
+        full_text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict)).strip()
+        finish_reason = cand.get("finishReason")
+        return full_text, finish_reason
 
     def _offline_fallback(
         self,

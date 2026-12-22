@@ -1,10 +1,13 @@
 """Simulation Sessions API: Start Call, Voice/Text Turn Loop, Background Rubric & Debrief."""
 
 import asyncio
+import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Literal
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,18 +15,32 @@ from app.api.system import get_or_create_solo_learner
 from app.database import AsyncSessionLocal, get_db
 from app.engines.coaching_engine import generate_coaching_debrief
 from app.engines.conversation_engine import (
+    SentenceChunker,
+    _clean_spoken_reply,
+    _record_spoken_budget_claim,
     evaluate_rubric_delta,
+    prepare_fast_speaking_turn,
     run_fast_speaking_turn,
     run_slow_rubric_update,
+    sanitize_streamed_chunk,
 )
 from app.engines.generator_engine import filter_lead_card_for_trainee, generate_customer_world_state
+from app.engines.languages import LanguageKey, get_opening_greeting
+from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals
 from app.engines.pricing_decision import derive_emotion_from_psych, evaluate_pricing_and_gates
 from app.engines.rubric_scorer import apply_bounded_rubric_update
+from app.engines.skill_progression import compute_coach_whisper
+from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, Product, SessionTurn, SimulationSession
 from app.prompts.registry import PROMPT_SUITE_VERSION
-from app.voice.router import log_credit_usage, synthesize_pinned_customer_voice, transcribe_trainee_audio
+from app.voice.router import (
+    log_credit_usage,
+    synthesize_pinned_customer_voice,
+    transcribe_trainee_audio,
+    translate_for_learner,
+)
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
@@ -87,10 +104,14 @@ def _cancel_and_cleanup_session_runtime(session_id: str) -> None:
 class StartSessionRequest(BaseModel):
     product_id: str
     difficulty: Literal["easy", "medium", "hard"] = "medium"
-    language_style: Literal["hinglish", "english"] = "hinglish"
+    language_style: LanguageKey = "hinglish"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
     archetype_override: str | None = None
+
+
+class TranslateDebriefRequest(BaseModel):
+    target_language_code: str = Field(min_length=2, max_length=12)
 
 
 class StartFollowUpRequest(BaseModel):
@@ -234,12 +255,10 @@ async def start_simulation_session(
     await db.flush()
 
     first_name = world_state.identity.full_name.split()[0]
-    opening_line = (
-        f"Hello? Haan, {first_name} bol raha hoon—kis silsile mein call kiya?"
-        if world_state.psych.language_style == "hinglish" and world_state.pinned_voice.gender == "male"
-        else f"Hello? Haan, {first_name} bol rahi hoon—kahan se call kar rahe hain?"
-        if world_state.psych.language_style == "hinglish"
-        else f"Hello, {first_name} speaking. Who's calling?"
+    opening_line = get_opening_greeting(
+        world_state.psych.language_style,
+        first_name,
+        world_state.pinned_voice.gender,
     )
 
     tts_res = await synthesize_pinned_customer_voice(
@@ -265,6 +284,10 @@ async def start_simulation_session(
     return {
         "session_id": sim_session.id,
         "status": sim_session.status,
+        "self_memory_active": bool(
+            world_state.self_memory.buying_for or world_state.self_memory.current_situation
+        ),
+        "coach_whisper": compute_coach_whisper(world_state, 0),
         "product": {
             "id": product.id,
             "name": product.name,
@@ -349,11 +372,14 @@ async def process_conversation_turn(
     session_id: str,
     transcript: str | None = Form(default=None),
     interrupted_customer: bool = Form(default=False),
+    customer_interrupted_trainee: bool = Form(default=False),
     silent_dev: bool = Form(default=False),
     sync_rubric_for_test: bool = Form(default=False),
     audio_file: UploadFile | None = File(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if customer_interrupted_trainee:
+        interrupted_customer = False
     raw_audio_bytes: bytes | None = None
     audio_filename = "turn.webm"
     if not (transcript or "").strip() and audio_file is not None:
@@ -383,17 +409,29 @@ async def process_conversation_turn(
         rep_text = (transcript or "").strip()
         if not rep_text and raw_audio_bytes is not None:
             try:
+                product_row = await db.get(Product, sim_session.product_id)
+                keyterms = [product_row.name] if product_row and product_row.name else []
+                if world_state.truth.true_competitor_name:
+                    keyterms.append(world_state.truth.true_competitor_name)
                 stt_res = await transcribe_trainee_audio(
                     db=db,
                     audio_bytes=raw_audio_bytes,
                     filename=audio_filename,
                     language_hint=world_state.psych.language_style,
                     session_id=session_id,
+                    keyterms=keyterms or None,
                 )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
             rep_text = stt_res.transcript
             stt_ms = stt_res.latency_ms
+            logger.info(
+                "STT result: bytes=%d file=%s ms=%d transcript=%r",
+                len(raw_audio_bytes),
+                audio_filename,
+                stt_ms,
+                rep_text,
+            )
 
         if not rep_text:
             raise HTTPException(status_code=400, detail="No speech or text detected in turn")
@@ -416,6 +454,7 @@ async def process_conversation_turn(
             rep_transcript=rep_text,
             interrupted_customer=interrupted_customer,
             relationship_memory=customer.relationship_memory_json or [],
+            customer_interrupted_trainee=customer_interrupted_trainee,
         )
         world_state = fast_res.updated_state
         await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id)
@@ -517,9 +556,488 @@ async def process_conversation_turn(
             "llm_provider": fast_res.llm_provider,
             "is_fallback": is_fallback,
             "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
+            "coach_whisper": compute_coach_whisper(world_state, next_idx + 1),
+            "customer_interrupted_trainee": customer_interrupted_trainee,
             "call_ended": call_ended,
             "outcome": world_state.psych.deal_outcome,
         }
+
+
+def _sse_event(event: str, payload: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+@router.post("/{session_id}/turn/speculate")
+async def speculate_conversation_turn(
+    session_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """
+    ChatGPT Voice Mode-style input chunking & speculative LLM pre-warming.
+    Accepts JSON or FormData (`utterance_id`, `partial_transcript`, `is_micro_pause`, optional `audio_file`).
+    STRICTLY 0 TTS synthesis and 0 DB mutations during speculation.
+    """
+    content_type = (request.headers.get("content-type") or "").lower()
+    utterance_id = ""
+    partial_transcript: str | None = None
+    is_micro_pause = False
+    raw_audio_bytes: bytes | None = None
+    audio_filename = "chunk.webm"
+
+    if "application/json" in content_type:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid JSON payload")
+        utterance_id = str(body.get("utterance_id") or "").strip()
+        raw_pt = body.get("partial_transcript")
+        partial_transcript = str(raw_pt) if raw_pt is not None else None
+        is_micro_pause = bool(body.get("is_micro_pause", False))
+    else:
+        form = await request.form()
+        utterance_id = str(form.get("utterance_id") or "").strip()
+        raw_pt = form.get("partial_transcript")
+        partial_transcript = str(raw_pt) if raw_pt is not None else None
+        raw_mp = str(form.get("is_micro_pause") or "").strip().lower()
+        is_micro_pause = raw_mp in ("true", "1", "yes", "on")
+        upload = form.get("audio_file")
+        if upload is not None and hasattr(upload, "read"):
+            raw_audio_bytes = await upload.read()
+            audio_filename = getattr(upload, "filename", None) or "chunk.webm"
+            if raw_audio_bytes and len(raw_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Audio chunk exceeds 15 MB limit")
+
+    if not utterance_id:
+        raise HTTPException(status_code=400, detail="utterance_id is required")
+
+    # Fast read-only validation of session + state (no DB writes!)
+    sim_session = await db.get(SimulationSession, session_id)
+    if not sim_session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if sim_session.status == "completed":
+        raise HTTPException(status_code=400, detail="Session has already ended")
+
+    customer = await db.get(Customer, sim_session.customer_id)
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    world_state = CustomerWorldState.model_validate(customer.world_state_json)
+
+    # Optional rolling server-STT chunk transcription (appended to in-memory rolling buffer)
+    appended_stt: str | None = None
+    if raw_audio_bytes:
+        try:
+            async with AsyncSessionLocal() as stt_db:
+                stt_res = await transcribe_trainee_audio(
+                    db=stt_db,
+                    audio_bytes=raw_audio_bytes,
+                    filename=audio_filename,
+                    language_hint=world_state.psych.language_style,
+                    session_id=session_id,
+                )
+                await stt_db.commit()
+            appended_stt = stt_res.transcript
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    rolling = speculator.update_rolling_transcript(
+        session_id=session_id,
+        utterance_id=utterance_id,
+        partial_transcript=partial_transcript,
+        appended_chunk=appended_stt,
+    )
+
+    if is_micro_pause and len(rolling.split()) >= 4:
+        turns_res = await db.execute(
+            select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
+        )
+        prior_turns = turns_res.scalars().all()
+        history = [
+            {"role": "user" if t.speaker == "trainee" else "assistant", "content": t.transcript}
+            for t in prior_turns
+        ]
+        rel_memory = list(customer.relationship_memory_json or [])
+        spec_state, spec_signals, system_prompt, recent_msgs = prepare_fast_speaking_turn(
+            state=world_state.model_copy(deep=True),
+            conversation_history=history,
+            rep_transcript=rolling,
+            interrupted_customer=False,
+            relationship_memory=rel_memory,
+        )
+        speculator.start_speculation(
+            session_id=session_id,
+            utterance_id=utterance_id,
+            transcript=rolling,
+            updated_state=spec_state,
+            sync_signals=spec_signals,
+            system_prompt=system_prompt,
+            recent_msgs=recent_msgs,
+        )
+        return {
+            "status": "prewarming",
+            "utterance_id": utterance_id,
+            "rolling_transcript": rolling,
+        }
+
+    return {
+        "status": "buffered",
+        "utterance_id": utterance_id,
+        "rolling_transcript": rolling,
+    }
+
+
+@router.post("/{session_id}/turn/stream")
+async def process_conversation_turn_stream(
+    session_id: str,
+    transcript: str | None = Form(default=None),
+    utterance_id: str | None = Form(default=None),
+    interrupted_customer: bool = Form(default=False),
+    customer_interrupted_trainee: bool = Form(default=False),
+    silent_dev: bool = Form(default=False),
+    sync_rubric_for_test: bool = Form(default=False),
+    audio_file: UploadFile | None = File(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """SSE streaming turn endpoint: attaches to speculative pre-warmed LLM stream if HIT, else streams fresh."""
+    if customer_interrupted_trainee:
+        interrupted_customer = False
+    raw_audio_bytes: bytes | None = None
+    audio_filename = "turn.webm"
+    if not (transcript or "").strip() and audio_file is not None:
+        raw_audio_bytes = await audio_file.read()
+        audio_filename = audio_file.filename or "turn.webm"
+        if not raw_audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio upload")
+        if len(raw_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Audio upload exceeds 15 MB limit")
+
+    # Phase A: Fast DB validation + read under session lock (~2ms; NO network I/O inside lock!)
+    async with _get_session_lock(session_id):
+        db.expire_all()
+        sim_session = await db.get(SimulationSession, session_id)
+        if not sim_session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        if sim_session.status == "completed":
+            raise HTTPException(status_code=400, detail="Session has already ended")
+
+        customer = await db.get(Customer, sim_session.customer_id)
+        if not customer:
+            raise HTTPException(status_code=404, detail="Customer not found")
+
+        customer_id = customer.id
+        world_state = CustomerWorldState.model_validate(customer.world_state_json)
+        rel_memory = list(customer.relationship_memory_json or [])
+
+        turns_res = await db.execute(
+            select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
+        )
+        prior_turns = turns_res.scalars().all()
+        next_idx = (prior_turns[-1].turn_index + 1) if prior_turns else 0
+        history = [
+            {"role": "user" if t.speaker == "trainee" else "assistant", "content": t.transcript}
+            for t in prior_turns
+        ]
+
+    # Obtain final trainee transcript: explicit transcript > rolling speculative buffer > uploaded audio STT
+    stt_ms = 0
+    rep_text = (transcript or "").strip()
+    if not rep_text and utterance_id:
+        rep_text = (speculator.get_rolling_transcript(session_id, utterance_id) or "").strip()
+    if not rep_text and raw_audio_bytes is not None:
+        try:
+            async with AsyncSessionLocal() as stt_db:
+                product_row = await stt_db.get(Product, sim_session.product_id)
+                keyterms = [product_row.name] if product_row and product_row.name else []
+                if world_state.truth.true_competitor_name:
+                    keyterms.append(world_state.truth.true_competitor_name)
+                stt_res = await transcribe_trainee_audio(
+                    db=stt_db,
+                    audio_bytes=raw_audio_bytes,
+                    filename=audio_filename,
+                    language_hint=world_state.psych.language_style,
+                    session_id=session_id,
+                    keyterms=keyterms or None,
+                )
+                await stt_db.commit()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        rep_text = stt_res.transcript
+        stt_ms = stt_res.latency_ms
+        logger.info(
+            "STT result: bytes=%d file=%s ms=%d transcript=%r",
+            len(raw_audio_bytes),
+            audio_filename,
+            stt_ms,
+            rep_text,
+        )
+
+    if not rep_text:
+        raise HTTPException(status_code=400, detail="No speech or text detected in turn")
+
+    # Check if we have a matching pre-warmed speculative LLM stream (unless barge-in interruption changes gates!)
+    matched_slot = (
+        None
+        if (interrupted_customer or customer_interrupted_trainee)
+        else speculator.claim_matching_slot(session_id, rep_text, utterance_id=utterance_id)
+    )
+    speculative_hit = matched_slot is not None
+    if interrupted_customer or customer_interrupted_trainee:
+        speculator.clear_session(session_id)
+
+    if matched_slot is not None:
+        world_state = matched_slot.updated_state
+        sync_signals = matched_slot.sync_signals
+        system_prompt = ""
+        recent_msgs = []
+    else:
+        world_state, sync_signals, system_prompt, recent_msgs = prepare_fast_speaking_turn(
+            state=world_state,
+            conversation_history=history,
+            rep_transcript=rep_text,
+            interrupted_customer=interrupted_customer,
+            relationship_memory=rel_memory,
+            customer_interrupted_trainee=customer_interrupted_trainee,
+        )
+
+    async def event_generator():
+        turn_start = time.perf_counter()
+
+        # 1. Immediately emit trainee_turn so UI reconciles optimistic bubble at ~5ms
+        yield _sse_event(
+            "trainee_turn",
+            {
+                "turn_index": next_idx,
+                "transcript": rep_text,
+                "detected_price_offer": sync_signals.offered_price,
+                "stt_latency_ms": stt_ms,
+            },
+        )
+
+        # 2. Stream LLM tokens (from pre-warmed slot OR live stream) + sentence-level audio chunks OUTSIDE lock!
+        chunker = SentenceChunker(clause_min_words=7)
+        raw_parts: list[str] = []
+        sanitized_chunks: list[str] = []
+        provider_used = "local_rule_fallback"
+        chunk_index = 0
+        ttfa_ms: int | None = None
+        total_tts_ms = 0
+        voice_provider_used = "browser_fallback"
+        leak_aborted = False
+
+        async def _emit_chunk(raw_chunk: str):
+            nonlocal chunk_index, ttfa_ms, total_tts_ms, voice_provider_used, leak_aborted
+            safe_chunk, leaked = sanitize_streamed_chunk(raw_chunk, world_state, is_first_chunk=(chunk_index == 0))
+            if not safe_chunk:
+                return None
+            if leaked:
+                leak_aborted = True
+            sanitized_chunks.append(safe_chunk)
+            async with AsyncSessionLocal() as tts_db:
+                tts_res = await synthesize_pinned_customer_voice(
+                    db=tts_db,
+                    text=safe_chunk,
+                    pinned_voice=world_state.pinned_voice,
+                    emotion=world_state.psych.current_emotion,
+                    session_id=session_id,
+                    silent_dev_override=silent_dev,
+                )
+                await tts_db.commit()
+            total_tts_ms += tts_res.latency_ms
+            voice_provider_used = tts_res.provider
+            if ttfa_ms is None:
+                ttfa_ms = int((time.perf_counter() - turn_start) * 1000)
+            payload = {
+                "chunk_index": chunk_index,
+                "text": safe_chunk,
+                "audio_base64": tts_res.audio_base64,
+                "audio_mime_type": tts_res.mime_type,
+                "use_browser_speech_fallback": tts_res.use_browser_speech_fallback,
+                "voice_provider_used": tts_res.provider,
+                "tts_latency_ms": tts_res.latency_ms,
+            }
+            chunk_index += 1
+            return _sse_event("audio_chunk", payload)
+
+        llm_start = time.perf_counter()
+        token_stream = (
+            matched_slot.iter_tokens()
+            if matched_slot is not None
+            else llm_router.generate_stream(
+                system_prompt=system_prompt,
+                messages=recent_msgs,
+                max_tokens=180,
+                temperature=0.78,
+            )
+        )
+        async for delta, prov in token_stream:
+            provider_used = prov
+            if leak_aborted:
+                break
+            raw_parts.append(delta)
+            yield _sse_event("text_delta", {"delta": delta})
+
+            for flushed in chunker.feed(delta):
+                evt = await _emit_chunk(flushed)
+                if evt:
+                    yield evt
+                if leak_aborted:
+                    break
+
+        if not leak_aborted:
+            trailing = chunker.flush()
+            if trailing:
+                evt = await _emit_chunk(trailing)
+                if evt:
+                    yield evt
+
+        llm_ms = int((time.perf_counter() - llm_start) * 1000)
+
+        # Assemble final sanitized reply & record spoken budget claim for consistency ledger
+        if leak_aborted and sanitized_chunks:
+            final_reply = sanitized_chunks[-1]
+        elif sanitized_chunks:
+            final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
+        else:
+            final_reply = _clean_spoken_reply("".join(raw_parts), world_state)
+            evt = await _emit_chunk(final_reply)
+            if evt:
+                yield evt
+
+        _record_spoken_budget_claim(world_state, final_reply)
+        if ttfa_ms is None:
+            ttfa_ms = int((time.perf_counter() - turn_start) * 1000)
+
+        # 3. Phase C: Fast DB persistence under session lock (~3ms) — reload FRESH state so overlapping
+        #    Turn N-1 background rubric deltas are NEVER lost and turn_index stays strictly monotonic!
+        persisted_rep_idx = next_idx
+        persisted_cust_idx = next_idx + 1
+        call_ended = False
+        final_state = world_state
+        rep_turn_id = ""
+        cust_turn_id = ""
+
+        async with _get_session_lock(session_id):
+            async with AsyncSessionLocal() as write_db:
+                sim_row = await write_db.get(SimulationSession, session_id)
+                cust_row = await write_db.get(Customer, customer_id)
+                if not sim_row or not cust_row or sim_row.status == "completed":
+                    return
+
+                # Reload latest committed state (preserves Turn N-1 rubric updates!) and apply this turn's sync signals
+                fresh_state = CustomerWorldState.model_validate(cust_row.world_state_json)
+                fresh_state = evaluate_pricing_and_gates(fresh_state, sync_signals)
+                _record_spoken_budget_claim(fresh_state, final_reply)
+                call_ended = fresh_state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly")
+
+                # Re-query max turn_index inside lock so concurrent streams can NEVER collide on turn_index
+                max_idx = (
+                    await write_db.execute(
+                        select(func.max(SessionTurn.turn_index)).where(SessionTurn.session_id == session_id)
+                    )
+                ).scalar_one()
+                persisted_rep_idx = (max_idx + 1) if max_idx is not None else 0
+                persisted_cust_idx = persisted_rep_idx + 1
+
+                rep_turn = SessionTurn(
+                    session_id=session_id,
+                    turn_index=persisted_rep_idx,
+                    speaker="trainee",
+                    transcript=rep_text,
+                    detected_price_offer=sync_signals.offered_price,
+                    state_snapshot_json=fresh_state.model_dump(),
+                    stt_latency_ms=stt_ms,
+                )
+                cust_turn = SessionTurn(
+                    session_id=session_id,
+                    turn_index=persisted_cust_idx,
+                    speaker="customer",
+                    transcript=final_reply,
+                    state_snapshot_json=fresh_state.model_dump(),
+                    llm_latency_ms=llm_ms,
+                    tts_latency_ms=total_tts_ms,
+                )
+                write_db.add_all([rep_turn, cust_turn])
+                await write_db.flush()
+                await log_credit_usage(write_db, provider_used, "turns", 1, session_id)
+
+                if call_ended:
+                    sim_row.status = "completed"
+                    sim_row.final_outcome = fresh_state.psych.deal_outcome
+                    sim_row.ended_at = datetime.now(timezone.utc)
+                    if fresh_state.psych.deal_outcome == "purchased":
+                        sim_row.final_agreed_price = (
+                            sync_signals.offered_price
+                            or fresh_state.price.lowest_rep_offered_price
+                            or fresh_state.price.product_selling_price
+                        )
+
+                final_state = fresh_state
+                if sync_rubric_for_test:
+                    final_state, tags = await run_slow_rubric_update(
+                        fresh_state,
+                        rep_text,
+                        final_reply,
+                        sync_interrupted=interrupted_customer,
+                    )
+                    rep_turn.rubric_tags_json = tags
+                    cust_turn.state_snapshot_json = final_state.model_dump()
+
+                cust_row.world_state_json = final_state.model_dump()
+                rep_turn_id = rep_turn.id
+                cust_turn_id = cust_turn.id
+                await write_db.commit()
+
+        if not sync_rubric_for_test:
+            _schedule_rubric_task(
+                session_id,
+                _background_rubric_job(
+                    session_id=session_id,
+                    customer_id=customer_id,
+                    rep_turn_id=rep_turn_id,
+                    cust_turn_id=cust_turn_id,
+                    judge_state_snapshot=final_state.model_copy(deep=True),
+                    rep_transcript=rep_text,
+                    customer_reply=final_reply,
+                    sync_interrupted=interrupted_customer,
+                ),
+            )
+
+        is_fallback = provider_used == "local_rule_fallback"
+        total_ms = stt_ms + int((time.perf_counter() - turn_start) * 1000)
+        yield _sse_event(
+            "done",
+            {
+                "trainee_turn_index": persisted_rep_idx,
+                "customer_turn": {
+                    "turn_index": persisted_cust_idx,
+                    "transcript": final_reply,
+                    "llm_latency_ms": llm_ms,
+                    "ttfa_ms": ttfa_ms,
+                    "tts_latency_ms": total_tts_ms,
+                    "total_turn_latency_ms": total_ms,
+                    "voice_provider_used": voice_provider_used,
+                    "pinned_voice_id": final_state.pinned_voice.voice_id,
+                },
+                "live_mood_indicator": final_state.psych.current_emotion.replace("_", " "),
+                "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx),
+                "customer_interrupted_trainee": customer_interrupted_trainee,
+                "call_ended": call_ended,
+                "outcome": final_state.psych.deal_outcome,
+                "llm_provider": provider_used,
+                "is_fallback": is_fallback,
+                "speculative_hit": speculative_hit,
+            },
+        )
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/{session_id}/end")
@@ -528,6 +1046,7 @@ async def end_session_and_build_debrief(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Await any in-flight background rubric tasks cleanly before building debrief (no 50ms guesswork!)
+    speculator.clear_session(session_id)
     await _await_pending_rubric_tasks(session_id)
 
     async with _get_session_lock(session_id):
@@ -590,6 +1109,87 @@ async def get_session_debrief(
         )
 
     return await end_session_and_build_debrief(session_id, db)
+
+
+@router.post("/{session_id}/debrief/translate")
+async def translate_session_debrief(
+    session_id: str,
+    body: TranslateDebriefRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Translate the completed coaching debrief into any Sarvam-supported Indian language via Mayura v1."""
+    sim_session = await db.get(SimulationSession, session_id)
+    if not sim_session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if sim_session.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Debrief cannot be translated while the call is still active.",
+        )
+    res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
+    debrief = res.scalar_one_or_none()
+    if not debrief:
+        raise HTTPException(status_code=404, detail="Debrief not found. Generate the debrief first.")
+
+    report = debrief.report_json or {}
+    target_lang = body.target_language_code.strip()
+
+    async def _tr(text: str) -> str:
+        if not text or not text.strip():
+            return ""
+        return await translate_for_learner(
+            db=db,
+            text=text,
+            target_language_code=target_lang,
+            source_language_code="en-IN",
+            session_id=session_id,
+        )
+
+    try:
+        well_out: list[dict] = []
+        for item in (report.get("what_went_well") or [])[:4]:
+            if isinstance(item, dict):
+                well_out.append(
+                    {
+                        **item,
+                        "insight": await _tr(str(item.get("insight") or "")),
+                    }
+                )
+
+        mistakes_out: list[dict] = []
+        for item in (report.get("mistakes_and_missed_opportunities") or report.get("key_mistakes") or [])[:4]:
+            if isinstance(item, dict):
+                mistakes_out.append(
+                    {
+                        **item,
+                        "what_went_wrong": await _tr(str(item.get("what_went_wrong") or item.get("insight") or "")),
+                    }
+                )
+
+        better_out: list[dict] = []
+        for item in (report.get("what_to_say_instead") or report.get("better_responses") or [])[:4]:
+            if isinstance(item, dict):
+                better_out.append(
+                    {
+                        **item,
+                        "better_response": await _tr(str(item.get("better_response") or item.get("suggested_say") or "")),
+                        "why_it_works": await _tr(str(item.get("why_it_works") or item.get("why_better") or "")),
+                    }
+                )
+        await db.commit()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Debrief translation failed for session %s: %s", session_id, exc)
+        raise HTTPException(status_code=502, detail="Sarvam Mayura translation failed. Please retry.") from exc
+
+    return {
+        "session_id": session_id,
+        "target_language_code": target_lang,
+        "what_went_well": well_out,
+        "mistakes_and_missed_opportunities": mistakes_out,
+        "what_to_say_instead": better_out,
+    }
 
 
 @router.post("/{session_id}/followup")
@@ -903,5 +1503,6 @@ async def purge_session_data_dpdp(
 
         await db.commit()
 
+    speculator.clear_session(session_id)
     _cancel_and_cleanup_session_runtime(session_id)
     return {"deleted": True, "session_id": session_id}

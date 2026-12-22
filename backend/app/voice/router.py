@@ -53,13 +53,14 @@ async def transcribe_trainee_audio(
     filename: str,
     language_hint: str,
     session_id: str | None = None,
+    keyterms: list[str] | None = None,
 ) -> STTResult:
-    # Prefer Sarvam Saarika for Hinglish if key exists, else Groq Whisper Free, else reverse order for English
-    order = ["sarvam", "groq"] if language_hint == "hinglish" else ["groq", "sarvam"]
+    # Always prefer Sarvam Saaras v4 first across all languages when SARVAM_API_KEY is configured
+    order = ["sarvam", "groq"]
     for cand in order:
         if cand == "sarvam" and settings.sarvam_api_key.strip():
             try:
-                res = await sarvam_provider.transcribe(audio_bytes, filename, language_hint)
+                res = await sarvam_provider.transcribe(audio_bytes, filename, language_hint, keyterms=keyterms)
                 await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id)
                 return res
             except Exception as exc:
@@ -78,6 +79,27 @@ async def transcribe_trainee_audio(
         "No server STT API key configured (SARVAM_API_KEY or GROQ_API_KEY). "
         "Use Browser Speech Recognition mode or enter an API key in .env."
     )
+
+
+async def translate_for_learner(
+    db: AsyncSession,
+    text: str,
+    target_language_code: str,
+    source_language_code: str = "auto",
+    session_id: str | None = None,
+) -> str:
+    """Translate coaching/debrief text via Sarvam Mayura v1 and log character usage."""
+    if not text or not text.strip():
+        return ""
+    if not settings.sarvam_api_key.strip():
+        raise RuntimeError("SARVAM_API_KEY is not configured for Mayura translation.")
+    translated, billed = await sarvam_provider.translate(
+        text=text,
+        target_language_code=target_language_code,
+        source_language_code=source_language_code,
+    )
+    await log_credit_usage(db, "sarvam", "translate_chars", billed, session_id)
+    return translated
 
 
 async def synthesize_pinned_customer_voice(

@@ -7,6 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db
+from app.engines.languages import list_supported_languages_public
+from app.engines.skill_progression import compute_skill_summary
 from app.models.entities import CreditUsageLedger, SessionTurn, User
 from app.voice.router import get_provider_used_chars
 
@@ -53,6 +55,8 @@ async def get_system_and_credit_status(db: AsyncSession = Depends(get_db)) -> di
     ).where(SessionTurn.speaker == "customer")
     avg_row = (await db.execute(lat_stmt)).one()
 
+    skill_summary = await compute_skill_summary(db, user.id)
+
     return {
         "learner": {
             "id": user.id,
@@ -62,11 +66,21 @@ async def get_system_and_credit_status(db: AsyncSession = Depends(get_db)) -> di
         },
         "providers_configured": {
             "sarvam_voice": bool(settings.sarvam_api_key.strip()),
+            "sarvam_llm": bool(settings.sarvam_api_key.strip()),
             "elevenlabs_voice": bool(settings.elevenlabs_api_key.strip()),
             "gemini_llm": bool(settings.gemini_api_key.strip()),
             "groq_llm_and_whisper": bool(settings.groq_api_key.strip()),
             "default_voice_strategy": settings.default_voice_strategy,
+            "llm_primary_provider": settings.llm_primary_provider,
         },
+        "sarvam_models": {
+            "llm": settings.sarvam_llm_model,
+            "stt": settings.sarvam_stt_model,
+            "tts": settings.sarvam_tts_model,
+            "translate": settings.sarvam_translate_model,
+        },
+        "supported_languages": list_supported_languages_public(),
+        "skill_summary": skill_summary,
         "credits_meter": {
             "sarvam_chars_used": sarvam_used,
             "sarvam_chars_limit": settings.sarvam_char_budget_limit,

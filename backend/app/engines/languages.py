@@ -1,0 +1,250 @@
+"""Single source of truth for the 11 supported Indian languages + Hinglish."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+LanguageKey = Literal[
+    "hinglish",
+    "english",
+    "hindi",
+    "tamil",
+    "telugu",
+    "kannada",
+    "bengali",
+    "marathi",
+    "gujarati",
+    "malayalam",
+    "punjabi",
+]
+
+LANGUAGE_KEYS: tuple[str, ...] = (
+    "hinglish",
+    "english",
+    "hindi",
+    "tamil",
+    "telugu",
+    "kannada",
+    "bengali",
+    "marathi",
+    "gujarati",
+    "malayalam",
+    "punjabi",
+)
+
+
+@dataclass(frozen=True)
+class LanguageSpec:
+    code: str
+    label: str
+    native_label: str
+    bcp47: str
+    stt_mode: Literal["codemix", "transcribe"]
+    prompt_directive: str
+    city_affinity: tuple[str, ...]
+    featured: bool = False
+
+
+SUPPORTED_LANGUAGES: dict[str, LanguageSpec] = {
+    "hinglish": LanguageSpec(
+        code="hinglish",
+        label="Hinglish",
+        native_label="Hinglish",
+        bcp47="hi-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak casual, natural urban Indian Hinglish in Roman script (mixing everyday spoken Hindi and English naturally, "
+            "the way an actual Indian caller talks on the phone — never formal textbook Hindi or corporate-speak)."
+        ),
+        city_affinity=("Delhi NCR", "Jaipur", "Lucknow", "Mumbai", "Pune"),
+        featured=True,
+    ),
+    "english": LanguageSpec(
+        code="english",
+        label="English (India)",
+        native_label="English",
+        bcp47="en-IN",
+        stt_mode="transcribe",
+        prompt_directive=(
+            "Speak ONLY casual, natural Indian English on a real phone call (contractions, everyday phrasing, never stiff or scripted). "
+            "STRICT LANGUAGE RULE: Do NOT use any Hindi or Hinglish words (never say 'haan', 'bhai', 'bhaiya', 'dekhiye', 'arre', 'theek hai', 'kya', 'nahi', 'chaliye', 'bataiye')."
+        ),
+        city_affinity=("Bengaluru", "Mumbai", "Hyderabad", "Chennai", "Delhi NCR"),
+        featured=True,
+    ),
+    "hindi": LanguageSpec(
+        code="hindi",
+        label="Hindi",
+        native_label="हिन्दी",
+        bcp47="hi-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural, everyday conversational Hindi (Devanagari script or clean spoken Hindi), mixing common English business terms "
+            "like 'price', 'discount', 'demo', 'support', 'EMI' naturally as an Indian buyer speaks on the phone. Never sound like textbook Hindi."
+        ),
+        city_affinity=("Jaipur", "Lucknow", "Delhi NCR", "Indore", "Bhopal"),
+        featured=True,
+    ),
+    "tamil": LanguageSpec(
+        code="tamil",
+        label="Tamil",
+        native_label="தமிழ்",
+        bcp47="ta-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Tamil (Tanglish phone-call style in Tamil script or easy spoken mix), blending everyday English business words "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Tamil Nadu, never stiff literary Tamil."
+        ),
+        city_affinity=("Chennai", "Coimbatore", "Madurai"),
+    ),
+    "telugu": LanguageSpec(
+        code="telugu",
+        label="Telugu",
+        native_label="తెలుగు",
+        bcp47="te-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Telugu (Tenglish phone-call style), mixing common English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Hyderabad or Andhra/Telangana."
+        ),
+        city_affinity=("Hyderabad", "Visakhapatnam", "Vijayawada"),
+    ),
+    "kannada": LanguageSpec(
+        code="kannada",
+        label="Kannada",
+        native_label="ಕನ್ನಡ",
+        bcp47="kn-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Kannada (Kanglish phone-call style), blending everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Bengaluru or Mysuru."
+        ),
+        city_affinity=("Bengaluru", "Mysuru"),
+    ),
+    "bengali": LanguageSpec(
+        code="bengali",
+        label="Bengali",
+        native_label="বাংলা",
+        bcp47="bn-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Bengali on a phone call, mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Never sound overly formal or literary."
+        ),
+        city_affinity=("Kolkata", "Howrah"),
+    ),
+    "marathi": LanguageSpec(
+        code="marathi",
+        label="Marathi",
+        native_label="मराठी",
+        bcp47="mr-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Marathi on a phone call, mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Pune or Mumbai."
+        ),
+        city_affinity=("Pune", "Mumbai", "Nagpur"),
+    ),
+    "gujarati": LanguageSpec(
+        code="gujarati",
+        label="Gujarati",
+        native_label="ગુજરાતી",
+        bcp47="gu-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Gujarati on a phone call, mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real business-savvy caller from Ahmedabad or Surat."
+        ),
+        city_affinity=("Ahmedabad", "Surat", "Vadodara"),
+    ),
+    "malayalam": LanguageSpec(
+        code="malayalam",
+        label="Malayalam",
+        native_label="മലയാളം",
+        bcp47="ml-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Malayalam (Manglish phone-call style), mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Kochi or Thiruvananthapuram."
+        ),
+        city_affinity=("Kochi", "Thiruvananthapuram"),
+    ),
+    "punjabi": LanguageSpec(
+        code="punjabi",
+        label="Punjabi",
+        native_label="ਪੰਜਾਬੀ",
+        bcp47="pa-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Punjabi on a phone call, mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Chandigarh or Ludhiana."
+        ),
+        city_affinity=("Chandigarh", "Ludhiana", "Delhi NCR"),
+    ),
+}
+
+_BCP47_TO_SPEC: dict[str, LanguageSpec] = {
+    spec.bcp47.lower(): spec
+    for code, spec in SUPPORTED_LANGUAGES.items()
+    if code != "hinglish"
+}
+
+
+def get_language_spec(key: str | None) -> LanguageSpec:
+    """Resolve either an internal language key (e.g., 'tamil') or a BCP-47 code (e.g., 'ta-IN')."""
+    if not key:
+        return SUPPORTED_LANGUAGES["hinglish"]
+    cleaned = key.strip().lower()
+    if cleaned in SUPPORTED_LANGUAGES:
+        return SUPPORTED_LANGUAGES[cleaned]
+    if cleaned in _BCP47_TO_SPEC:
+        return _BCP47_TO_SPEC[cleaned]
+    return SUPPORTED_LANGUAGES["hinglish"]
+
+
+def get_opening_greeting(language_style: str, first_name: str, gender: str) -> str:
+    """Natural, native opening greeting for Call #1 across all 11 supported languages."""
+    lang = (language_style or "hinglish").strip().lower()
+    is_male = gender == "male"
+    if lang == "hinglish":
+        return (
+            f"Hello? Haan, {first_name} bol raha hoon—kis silsile mein call kiya?"
+            if is_male
+            else f"Hello? Haan, {first_name} bol rahi hoon—kahan se call kar rahe hain?"
+        )
+    if lang == "hindi":
+        return (
+            f"हैलो? हाँ, मैं {first_name} बोल रहा हूँ—बताइए किस बारे में कॉल किया?"
+            if is_male
+            else f"हैलो? हाँ, मैं {first_name} बोल रही हूँ—बताइए कहाँ से कॉल कर रहे हैं?"
+        )
+    if lang == "tamil":
+        return f"ஹலோ? சொல்லுங்க, {first_name} பேசுறேன்—எந்த விஷயமா கால் பண்ணீங்க?"
+    if lang == "telugu":
+        return f"హలో? చెప్పండి, {first_name} మాట్లాడుతున్నాను—ఏ విషయం గురించి కాల్ చేశారు?"
+    if lang == "kannada":
+        return f"ಹಲೋ? ಹೇಳಿ, {first_name} ಮಾತಾಡ್ತಿದ್ದೀನಿ—ಯಾವ ವಿಷಯಕ್ಕೆ ಕಾಲ್ ಮಾಡಿದ್ರಿ?"
+    if lang == "bengali":
+        return f"হ্যালো? হ্যাঁ, {first_name} বলছি—কোন বিষয়ে কল করেছেন বলুন?"
+    if lang == "marathi":
+        return f"हॅलो? हो, {first_name} बोलतोय—कोणत्या कामासाठी कॉल केला?" if is_male else f"हॅलो? हो, {first_name} बोलतेय—कोणत्या कामासाठी कॉल केला?"
+    if lang == "gujarati":
+        return f"હેલો? હા, {first_name} બોલું છું—કયા કામ માટે કૉલ કર્યો?"
+    if lang == "malayalam":
+        return f"ഹലോ? പറയൂ, {first_name} ആണ് സംസാരിക്കുന്നത്—എന്ത് കാര്യത്തിനാണ് വിളിച്ചത്?"
+    if lang == "punjabi":
+        return f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਿਹਾ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?" if is_male else f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਹੀ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?"
+    return f"Hello, {first_name} speaking. Who's calling?"
+
+
+def list_supported_languages_public() -> list[dict]:
+    return [
+        {
+            "code": spec.code,
+            "label": spec.label,
+            "native_label": spec.native_label,
+            "bcp47": spec.bcp47,
+            "stt_mode": spec.stt_mode,
+            "featured": spec.featured,
+        }
+        for spec in SUPPORTED_LANGUAGES.values()
+    ]

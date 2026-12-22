@@ -8,6 +8,7 @@ from app.api.sessions import router as sessions_router
 from app.api.system import router as system_router
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
+from app.http_pool import close_shared_http_clients
 
 
 @asynccontextmanager
@@ -16,6 +17,7 @@ async def lifespan(_: FastAPI):
     async with AsyncSessionLocal() as db:
         await ensure_flagship_playbook_seeded(db)
     yield
+    await close_shared_http_clients()
 
 
 app = FastAPI(

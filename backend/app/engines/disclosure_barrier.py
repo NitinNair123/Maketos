@@ -5,6 +5,7 @@ true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter th
 """
 
 import re
+from app.engines.languages import get_language_spec
 from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
 
 
@@ -31,6 +32,9 @@ def compile_disclosure_policy(
     state: CustomerWorldState,
     current_rep_offer: float | None = None,
     relationship_memory: list[dict] | None = None,
+    interrupted_this_turn: bool = False,
+    interruption_style: str = "none",
+    customer_interrupted_trainee: bool = False,
 ) -> SanitizedSpeakerPromptState:
     identity = state.identity
     self_mem = state.self_memory
@@ -80,16 +84,8 @@ def compile_disclosure_policy(
         else "First call with this salesperson — you have not spoken to them before."
     )
 
-    # 2. Communication Style Directive (Strict language enforcement, NO canned quotable sales sentences!)
-    lang_directive = (
-        "Speak casual, natural urban Indian Hinglish in Roman script (mixing everyday spoken Hindi and English naturally, "
-        "the way an actual Indian caller talks on the phone — never formal textbook Hindi or corporate-speak)."
-        if psych.language_style == "hinglish"
-        else (
-            "Speak ONLY casual, natural Indian English on a real phone call (contractions, everyday phrasing, never stiff or scripted). "
-            "STRICT LANGUAGE RULE: Do NOT use any Hindi or Hinglish words (never say 'haan', 'bhai', 'bhaiya', 'dekhiye', 'arre', 'theek hai', 'kya', 'nahi', 'chaliye', 'bataiye')."
-        )
-    )
+    # 2. Communication Style Directive (Strict language enforcement across 11 Indian languages, NO canned sales lines!)
+    lang_directive = get_language_spec(psych.language_style).prompt_directive
     len_directive = {
         "blunt_short": "Give crisp 8-16 word complete answers. Do not over-explain unless genuinely excited.",
         "moderate": "Speak 1-2 short natural spoken sentences (12-24 words).",
@@ -201,13 +197,35 @@ def compile_disclosure_policy(
         )
 
     safe_claims = [_safe_prompt_text(c, 130) for c in truth.claims_made_to_rep[-8:]]
+    emotion_and_tone = f"{psych.current_emotion.replace('_', ' ')} ({_qualitative_patience_cue(psych.patience_score)})"
+    if customer_interrupted_trainee:
+        emotion_and_tone += (
+            ". NOTE: The salesperson was going on too long, so YOU just jumped in to cut them off mid-sentence—"
+            "interject naturally right now (e.g., 'Hold on, hold on—seedha point pe aaiye' / "
+            "'Wait a second, let me stop you there—how much is this actually?')."
+        )
+    elif interrupted_this_turn:
+        if interruption_style == "polite":
+            emotion_and_tone += (
+                ". NOTE: The salesperson politely jumped in to clarify—stay completely calm and respond normally "
+                "without sounding annoyed."
+            )
+        elif interruption_style == "neutral":
+            emotion_and_tone += (
+                ". NOTE: The salesperson chimed in quickly—acknowledge briefly and keep the conversation moving naturally."
+            )
+        else:
+            emotion_and_tone += (
+                ". NOTE: The salesperson abruptly talked over you mid-sentence—react naturally like a real caller "
+                "who got cut off (e.g., 'Wait, let me finish' or visible irritation if patience is low)."
+            )
 
     return SanitizedSpeakerPromptState(
         persona_summary=persona_summary,
         self_memory_summary=self_memory_summary,
         relationship_memory_summary=relationship_memory_summary,
         communication_rules=communication_rules,
-        current_emotion_and_tone=f"{psych.current_emotion.replace('_', ' ')} ({_qualitative_patience_cue(psych.patience_score)})",
+        current_emotion_and_tone=emotion_and_tone,
         budget_instruction=budget_inst,
         competitor_claim_instruction=competitor_inst,
         active_objections_to_press=active_objs,

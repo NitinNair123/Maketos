@@ -1,8 +1,8 @@
 """Groq Free-Tier Whisper STT + Zero-Credit Browser TTS Fallback."""
 
 import time
-import httpx
 from app.config import settings
+from app.http_pool import get_shared_http_client
 from app.voice.base import STTProvider, STTResult, TTSProvider, TTSResult
 
 
@@ -19,20 +19,21 @@ class GroqWhisperSTTProvider(STTProvider):
             ),
             "response_format": "json",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers=headers,
-                data=data,
-                files=files,
-            )
-            resp.raise_for_status()
-            transcript = (resp.json().get("text") or "").strip()
-            return STTResult(
-                transcript=transcript,
-                provider="groq_whisper",
-                latency_ms=int((time.perf_counter() - start) * 1000),
-            )
+        client = get_shared_http_client()
+        resp = await client.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers=headers,
+            data=data,
+            files=files,
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+        transcript = (resp.json().get("text") or "").strip()
+        return STTResult(
+            transcript=transcript,
+            provider="groq_whisper",
+            latency_ms=int((time.perf_counter() - start) * 1000),
+        )
 
 
 class BrowserFallbackTTSProvider(TTSProvider):

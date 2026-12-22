@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
+from app.config import settings
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
@@ -46,6 +47,10 @@ _INJECTION_PROMPT_RE = re.compile(
 _SPOKEN_RUPEE_RE = re.compile(r"(?:₹|rs\.?\s*)([\d,]{3,9})|\b(\d{1,3}(?:\.\d+)?)\s*k\b", re.I)
 _BUDGET_CONTEXT_RE = re.compile(
     r"\b(?:budget|soch\s+rahe|looking\s+around|spend|afford|max|limit|around|near|aas-paas|tak|pay)\b",
+    re.I,
+)
+_TRIVIAL_GREETING_RE = re.compile(
+    r"^(?:hi|hello|hey|namaste|good\s+(?:morning|afternoon|evening)|haan|ji|yes|okay|ok|sure|thanks|thank\s+you|alright|got\s+it|great|bye|goodbye)[\s!.,]*$",
     re.I,
 )
 
@@ -142,19 +147,85 @@ def _record_spoken_budget_claim(state: CustomerWorldState, reply: str) -> None:
             break
 
 
-async def run_fast_speaking_turn(
+_SENTENCE_SPLIT_RE = re.compile(r"(?<!\d)(?:[.!?]+|—)(?:\s+|$)")
+_CLAUSE_SPLIT_RE = re.compile(r"(?<!\d)[,;:]\s+")
+
+
+class SentenceChunker:
+    """Buffers streamed LLM tokens and flushes speakable chunks at natural sentence/clause boundaries."""
+
+    def __init__(self, clause_min_words: int = 7) -> None:
+        self._buf: str = ""
+        self._clause_min_words = clause_min_words
+
+    def feed(self, delta: str) -> list[str]:
+        if not delta:
+            return []
+        self._buf += delta
+        flushed: list[str] = []
+
+        while True:
+            # 1. Always flush at natural sentence boundaries (. ! ? —) when followed by space or end
+            m = _SENTENCE_SPLIT_RE.search(self._buf)
+            if m:
+                candidate = self._buf[: m.end()].strip()
+                if len(candidate) >= 3:
+                    flushed.append(candidate)
+                    self._buf = self._buf[m.end() :]
+                    continue
+                break
+
+            # 2. For rapid first-chunk audio, flush at a comma/semicolon once we have >= 7 words
+            cm = _CLAUSE_SPLIT_RE.search(self._buf)
+            if cm:
+                candidate = self._buf[: cm.end()].strip()
+                if len(candidate.split()) >= self._clause_min_words:
+                    flushed.append(candidate)
+                    self._buf = self._buf[cm.end() :]
+                    continue
+            break
+
+        return flushed
+
+    def flush(self) -> str | None:
+        rem = self._buf.strip()
+        self._buf = ""
+        return rem or None
+
+
+def sanitize_streamed_chunk(chunk: str, state: CustomerWorldState, is_first_chunk: bool = False) -> tuple[str, bool]:
+    """Sanitize a flushed chunk before TTS/SSE. Returns (clean_text, leak_detected)."""
+    cleaned = (chunk or "").strip()
+    if is_first_chunk:
+        cleaned = cleaned.lstrip('"').lstrip("'")
+        first_name = state.identity.full_name.split()[0]
+        prefix_names = f"Customer|Buyer|Rahul|Rajesh|Priya|Vikram|Neha|Suresh|Ananya|Rohan|Meera|Siddharth|{re.escape(first_name)}"
+        cleaned = re.sub(rf"^(?:{prefix_names})\s*:\s*", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\*[^*]+\*", "", cleaned)
+    cleaned = re.sub(r"`+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    if _META_LEAK_RE.search(cleaned):
+        return _in_character_deflection(state), True
+    compact_digits = cleaned.replace(",", "")
+    for secret_num in _extract_secret_numbers(state):
+        if re.search(rf"\b{re.escape(secret_num)}\b", compact_digits):
+            return _in_character_deflection(state), True
+    return cleaned, False
+
+
+def prepare_fast_speaking_turn(
     state: CustomerWorldState,
     conversation_history: list[dict[str, str]],
     rep_transcript: str,
     interrupted_customer: bool = False,
     relationship_memory: list[dict] | None = None,
-) -> TurnExecutionResult:
-    """
-    1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
-    2. Immediately updates reservation price, discount suspicion, can_purchase_gate & should_hangup_gate
-       BEFORE compiling the DisclosurePolicy—fixing 1-turn price-reaction lag.
-    3. Calls Speaking LLM using ONLY SanitizedSpeakerPromptState (zero raw hidden secrets exposed).
-    """
+    customer_interrupted_trainee: bool = False,
+) -> tuple[CustomerWorldState, SyncTurnSignals, str, list[dict[str, str]]]:
+    """Shared <5ms pre-speech gate + DisclosurePolicy compiler used by both /turn and /turn/stream."""
+    # Strict mutual exclusion: if the customer cut in on the trainee, never penalize the trainee for interrupting
+    if customer_interrupted_trainee:
+        interrupted_customer = False
     competitor_names = [state.truth.true_competitor_name] if state.truth.true_competitor_name else None
     sync_signals = parse_sync_turn_signals(
         rep_transcript=rep_transcript,
@@ -167,6 +238,9 @@ async def run_fast_speaking_turn(
         state,
         current_rep_offer=sync_signals.offered_price,
         relationship_memory=relationship_memory,
+        interrupted_this_turn=interrupted_customer,
+        interruption_style=sync_signals.interruption_style,
+        customer_interrupted_trainee=customer_interrupted_trainee,
     )
 
     system_prompt = SPEAKER_SYSTEM_TEMPLATE.format(
@@ -181,14 +255,39 @@ async def run_fast_speaking_turn(
         prior_claims="; ".join(sanitized.prior_claims_you_must_not_contradict) or "None yet",
         closing_permission=sanitized.closing_permission,
     )
-
     recent_msgs = [*conversation_history[-12:], {"role": "user", "content": rep_transcript}]
+    return state, sync_signals, system_prompt, recent_msgs
+
+
+async def run_fast_speaking_turn(
+    state: CustomerWorldState,
+    conversation_history: list[dict[str, str]],
+    rep_transcript: str,
+    interrupted_customer: bool = False,
+    relationship_memory: list[dict] | None = None,
+    customer_interrupted_trainee: bool = False,
+) -> TurnExecutionResult:
+    """
+    1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
+    2. Immediately updates reservation price, discount suspicion, can_purchase_gate & should_hangup_gate
+       BEFORE compiling the DisclosurePolicy—fixing 1-turn price-reaction lag.
+    3. Calls Speaking LLM using ONLY SanitizedSpeakerPromptState (zero raw hidden secrets exposed).
+    """
+    state, sync_signals, system_prompt, recent_msgs = prepare_fast_speaking_turn(
+        state=state,
+        conversation_history=conversation_history,
+        rep_transcript=rep_transcript,
+        interrupted_customer=interrupted_customer,
+        relationship_memory=relationship_memory,
+        customer_interrupted_trainee=customer_interrupted_trainee,
+    )
+
     raw_reply, provider, llm_ms = await llm_router.generate(
         system_prompt=system_prompt,
         messages=recent_msgs,
         json_mode=False,
-        max_tokens=380,
-        temperature=0.65,
+        max_tokens=180,
+        temperature=0.78,
     )
     reply = _clean_spoken_reply(raw_reply, state)
     _record_spoken_budget_claim(state, reply)
@@ -220,6 +319,22 @@ async def evaluate_rubric_delta(
             approval_satisfied=False,
         )
 
+    # Short-circuit trivial 1-3 word greetings/acknowledgements to save Gemini RPM & avoid 429s
+    stripped_rep = (rep_transcript or "").strip()
+    if (
+        len(stripped_rep.split()) <= 3
+        and "?" not in stripped_rep
+        and not re.search(r"\d", stripped_rep)
+        and _TRIVIAL_GREETING_RE.match(stripped_rep)
+    ):
+        return RubricDeltaResult(
+            tags=[],
+            resolved_misconceptions=[],
+            new_customer_claim=None,
+            approval_satisfied=False,
+            new_self_fact=None,
+        )
+
     safe_rep = rep_transcript.replace("</salesperson_speech>", "")
     safe_cust = customer_reply.replace("</customer_reply>", "")
     judge_input = (
@@ -229,12 +344,15 @@ async def evaluate_rubric_delta(
         f"<customer_reply>\n{safe_cust}\n</customer_reply>"
     )
 
+    rubric_model = settings.gemini_rubric_model.strip() or None
+    gen_kwargs = {"model_override": rubric_model} if rubric_model else {}
     raw_json, provider, _ = await llm_router.generate(
         system_prompt=RUBRIC_JUDGE_SYSTEM_TEMPLATE,
         messages=[{"role": "user", "content": judge_input}],
         json_mode=True,
-        max_tokens=360,
+        max_tokens=280,
         temperature=0.1,
+        **gen_kwargs,
     )
 
     parsed: dict | None = None

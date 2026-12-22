@@ -1,5 +1,73 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export type LanguageKey =
+  | "hinglish"
+  | "english"
+  | "hindi"
+  | "tamil"
+  | "telugu"
+  | "kannada"
+  | "bengali"
+  | "marathi"
+  | "gujarati"
+  | "malayalam"
+  | "punjabi";
+
+export interface SupportedLanguageOption {
+  code: LanguageKey;
+  label: string;
+  native_label: string;
+  bcp47: string;
+  stt_mode: string;
+  featured: boolean;
+}
+
+export interface SkillMetric {
+  key: string;
+  label: string;
+  short_label: string;
+  score: number;
+  rated: boolean;
+}
+
+export interface SkillSummary {
+  completed_sessions: number;
+  overall_mastery: number;
+  level_title: string;
+  practice_streak_days: number;
+  skills: SkillMetric[];
+  recommended_next_drill: {
+    skill_key: string;
+    skill_label: string;
+    title: string;
+    archetype_override: string;
+    difficulty: "easy" | "medium" | "hard";
+    goal_tip: string;
+  };
+}
+
+export interface TranslatedDebriefResponse {
+  session_id: string;
+  target_language_code: string;
+  what_went_well: Array<{
+    turn_index: number;
+    quote: string;
+    insight: string;
+  }>;
+  mistakes_and_missed_opportunities: Array<{
+    turn_index: number;
+    quote: string;
+    what_went_wrong?: string;
+    insight?: string;
+  }>;
+  what_to_say_instead: Array<{
+    turn_index: number;
+    original_quote: string;
+    better_response: string;
+    why_it_works: string;
+  }>;
+}
+
 export interface SystemStatus {
   learner: {
     id: string;
@@ -9,11 +77,21 @@ export interface SystemStatus {
   };
   providers_configured: {
     sarvam_voice: boolean;
+    sarvam_llm?: boolean;
     elevenlabs_voice: boolean;
     gemini_llm: boolean;
     groq_llm_and_whisper: boolean;
     default_voice_strategy: string;
+    llm_primary_provider?: string;
   };
+  sarvam_models?: {
+    llm: string;
+    stt: string;
+    tts: string;
+    translate: string;
+  };
+  supported_languages?: SupportedLanguageOption[];
+  skill_summary?: SkillSummary;
   credits_meter: {
     sarvam_chars_used: number;
     sarvam_chars_limit: number;
@@ -101,9 +179,11 @@ export interface SessionTurnRecord {
   detected_price_offer?: number | null;
   stt_latency_ms?: number;
   llm_latency_ms?: number;
+  ttfa_ms?: number;
   tts_latency_ms?: number;
   llm_provider?: string;
   is_fallback?: boolean;
+  speculative_hit?: boolean;
 }
 
 export interface SessionStateResponse {
@@ -351,7 +431,42 @@ export async function createBranchSession(
   return res.json();
 }
 
+export async function speculateTurn(
+  sessionId: string,
+  payload: {
+    utterance_id: string;
+    partial_transcript: string;
+    is_micro_pause: boolean;
+  }
+): Promise<void> {
+  try {
+    const form = new FormData();
+    form.append("utterance_id", payload.utterance_id);
+    form.append("partial_transcript", payload.partial_transcript);
+    form.append("is_micro_pause", payload.is_micro_pause ? "true" : "false");
+    await fetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
+      method: "POST",
+      body: form,
+    });
+  } catch {
+    // Speculative pre-warming is best-effort; never interrupt user speech on failure
+  }
+}
+
 export async function deleteSession(sessionId: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await extractApiError(res, "Failed to delete session"));
+}
+
+export async function translateDebrief(
+  sessionId: string,
+  targetLanguageCode: string
+): Promise<TranslatedDebriefResponse> {
+  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/debrief/translate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_language_code: targetLanguageCode }),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res, "Failed to translate coaching report"));
+  return res.json();
 }

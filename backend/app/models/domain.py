@@ -69,7 +69,19 @@ class DynamicPsychologicalState(BaseModel):
         "experienced_buyer",
         "confidently_misinformed",
     ]
-    language_style: Literal["hinglish", "english"] = "hinglish"
+    language_style: Literal[
+        "hinglish",
+        "english",
+        "hindi",
+        "tamil",
+        "telugu",
+        "kannada",
+        "bengali",
+        "marathi",
+        "gujarati",
+        "malayalam",
+        "punjabi",
+    ] = "hinglish"
     verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
     directness: Literal["direct", "indirect_polite"] = "direct"
     initial_mood: str = "cautious"

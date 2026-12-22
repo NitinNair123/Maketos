@@ -19,6 +19,9 @@ ear_test_outputs/
 .env.*
 !.env.example
 
+# Graphify local knowledge graph
+graphify-out/
+
 # Node / Next.js
 node_modules/
 .next/

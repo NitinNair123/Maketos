@@ -17,19 +17,25 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./sales_sim.db"
     frontend_origin: str = "http://localhost:3000"
 
-    # LLM Keys (Free Tiers Supported)
+    # LLM Keys & Routing (Sarvam 105B Primary for Hackathon + Groq/Gemini Fallback)
+    llm_primary_provider: str = "sarvam"  # sarvam | groq | gemini
+    sarvam_llm_model: str = "sarvam-105b-conversations"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_rubric_model: str = ""  # Optional lighter/faster model for async rubric judge; defaults to gemini_model
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
 
-    # Voice Keys (Sarvam + ElevenLabs Free Credits)
+    # Voice & Translation Keys (Sarvam-First + ElevenLabs Fallback)
     sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_translate_model: str = "mayura:v1"
     elevenlabs_api_key: str = ""
     elevenlabs_model_id: str = "eleven_flash_v2_5"
 
     # Voice selection policy: auto | sarvam | elevenlabs | silent_dev
-    default_voice_strategy: str = "auto"
+    default_voice_strategy: str = "sarvam"
 
     # Credit & Quota Protection Caps
     sarvam_char_budget_limit: int = 50_000

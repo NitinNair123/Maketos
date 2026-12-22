@@ -3,6 +3,7 @@
 import random
 import re
 from app.config import settings
+from app.engines.languages import get_language_spec
 from app.models.domain import (
     CustomerPublicIdentity,
     CustomerWorldState,
@@ -16,10 +17,14 @@ from app.models.domain import (
 
 # Verified Voice Catalogs (Assigned ONCE per customer and pinned permanently!)
 SARVAM_VOICES = [
-    {"voice_id": "shubh", "voice_label": "Sarvam Shubh (Male Hinglish)", "gender": "male", "language_code": "hi-IN"},
-    {"voice_id": "aditya", "voice_label": "Sarvam Aditya (Male Conversational)", "gender": "male", "language_code": "hi-IN"},
-    {"voice_id": "priya", "voice_label": "Sarvam Priya (Female Hinglish)", "gender": "female", "language_code": "hi-IN"},
+    {"voice_id": "shubh", "voice_label": "Sarvam Shubh (Male Conversational)", "gender": "male", "language_code": "hi-IN"},
+    {"voice_id": "aditya", "voice_label": "Sarvam Aditya (Male Expressive)", "gender": "male", "language_code": "hi-IN"},
+    {"voice_id": "rohan", "voice_label": "Sarvam Rohan (Male Crisp)", "gender": "male", "language_code": "hi-IN"},
+    {"voice_id": "kabir", "voice_label": "Sarvam Kabir (Male Calm)", "gender": "male", "language_code": "hi-IN"},
+    {"voice_id": "priya", "voice_label": "Sarvam Priya (Female Conversational)", "gender": "female", "language_code": "hi-IN"},
     {"voice_id": "ritu", "voice_label": "Sarvam Ritu (Female Crisp)", "gender": "female", "language_code": "hi-IN"},
+    {"voice_id": "kavya", "voice_label": "Sarvam Kavya (Female Warm)", "gender": "female", "language_code": "hi-IN"},
+    {"voice_id": "simran", "voice_label": "Sarvam Simran (Female Confident)", "gender": "female", "language_code": "hi-IN"},
 ]
 
 ELEVENLABS_VOICES = [
@@ -312,13 +317,17 @@ def _build_persona_self_memory(
 
 
 def select_pinned_voice(gender: str, language_style: str, preferred_strategy: str | None = None) -> PinnedVoiceProfile:
-    strategy = (preferred_strategy or settings.default_voice_strategy or "auto").lower()
+    strategy = (preferred_strategy or settings.default_voice_strategy or "sarvam").lower()
     has_sarvam = bool(settings.sarvam_api_key.strip())
     has_eleven = bool(settings.elevenlabs_api_key.strip())
+    lang_spec = get_language_spec(language_style)
 
     def _pick(pool: list[dict], prov: str) -> PinnedVoiceProfile:
         gender_matches = [v for v in pool if v["gender"] == gender] or pool
-        chosen = random.choice(gender_matches)
+        chosen = dict(random.choice(gender_matches))
+        if prov == "sarvam":
+            chosen["language_code"] = lang_spec.bcp47
+            chosen["voice_label"] = f"{chosen['voice_label']} · {lang_spec.label}"
         return PinnedVoiceProfile(provider=prov, **chosen)  # type: ignore[arg-type]
 
     if strategy == "silent_dev":
@@ -327,31 +336,25 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
             voice_id=f"browser-{gender}-in",
             voice_label=f"Browser Indian {gender.title()} (0 Credits)",
             gender=gender,  # type: ignore[arg-type]
-            language_code="hi-IN" if language_style == "hinglish" else "en-IN",
+            language_code=lang_spec.bcp47,
         )
     if strategy == "sarvam" and has_sarvam:
         return _pick(SARVAM_VOICES, "sarvam")
     if strategy == "elevenlabs" and has_eleven:
         return _pick(ELEVENLABS_VOICES, "elevenlabs")
 
-    # Auto strategy: Hinglish -> Sarvam first (fallback ElevenLabs); English -> ElevenLabs first (fallback Sarvam)
-    if language_style == "hinglish":
-        if has_sarvam:
-            return _pick(SARVAM_VOICES, "sarvam")
-        if has_eleven:
-            return _pick(ELEVENLABS_VOICES, "elevenlabs")
-    else:
-        if has_eleven:
-            return _pick(ELEVENLABS_VOICES, "elevenlabs")
-        if has_sarvam:
-            return _pick(SARVAM_VOICES, "sarvam")
+    # Hackathon Sarvam-first auto strategy: prefer Sarvam across ALL 11 Indian languages when key is configured
+    if has_sarvam:
+        return _pick(SARVAM_VOICES, "sarvam")
+    if has_eleven:
+        return _pick(ELEVENLABS_VOICES, "elevenlabs")
 
     return PinnedVoiceProfile(
         provider="browser_fallback",
         voice_id=f"browser-{gender}-in",
         voice_label=f"Browser Indian {gender.title()} (0 Credits)",
         gender=gender,  # type: ignore[arg-type]
-        language_code="hi-IN" if language_style == "hinglish" else "en-IN",
+        language_code=lang_spec.bcp47,
     )
 
 
@@ -377,7 +380,9 @@ def generate_customer_world_state(
         selling_price=selling_price,
     )
     eligible_personas = [p for p in PERSONA_POOL if domain in p["domains"]] or PERSONA_POOL
-    persona = rng.choice(eligible_personas)
+    lang_spec = get_language_spec(language_style)
+    regional_matches = [p for p in eligible_personas if p["city"] in lang_spec.city_affinity]
+    persona = rng.choice(regional_matches or eligible_personas)
 
     if archetype_override and archetype_override in ARCHETYPES:
         arch_key = archetype_override

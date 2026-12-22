@@ -12,17 +12,28 @@ TERMINAL_OUTCOMES = ("purchased", "hung_up", "disqualified_cleanly")
 
 
 def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_mood: str) -> str:
+    """Smooth 12-state mood gradient across (patience, trust, value)."""
     if patience <= 0:
         return "done_hanging_up"
-    if patience < 25:
+    if patience < 18:
+        return "frustrated_ready_to_end"
+    if patience < 32:
         return "irritated_and_impatient"
+    if patience < 46 and trust < 58:
+        return "mildly_annoyed"
     if trust < 25:
         return "suspicious_and_defensive"
-    if trust >= 72 and value >= 68:
+    if trust < 38:
+        return "skeptical_and_probing"
+    if trust >= 76 and value >= 72:
         return "convinced_and_engaged"
+    if trust >= 68 and value >= 62:
+        return "impressed_and_leaning_in"
     if trust >= 58:
         return "interested_but_careful"
-    return initial_mood or "guarded"
+    if trust >= 48 and value >= 46:
+        return "curious_and_warming_up"
+    return "guarded_but_listening"
 
 
 def evaluate_pricing_and_gates(
@@ -46,14 +57,30 @@ def evaluate_pricing_and_gates(
         )
         return state
 
-    # 1. Interruption & Disrespect Immediate Penalties (Pre-Speech Sync)
+    # 1. Context-Aware Interruption & Disrespect Penalties (Pre-Speech Sync)
     if signals.interrupted_customer:
         psych.interruption_count += 1
-        penalty = 10 + min(15, psych.interruption_count * 4)
-        psych.patience_score = max(0, psych.patience_score - penalty)
-        psych.trust_score = max(0, psych.trust_score - 4)
-        if "interrupted_customer_repeatedly" not in state.coaching_flags and psych.interruption_count >= 2:
-            state.coaching_flags.append("interrupted_customer_repeatedly")
+        style = signals.interruption_style
+        if style == "polite":
+            # Polite/clarifying interruptions don't harm mood unless excessive (3rd+)
+            if psych.interruption_count >= 3:
+                psych.patience_score = max(0, psych.patience_score - 4)
+        elif style == "neutral":
+            if psych.interruption_count == 1:
+                psych.patience_score = max(0, psych.patience_score - 4)
+            else:
+                penalty = 8 + min(8, psych.interruption_count * 2)
+                psych.patience_score = max(0, psych.patience_score - penalty)
+                psych.trust_score = max(0, psych.trust_score - 2)
+                if "interrupted_customer_repeatedly" not in state.coaching_flags and psych.interruption_count >= 3:
+                    state.coaching_flags.append("interrupted_customer_repeatedly")
+        else:
+            # "abrupt" or direct unit-test SyncTurnSignals(interrupted_customer=True)
+            penalty = 12 + min(12, psych.interruption_count * 3)
+            psych.patience_score = max(0, psych.patience_score - penalty)
+            psych.trust_score = max(0, psych.trust_score - 5)
+            if "interrupted_customer_repeatedly" not in state.coaching_flags and psych.interruption_count >= 2:
+                state.coaching_flags.append("interrupted_customer_repeatedly")
 
     if signals.severe_disrespect_or_spam_push:
         psych.patience_score = 0

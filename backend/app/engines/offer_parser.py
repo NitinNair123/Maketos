@@ -9,14 +9,31 @@ import re
 from dataclasses import dataclass
 
 
+from typing import Literal
+
+
 @dataclass
 class SyncTurnSignals:
     offered_price: float | None = None
     offered_discount_pct: float | None = None
     asked_to_close: bool = False
     interrupted_customer: bool = False
+    interruption_style: Literal["none", "polite", "neutral", "abrupt"] = "none"
     severe_disrespect_or_spam_push: bool = False
     polite_disqualification_exit: bool = False
+
+
+_POLITE_INTERRUPT_RE = re.compile(
+    r"\b(?:sorry|excuse\s+me|pardon|my\s+bad|apologies|maaf|ek\s+second|one\s+second|"
+    r"quick\s+point|just\s+to\s+clarify|good\s+point|fair\s+point|aapki\s+baat\s+sahi|"
+    r"bilkul|totally\s+understand|i\s+hear\s+you|makes\s+sense)\b",
+    re.I,
+)
+_ABRUPT_INTERRUPT_RE = re.compile(
+    r"\b(?:listen\s+to\s+me|no\s+no|forget\s+that|just\s+buy|sign\s+up\s+now|pay\s+now|"
+    r"don'?t\s+worry\s+about|chhodo|bas\s+suno|suno\s+pehle|shut\s+up|you'?re\s+wrong|wrong)\b",
+    re.I,
+)
 
 
 # Explicit discount percentages ONLY (never matches "80% of clients", "40% faster", "+ 18% GST")
@@ -380,4 +397,15 @@ def parse_sync_turn_signals(
         and not has_pushy_pressure
         and signals.offered_price is None
     )
+
+    if signals.interrupted_customer:
+        if signals.severe_disrespect_or_spam_push or signals.asked_to_close or _ABRUPT_INTERRUPT_RE.search(text):
+            signals.interruption_style = "abrupt"
+        elif _POLITE_INTERRUPT_RE.search(text):
+            signals.interruption_style = "polite"
+        else:
+            signals.interruption_style = "neutral"
+    else:
+        signals.interruption_style = "none"
+
     return signals

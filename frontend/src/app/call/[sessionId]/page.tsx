@@ -12,10 +12,21 @@ import {
   endSession,
   extractApiError,
   fetchSessionState,
+  speculateTurn,
 } from "@/lib/api";
-import { AudioPlayerQueue, BrowserSpeechHandle, startBrowserSpeechCapture } from "@/lib/audio-recorder";
+import {
+  AudioPlayerQueue,
+  BrowserSpeechHandle,
+  MicLevelMonitorHandle,
+  pickSupportedAudioMimeType,
+  startBrowserSpeechCapture,
+  startMicLevelMonitor,
+} from "@/lib/audio-recorder";
 
-type TurnItem = SessionTurnRecord;
+type TurnItem = SessionTurnRecord & {
+  optimistic_id?: string;
+  streaming_id?: string;
+};
 
 interface BootPayload {
   session_id: string;
@@ -62,16 +73,36 @@ function getInitials(name?: string): string {
 
 function getMoodStyle(mood: string): string {
   const m = mood.toLowerCase();
-  if (m.includes("convinced") || m.includes("engaged") || m.includes("appreciative")) {
-    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+  if (m.includes("hanging") || m.includes("frustrated")) {
+    return "border-rose-500/45 bg-rose-500/15 text-rose-200";
   }
-  if (m.includes("irritated") || m.includes("impatient") || m.includes("hanging") || m.includes("suspicious")) {
-    return "border-rose-500/30 bg-rose-500/10 text-rose-300";
+  if (m.includes("irritated") || m.includes("impatient")) {
+    return "border-orange-500/40 bg-orange-500/15 text-orange-200";
   }
-  if (m.includes("interested")) {
-    return "border-sky-500/30 bg-sky-500/10 text-sky-300";
+  if (m.includes("annoyed") || m.includes("suspicious") || m.includes("defensive")) {
+    return "border-amber-500/35 bg-amber-500/12 text-amber-200";
+  }
+  if (m.includes("skeptical")) {
+    return "border-yellow-500/25 bg-yellow-500/10 text-yellow-200";
+  }
+  if (m.includes("convinced") || m.includes("engaged")) {
+    return "border-emerald-500/40 bg-emerald-500/15 text-emerald-200";
+  }
+  if (m.includes("impressed") || m.includes("leaning") || m.includes("appreciative")) {
+    return "border-teal-500/35 bg-teal-500/12 text-teal-200";
+  }
+  if (m.includes("interested") || m.includes("curious") || m.includes("warming")) {
+    return "border-sky-500/30 bg-sky-500/10 text-sky-200";
   }
   return "border-white/[0.1] bg-white/[0.04] text-zinc-300";
+}
+
+function getCustomerInterruptThresholdSec(mood: string): number {
+  const m = mood.toLowerCase();
+  if (m.includes("frustrated") || m.includes("irritated") || m.includes("impatient")) return 6.5;
+  if (m.includes("annoyed") || m.includes("suspicious") || m.includes("skeptical")) return 9.5;
+  if (m.includes("interested") || m.includes("impressed") || m.includes("convinced")) return 18.0;
+  return 13.0;
 }
 
 export default function LiveCallPage({ params }: { params: Promise<{ sessionId: string }> }) {
@@ -82,13 +113,21 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const playVoiceGenRef = useRef<number>(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const micMonitorRef = useRef<MicLevelMonitorHandle | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const browserSpeechRef = useRef<BrowserSpeechHandle | null>(null);
   const interruptedThisTurnRef = useRef<boolean>(false);
+  const customerInterruptedThisTurnRef = useRef<boolean>(false);
+  const customerInterruptFiredRef = useRef<boolean>(false);
+  const recordingStartTsRef = useRef<number>(0);
+  const turnsSinceCustomerInterruptRef = useRef<number>(2);
   const isRecordingRef = useRef<boolean>(false);
   const pttReleasedEarlyRef = useRef<boolean>(false);
   const processingTurnRef = useRef<boolean>(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
   const endingCallRef = useRef<boolean>(false);
+  const utteranceIdRef = useRef<string | null>(null);
+  const autoListenActiveRef = useRef<boolean>(false);
   const bootCacheRef = useRef<{ sessionId: string; payload: BootPayload } | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
 
@@ -115,8 +154,19 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [relationshipMemory, setRelationshipMemory] = useState<RelationshipMemoryEntry[]>([]);
   const [selfMemoryActive, setSelfMemoryActive] = useState<boolean>(false);
 
-  const [micMode, setMicMode] = useState<"ptt" | "toggle">("ptt");
-  const [sttCaptureMode, setSttCaptureMode] = useState<"browser_free" | "server_audio">("browser_free");
+  const [micMode, setMicMode] = useState<"ptt" | "toggle" | "auto">("toggle");
+  const [autoListenActive, setAutoListenActive] = useState<boolean>(false);
+  const [speculatingDraft, setSpeculatingDraft] = useState<boolean>(false);
+  const [micLevel, setMicLevel] = useState<number>(0);
+  const [interruptedBanner, setInterruptedBanner] = useState<boolean>(false);
+  const [customerCutInBanner, setCustomerCutInBanner] = useState<boolean>(false);
+  const [allowCustomerInterrupts, setAllowCustomerInterrupts] = useState<boolean>(true);
+  const [transcribingAudio, setTranscribingAudio] = useState<boolean>(false);
+  const [coachWhisperEnabled, setCoachWhisperEnabled] = useState<boolean>(true);
+  const [coachWhisper, setCoachWhisper] = useState<string>(
+    "Start with discovery: ask about their current situation and top worry before quoting price."
+  );
+  const [sttCaptureMode, setSttCaptureMode] = useState<"browser_free" | "server_audio">("server_audio");
   const [silentDevVoice, setSilentDevVoice] = useState<boolean>(false);
 
   const [isRecording, setIsRecording] = useState<boolean>(false);
@@ -124,10 +174,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [liveDraft, setLiveDraft] = useState<string>("");
   const [textInput, setTextInput] = useState<string>("");
   const [processingTurn, setProcessingTurn] = useState<boolean>(false);
+  const [streamingReplyActive, setStreamingReplyActive] = useState<boolean>(false);
   const [endingCall, setEndingCall] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
   const [showSidebarMobile, setShowSidebarMobile] = useState<boolean>(false);
+
+  // Keep isAiSpeaking synced with AudioPlayerQueue (both single-turn & FIFO streaming chunks)
+  useEffect(() => {
+    const player = playerRef.current;
+    player.setOnSpeakingChange((speaking) => setIsAiSpeaking(speaking));
+    return () => {
+      player.setOnSpeakingChange(null);
+    };
+  }, []);
 
   const stopVoicePlayback = useCallback(() => {
     playVoiceGenRef.current += 1;
@@ -276,23 +336,54 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, [turns, liveDraft, processingTurn]);
 
   const submitTurnToBackend = useCallback(
-    async (opts: { transcript?: string; audioBlob?: Blob; interrupted?: boolean }): Promise<boolean> => {
+    async (opts: {
+      transcript?: string;
+      audioBlob?: Blob;
+      interrupted?: boolean;
+      customerInterruptedTrainee?: boolean;
+      utteranceId?: string | null;
+    }): Promise<boolean> => {
       if (processingTurnRef.current || callEnded) return false;
       processingTurnRef.current = true;
       setProcessingTurn(true);
+      setStreamingReplyActive(false);
+      setSpeculatingDraft(false);
       setErrorBanner(null);
 
-      try {
+      // Render trainee bubble immediately (0ms perceived latency) before network round-trip
+      const optimisticId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const streamingId = `stream-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const optimisticText = opts.transcript?.trim() || (opts.audioBlob ? "Sending voice message..." : "");
+      if (optimisticText) {
+        setLiveDraft("");
+        setTurns((prev) => [
+          ...prev,
+          {
+            turn_index: -Date.now(),
+            speaker: "trainee",
+            transcript: optimisticText,
+            optimistic_id: optimisticId,
+          },
+        ]);
+      }
+
+      const buildForm = () => {
         const form = new FormData();
         if (opts.transcript) form.append("transcript", opts.transcript);
         if (opts.audioBlob) form.append("audio_file", opts.audioBlob, "utterance.webm");
-        form.append("interrupted_customer", opts.interrupted ? "true" : "false");
+        if (opts.utteranceId) form.append("utterance_id", opts.utteranceId);
+        const isCustCutIn = Boolean(opts.customerInterruptedTrainee);
+        form.append("interrupted_customer", !isCustCutIn && opts.interrupted ? "true" : "false");
+        form.append("customer_interrupted_trainee", isCustCutIn ? "true" : "false");
         const forceSilent = silentDevVoice || pinnedVoice?.provider === "browser_fallback";
         form.append("silent_dev", forceSilent ? "true" : "false");
+        return form;
+      };
 
+      const submitNonStreamingFallback = async (): Promise<boolean> => {
         const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/turn`, {
           method: "POST",
-          body: form,
+          body: buildForm(),
         });
         if (!res.ok) {
           throw new Error(await extractApiError(res, "Turn failed"));
@@ -308,7 +399,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setLlmFallbackActive(turnIsFallback);
 
         setTurns((prev) => [
-          ...prev,
+          ...prev.filter((item) => item.optimistic_id !== optimisticId && item.streaming_id !== streamingId),
           {
             turn_index: data.trainee_turn.turn_index,
             speaker: "trainee",
@@ -333,9 +424,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           setCallOutcome(data.outcome || "completed");
         }
 
-        // Release lock immediately so user can interrupt or speak next turn naturally
         processingTurnRef.current = false;
         setProcessingTurn(false);
+        setStreamingReplyActive(false);
         setLiveDraft("");
 
         void playVoice({
@@ -346,33 +437,286 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           languageCode: pinnedVoice?.language_code,
         });
         return true;
+      };
+
+      const abortController = new AbortController();
+      streamAbortRef.current = abortController;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
+          method: "POST",
+          headers: { Accept: "text/event-stream" },
+          body: buildForm(),
+          signal: abortController.signal,
+        });
+
+        // Graceful fallback to non-streaming /turn if stream route unavailable or browser lacks ReadableStream
+        if (res.status === 404 || res.status === 405 || !res.body) {
+          return await submitNonStreamingFallback();
+        }
+        if (!res.ok) {
+          throw new Error(await extractApiError(res, "Turn failed"));
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let streamedText = "";
+        let receivedDone = false;
+        let receivedAudioChunk = false;
+
+        // Clear any residual audio from previous turn before enqueueing new chunks
+        playerRef.current.stop();
+
+        const handleSseEvent = (eventName: string, rawData: string) => {
+          if (!rawData.trim()) return;
+          let payload: Record<string, unknown>;
+          try {
+            payload = JSON.parse(rawData) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+
+          if (eventName === "trainee_turn") {
+            const reconciled: TurnItem = {
+              turn_index: Number(payload.turn_index ?? 0),
+              speaker: "trainee",
+              transcript: String(payload.transcript ?? optimisticText),
+              detected_price_offer: (payload.detected_price_offer as number | null | undefined) ?? null,
+              stt_latency_ms: Number(payload.stt_latency_ms ?? 0),
+            };
+            setTurns((prev) => {
+              const hasOpt = prev.some((item) => item.optimistic_id === optimisticId);
+              if (hasOpt) {
+                return prev.map((item) => (item.optimistic_id === optimisticId ? reconciled : item));
+              }
+              return [...prev, reconciled];
+            });
+            return;
+          }
+
+          if (eventName === "text_delta") {
+            const delta = typeof payload.delta === "string" ? payload.delta : "";
+            if (!delta) return;
+            streamedText += delta;
+            setStreamingReplyActive(true);
+            const currentText = streamedText;
+            setTurns((prev) => {
+              const exists = prev.some((item) => item.streaming_id === streamingId);
+              if (exists) {
+                return prev.map((item) =>
+                  item.streaming_id === streamingId ? { ...item, transcript: currentText } : item
+                );
+              }
+              return [
+                ...prev,
+                {
+                  turn_index: -Date.now() - 1,
+                  speaker: "customer",
+                  transcript: currentText,
+                  streaming_id: streamingId,
+                },
+              ];
+            });
+            return;
+          }
+
+          if (eventName === "audio_chunk") {
+            receivedAudioChunk = true;
+            playerRef.current.enqueueChunk({
+              text: typeof payload.text === "string" ? payload.text : "",
+              audioBase64: (payload.audio_base64 as string | null | undefined) ?? null,
+              mimeType: typeof payload.audio_mime_type === "string" ? payload.audio_mime_type : undefined,
+              useBrowserFallback: Boolean(payload.use_browser_speech_fallback),
+              languageCode: pinnedVoice?.language_code,
+            });
+            return;
+          }
+
+          if (eventName === "done") {
+            receivedDone = true;
+            const ct = (payload.customer_turn || {}) as Record<string, unknown>;
+            const turnProvider =
+              typeof payload.llm_provider === "string"
+                ? payload.llm_provider
+                : typeof ct.llm_provider === "string"
+                ? ct.llm_provider
+                : undefined;
+            const turnIsFallback = Boolean(
+              payload.is_fallback ?? ct.is_fallback ?? turnProvider === "local_rule_fallback"
+            );
+            setLlmFallbackActive(turnIsFallback);
+
+            const finalTranscript =
+              typeof ct.transcript === "string" && ct.transcript.trim() ? ct.transcript : streamedText;
+            const finalCustomerTurn: TurnItem = {
+              turn_index: Number(ct.turn_index ?? 0),
+              speaker: "customer",
+              transcript: finalTranscript,
+              llm_latency_ms: Number(ct.llm_latency_ms ?? 0),
+              ttfa_ms: ct.ttfa_ms != null ? Number(ct.ttfa_ms) : undefined,
+              tts_latency_ms: Number(ct.tts_latency_ms ?? 0),
+              llm_provider: turnProvider,
+              is_fallback: turnIsFallback,
+              speculative_hit: Boolean(payload.speculative_hit),
+            };
+
+            setTurns((prev) => {
+              const withoutOpt = prev.filter((item) => item.optimistic_id !== optimisticId);
+              const hasStream = withoutOpt.some((item) => item.streaming_id === streamingId);
+              if (hasStream) {
+                return withoutOpt.map((item) =>
+                  item.streaming_id === streamingId ? finalCustomerTurn : item
+                );
+              }
+              return [...withoutOpt, finalCustomerTurn];
+            });
+
+            if (typeof payload.live_mood_indicator === "string") {
+              setLiveMood(payload.live_mood_indicator);
+            }
+            if (typeof payload.coach_whisper === "string" && payload.coach_whisper.trim()) {
+              setCoachWhisper(payload.coach_whisper.trim());
+            }
+            if (payload.call_ended) {
+              setCallEnded(true);
+              setCallOutcome(typeof payload.outcome === "string" ? payload.outcome : "completed");
+            }
+            if (!receivedAudioChunk && finalTranscript.trim()) {
+              playerRef.current.enqueueChunk({
+                text: finalTranscript,
+                useBrowserFallback: true,
+                languageCode: pinnedVoice?.language_code,
+              });
+            }
+          }
+        };
+
+        const processBuffer = (flushAll: boolean) => {
+          buffer = buffer.replace(/\r\n/g, "\n");
+          let sepIdx = buffer.indexOf("\n\n");
+          while (sepIdx !== -1) {
+            const rawBlock = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            let eventName = "message";
+            const dataLines: string[] = [];
+            for (const line of rawBlock.split("\n")) {
+              if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trimStart());
+              }
+            }
+            if (dataLines.length > 0) {
+              handleSseEvent(eventName, dataLines.join("\n"));
+            }
+            sepIdx = buffer.indexOf("\n\n");
+          }
+          if (flushAll && buffer.trim()) {
+            let eventName = "message";
+            const dataLines: string[] = [];
+            for (const line of buffer.split("\n")) {
+              if (line.startsWith("event:")) {
+                eventName = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trimStart());
+              }
+            }
+            buffer = "";
+            if (dataLines.length > 0) {
+              handleSseEvent(eventName, dataLines.join("\n"));
+            }
+          }
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            buffer += decoder.decode();
+            processBuffer(true);
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          processBuffer(false);
+        }
+
+        if (!receivedDone) {
+          throw new Error("Stream ended before response completed.");
+        }
+
+        return true;
       } catch (err) {
+        const isAbort =
+          abortController.signal.aborted ||
+          (err instanceof DOMException && err.name === "AbortError");
+        if (isAbort) {
+          // Preserve partial streamed customer text in transcript as an interrupted utterance
+          setTurns((prev) =>
+            prev.map((item) => {
+              if (item.streaming_id !== streamingId) return item;
+              const trimmed = item.transcript.trim();
+              const needsDash = trimmed.length > 0 && !/[.!?—]$/.test(trimmed);
+              return {
+                ...item,
+                streaming_id: undefined,
+                transcript: needsDash ? `${trimmed}—` : trimmed,
+              };
+            })
+          );
+          return false;
+        }
+        // Roll back unfinished optimistic/streaming bubbles cleanly so failed turns don't leave ghost messages
+        setTurns((prev) =>
+          prev.filter((item) => item.optimistic_id !== optimisticId && item.streaming_id !== streamingId)
+        );
         setErrorBanner(err instanceof Error ? err.message : "Error sending turn — check backend connection.");
         return false;
       } finally {
-        processingTurnRef.current = false;
-        setProcessingTurn(false);
-        setLiveDraft("");
+        if (streamAbortRef.current === abortController) {
+          streamAbortRef.current = null;
+          processingTurnRef.current = false;
+          setProcessingTurn(false);
+          setStreamingReplyActive(false);
+          setLiveDraft("");
+        }
       }
     },
     [callEnded, pinnedVoice?.language_code, pinnedVoice?.provider, playVoice, sessionId, silentDevVoice]
   );
 
-  const stopMicCapture = useCallback(() => {
+  const stopMicCapture = useCallback((abortWithoutSend = false) => {
     pttReleasedEarlyRef.current = true;
+    setSpeculatingDraft(false);
+    if (micMonitorRef.current) {
+      micMonitorRef.current.stop();
+      micMonitorRef.current = null;
+    }
+    setMicLevel(0);
     if (!isRecordingRef.current) return;
     if (browserSpeechRef.current) {
       const handle = browserSpeechRef.current;
       browserSpeechRef.current = null;
       isRecordingRef.current = false;
       setIsRecording(false);
-      handle.stop();
+      if (abortWithoutSend) {
+        setLiveDraft("");
+        handle.abort();
+      } else {
+        handle.stop();
+      }
       return;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       isRecordingRef.current = false;
       setIsRecording(false);
+      if (abortWithoutSend) {
+        mediaRecorderRef.current.onstop = null;
+      }
       mediaRecorderRef.current.stop();
+      if (abortWithoutSend && mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
       return;
     }
     if (mediaStreamRef.current) {
@@ -383,13 +727,42 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     setIsRecording(false);
   }, []);
 
+  const interruptCustomerNow = useCallback((): boolean => {
+    const wasPlaying = playerRef.current.isPlaying();
+    const wasStreaming = streamAbortRef.current !== null;
+    if (!wasPlaying && !wasStreaming) return false;
+    if (wasPlaying) {
+      stopVoicePlayback();
+    }
+    if (streamAbortRef.current) {
+      const controller = streamAbortRef.current;
+      streamAbortRef.current = null;
+      controller.abort();
+    }
+    processingTurnRef.current = false;
+    setProcessingTurn(false);
+    setStreamingReplyActive(false);
+    interruptedThisTurnRef.current = true;
+    setInterruptedBanner(true);
+    return true;
+  }, [stopVoicePlayback]);
+
   // Ensure mic streams & recognition stop cleanly on unmount or call end
   useEffect(() => {
     return () => {
+      autoListenActiveRef.current = false;
+      if (streamAbortRef.current) {
+        streamAbortRef.current.abort();
+        streamAbortRef.current = null;
+      }
       if (browserSpeechRef.current) {
         const h = browserSpeechRef.current;
         browserSpeechRef.current = null;
-        h.stop();
+        h.abort();
+      }
+      if (micMonitorRef.current) {
+        micMonitorRef.current.stop();
+        micMonitorRef.current = null;
       }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         mediaRecorderRef.current.onstop = null;
@@ -404,19 +777,33 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   useEffect(() => {
     if (callEnded) {
-      stopMicCapture();
+      autoListenActiveRef.current = false;
+      setAutoListenActive(false);
+      stopMicCapture(true);
     }
   }, [callEnded, stopMicCapture]);
 
   const startMicCapture = useCallback(async () => {
-    if (isRecordingRef.current || processingTurnRef.current || callEnded || loadingSession) return;
+    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    if (isRecordingRef.current || callEnded || loadingSession) return;
+    if (processingTurnRef.current && !canInterrupt) return;
     setErrorBanner(null);
+    setSpeculatingDraft(false);
+    setInterruptedBanner(false);
+    setCustomerCutInBanner(false);
+    customerInterruptedThisTurnRef.current = false;
+    customerInterruptFiredRef.current = false;
+    recordingStartTsRef.current = Date.now();
     pttReleasedEarlyRef.current = false;
 
-    const wasPlaying = playerRef.current.isPlaying();
-    interruptedThisTurnRef.current = wasPlaying;
-    if (wasPlaying) {
-      stopVoicePlayback();
+    const currentUtteranceId = `utt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    utteranceIdRef.current = currentUtteranceId;
+
+    const isAuto = micMode === "auto";
+    if (!isAuto) {
+      interruptedThisTurnRef.current = interruptCustomerNow();
+    } else {
+      interruptedThisTurnRef.current = false;
     }
 
     if (sttCaptureMode === "browser_free") {
@@ -427,14 +814,21 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           isRecordingRef.current = false;
           browserSpeechRef.current = null;
           setIsRecording(false);
+          setSpeculatingDraft(false);
           setLiveDraft("");
+          const uttId = utteranceIdRef.current;
+          utteranceIdRef.current = null;
           if (finalText.trim()) {
             void submitTurnToBackend({
               transcript: finalText.trim(),
-              interrupted: interruptedThisTurnRef.current,
+              interrupted: !customerInterruptedThisTurnRef.current && interruptedThisTurnRef.current,
+              customerInterruptedTrainee: customerInterruptedThisTurnRef.current,
+              utteranceId: uttId,
             });
-          } else {
-            setErrorBanner("Didn't catch any speech — hold while speaking, switch to Tap mode, or type below.");
+            customerInterruptedThisTurnRef.current = false;
+            turnsSinceCustomerInterruptRef.current += 1;
+          } else if (!autoListenActiveRef.current) {
+            setErrorBanner("Didn't catch any speech — hold while speaking, switch to Tap/Auto, or type below.");
           }
         },
         (errMsg) => {
@@ -442,14 +836,38 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           isRecordingRef.current = false;
           browserSpeechRef.current = null;
           setIsRecording(false);
+          setSpeculatingDraft(false);
           setLiveDraft("");
+          if (autoListenActiveRef.current) {
+            autoListenActiveRef.current = false;
+            setAutoListenActive(false);
+          }
+        },
+        {
+          microPauseMs: 450,
+          autoSendPauseMs: isAuto ? 1100 : undefined,
+          minWordsForMicroPause: 4,
+          onSpeechActivity: () => {
+            if (isAuto && playerRef.current.isPlaying()) {
+              interruptedThisTurnRef.current = true;
+              stopVoicePlayback();
+            }
+          },
+          onMicroPause: (partialText) => {
+            setSpeculatingDraft(true);
+            void speculateTurn(sessionId, {
+              utterance_id: currentUtteranceId,
+              partial_transcript: partialText,
+              is_micro_pause: true,
+            });
+          },
         }
       );
       if (handle) {
         browserSpeechRef.current = handle;
         isRecordingRef.current = true;
         setIsRecording(true);
-        if (pttReleasedEarlyRef.current) {
+        if (pttReleasedEarlyRef.current && !isAuto) {
           stopMicCapture();
         }
       }
@@ -462,43 +880,123 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       if (pttReleasedEarlyRef.current) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
       mediaStreamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
+      const mimeType = pickSupportedAudioMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       audioChunksRef.current = [];
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
+        if (micMonitorRef.current) {
+          micMonitorRef.current.stop();
+          micMonitorRef.current = null;
+        }
+        setMicLevel(0);
         stream.getTracks().forEach((t) => t.stop());
         if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
-        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || mimeType || "audio/webm" });
         isRecordingRef.current = false;
         mediaRecorderRef.current = null;
         setIsRecording(false);
         if (blob.size > 400) {
+          setTranscribingAudio(true);
           void submitTurnToBackend({
             audioBlob: blob,
-            interrupted: interruptedThisTurnRef.current,
+            interrupted: !customerInterruptedThisTurnRef.current && interruptedThisTurnRef.current,
+            customerInterruptedTrainee: customerInterruptedThisTurnRef.current,
+          }).finally(() => {
+            setTranscribingAudio(false);
+            customerInterruptedThisTurnRef.current = false;
+            turnsSinceCustomerInterruptRef.current += 1;
           });
-        } else {
-          setErrorBanner("Recording was too short — hold a bit longer while speaking.");
+        } else if (!autoListenActiveRef.current) {
+          setErrorBanner("Recording was too short — speak clearly and try again.");
         }
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       isRecordingRef.current = true;
       setIsRecording(true);
+      micMonitorRef.current = startMicLevelMonitor(stream, {
+        onLevel: (lvl) => setMicLevel(lvl),
+        autoSendSilenceMs: isAuto ? 1800 : undefined,
+        onSpeechDetected: () => {
+          if (isAuto && playerRef.current.isPlaying()) {
+            interruptedThisTurnRef.current = true;
+            stopVoicePlayback();
+          }
+        },
+        onSilenceAfterSpeech: () => {
+          if (isAuto && isRecordingRef.current) {
+            stopMicCapture(false);
+          }
+        },
+      });
     } catch {
+      if (micMonitorRef.current) {
+        micMonitorRef.current.stop();
+        micMonitorRef.current = null;
+      }
+      setMicLevel(0);
       isRecordingRef.current = false;
       setIsRecording(false);
       setErrorBanner("Microphone permission denied or unavailable. Check browser permissions or type below.");
     }
-  }, [callEnded, leadCard?.preferred_language, loadingSession, stopMicCapture, stopVoicePlayback, sttCaptureMode, submitTurnToBackend]);
+  }, [
+    callEnded,
+    interruptCustomerNow,
+    leadCard?.preferred_language,
+    loadingSession,
+    micMode,
+    sessionId,
+    stopMicCapture,
+    stopVoicePlayback,
+    sttCaptureMode,
+    submitTurnToBackend,
+  ]);
+
+  // Non-overlapping Customer Interrupt: cuts in ONLY when trainee rambles while recording (never while AI is speaking/processing)
+  useEffect(() => {
+    if (!allowCustomerInterrupts || !isRecording || isAiSpeaking || processingTurn || callEnded) return;
+    if (customerInterruptFiredRef.current) return;
+    if (turnsSinceCustomerInterruptRef.current < 2) return;
+
+    const thresholdSec = getCustomerInterruptThresholdSec(liveMood);
+    const id = window.setInterval(() => {
+      if (!isRecordingRef.current || processingTurnRef.current || playerRef.current.isPlaying()) return;
+      if (customerInterruptFiredRef.current) return;
+      const elapsedSec = (Date.now() - recordingStartTsRef.current) / 1000;
+      if (elapsedSec >= thresholdSec && (micLevel > 0.05 || liveDraft.trim().length > 25)) {
+        customerInterruptFiredRef.current = true;
+        customerInterruptedThisTurnRef.current = true;
+        interruptedThisTurnRef.current = false;
+        turnsSinceCustomerInterruptRef.current = 0;
+        setCustomerCutInBanner(true);
+        stopMicCapture(false);
+      }
+    }, 350);
+    return () => window.clearInterval(id);
+  }, [allowCustomerInterrupts, callEnded, isAiSpeaking, isRecording, liveDraft, liveMood, micLevel, processingTurn, stopMicCapture]);
+
+  // Auto Voice Mode: resume listening automatically once the AI finishes speaking
+  useEffect(() => {
+    if (!autoListenActive || micMode !== "auto" || callEnded || loadingSession) return;
+    if (processingTurn || isAiSpeaking || isRecording) return;
+    const timer = window.setTimeout(() => {
+      if (autoListenActiveRef.current && !isRecordingRef.current && !processingTurnRef.current && !playerRef.current.isPlaying()) {
+        void startMicCapture();
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [autoListenActive, callEnded, isAiSpeaking, isRecording, loadingSession, micMode, processingTurn, startMicCapture]);
 
   // Hold Spacebar for Push-to-Talk + safe cleanup on window blur / Escape for mobile drawer
   useEffect(() => {
@@ -537,7 +1035,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     };
     const onBlur = () => {
-      if (isRecordingRef.current) {
+      if (micMode === "ptt" && isRecordingRef.current) {
         stopMicCapture();
       }
     };
@@ -555,13 +1053,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   async function handleTextSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = textInput.trim();
-    if (!trimmed || processingTurnRef.current || callEnded) return;
-    const wasPlaying = playerRef.current.isPlaying();
-    if (wasPlaying) {
-      stopVoicePlayback();
-    }
+    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    if (!trimmed || (processingTurnRef.current && !canInterrupt) || callEnded) return;
+    const wasInterrupted = interruptCustomerNow();
+    setInterruptedBanner(false);
     setTextInput("");
-    const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: wasPlaying });
+    const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: wasInterrupted });
     if (!ok) {
       // Restore draft so user does not lose their typed pitch on network/backend error
       setTextInput((current) => current || trimmed);
@@ -591,6 +1088,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   const firstName = leadCard?.full_name?.split(" ")[0] || "Prospect";
   const isPinnedBrowserVoice = pinnedVoice?.provider === "browser_fallback";
+  const canInterruptNow = (isAiSpeaking || streamingReplyActive) && !isRecording && !callEnded;
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#090a0f]">
@@ -631,6 +1129,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={coachWhisperEnabled}
+            onClick={() => setCoachWhisperEnabled((v) => !v)}
+            title="Toggle real-time skill coaching hint"
+            className={`hidden rounded-xl border px-3 py-1.5 text-xs font-medium transition sm:inline-flex sm:items-center sm:gap-1.5 ${
+              coachWhisperEnabled
+                ? "border-violet-500/40 bg-violet-500/15 text-violet-200"
+                : "border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            Coach: {coachWhisperEnabled ? "ON" : "OFF"}
+          </button>
+
           <button
             type="button"
             aria-expanded={showSidebarMobile}
@@ -811,23 +1323,46 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 const isRep = t.speaker === "trainee";
                 return (
                   <div
-                    key={`${t.turn_index}-${t.speaker}`}
+                    key={t.optimistic_id || t.streaming_id || `${t.turn_index}-${t.speaker}`}
                     className={`animate-message-in flex flex-col ${isRep ? "items-end" : "items-start"}`}
                   >
                     <div
                       className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                         isRep
-                          ? "rounded-br-md bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-950/30"
+                          ? t.optimistic_id
+                            ? "rounded-br-md bg-gradient-to-br from-violet-600/80 to-indigo-600/80 text-white/95 shadow-md shadow-violet-950/20"
+                            : "rounded-br-md bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-950/30"
                           : "rounded-bl-md border border-white/[0.08] bg-[#141621] text-zinc-100"
                       }`}
                     >
-                      <p className="whitespace-pre-wrap break-words">{t.transcript}</p>
+                      <p className="whitespace-pre-wrap break-words">
+                        {t.transcript}
+                        {t.streaming_id && (
+                          <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-violet-400 align-middle" />
+                        )}
+                      </p>
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 px-1 text-[11px] text-zinc-400">
-                      <span>{isRep ? "You" : firstName}</span>
+                      <span>
+                        {isRep
+                          ? t.optimistic_id
+                            ? "You · Sending..."
+                            : "You"
+                          : t.streaming_id
+                          ? `${firstName} · Streaming...`
+                          : firstName}
+                      </span>
                       {t.detected_price_offer != null && (
                         <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
                           Offer ₹{t.detected_price_offer.toLocaleString("en-IN")}
+                        </span>
+                      )}
+                      {!isRep && t.speculative_hit && (
+                        <span
+                          title="Response was pre-warmed during your micro-pause"
+                          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
+                        >
+                          Pre-warmed
                         </span>
                       )}
                       {!isRep && t.is_fallback && (
@@ -838,8 +1373,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                           Fallback reply
                         </span>
                       )}
-                      {!isRep && (t.llm_latency_ms || t.tts_latency_ms) ? (
+                      {!isRep && (t.ttfa_ms || t.llm_latency_ms || t.tts_latency_ms) ? (
                         <span className="font-mono text-[10px] text-zinc-500">
+                          {t.ttfa_ms ? `TTFA ${t.ttfa_ms}ms · ` : ""}
                           {t.llm_latency_ms || 0}ms · TTS {t.tts_latency_ms || 0}ms
                         </span>
                       ) : null}
@@ -850,15 +1386,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             )}
 
             {liveDraft && (
-              <div className="animate-message-in flex justify-end">
+              <div className="animate-message-in flex flex-col items-end">
                 <div className="max-w-[85%] rounded-2xl rounded-br-md border border-violet-500/35 bg-violet-500/10 px-4 py-2.5 text-sm italic text-violet-200 sm:max-w-[78%]">
                   <span className="whitespace-pre-wrap break-words">{liveDraft}</span>
                   <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-violet-300 align-middle" />
                 </div>
+                {speculatingDraft && (
+                  <span className="mt-1 px-1 text-[10px] text-emerald-300/90">
+                    Pre-warming response...
+                  </span>
+                )}
               </div>
             )}
 
-            {processingTurn && (
+            {processingTurn && !streamingReplyActive && (
               <div className="animate-message-in flex items-start" aria-label="Prospect is responding">
                 <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-white/[0.07] bg-[#141621] px-4 py-3">
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:0ms]" />
@@ -874,9 +1415,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           {/* Ergonomic Voice & Input Dock */}
           <div className="shrink-0 border-t border-white/[0.07] bg-[#0c0d14]/95 px-4 py-3.5 backdrop-blur-xl sm:px-5 sm:py-4">
             <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3">
+              {coachWhisperEnabled && coachWhisper && !callEnded && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] text-violet-200"
+                >
+                  <span className="shrink-0 font-semibold uppercase tracking-wider text-violet-300">
+                    Coach
+                  </span>
+                  <span className="leading-snug text-zinc-200">{coachWhisper}</span>
+                </div>
+              )}
               {/* Primary Voice Controls Row */}
               <div className="flex items-center justify-center gap-2 sm:gap-3">
-                {/* Mode Toggle Pill (visible on mobile + desktop) */}
+                {/* Mode Toggle Pill (visible on mobile + desktop: Hold | Tap | Auto) */}
                 <div
                   role="group"
                   aria-label="Microphone capture mode"
@@ -886,7 +1438,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     type="button"
                     aria-pressed={micMode === "ptt"}
                     onClick={(e) => {
-                      if (isRecording) stopMicCapture();
+                      autoListenActiveRef.current = false;
+                      setAutoListenActive(false);
+                      if (isRecording) stopMicCapture(true);
                       setMicMode("ptt");
                       e.currentTarget.blur();
                     }}
@@ -900,7 +1454,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     type="button"
                     aria-pressed={micMode === "toggle"}
                     onClick={(e) => {
-                      if (isRecording) stopMicCapture();
+                      autoListenActiveRef.current = false;
+                      setAutoListenActive(false);
+                      if (isRecording) stopMicCapture(true);
                       setMicMode("toggle");
                       e.currentTarget.blur();
                     }}
@@ -910,13 +1466,28 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   >
                     Tap
                   </button>
+                  <button
+                    type="button"
+                    aria-pressed={micMode === "auto"}
+                    title="Hands-free auto-send on pause (recommended with headphones)"
+                    onClick={(e) => {
+                      if (isRecording) stopMicCapture(true);
+                      setMicMode("auto");
+                      e.currentTarget.blur();
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 font-medium transition ${
+                      micMode === "auto" ? "bg-sky-500/25 text-sky-200" : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Auto
+                  </button>
                 </div>
 
                 {/* Main Tactile Mic Button */}
                 {micMode === "ptt" ? (
                   <button
                     type="button"
-                    disabled={processingTurn || callEnded || loadingSession}
+                    disabled={callEnded || loadingSession || (processingTurn && !canInterruptNow)}
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);
                       void startMicCapture();
@@ -931,6 +1502,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     className={`relative flex flex-1 max-w-sm touch-none items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all select-none active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
                       isRecording
                         ? "bg-rose-500 text-white shadow-[0_0_32px_rgba(244,63,94,0.45)] ring-4 ring-rose-500/25"
+                        : canInterruptNow
+                        ? "bg-amber-500 text-zinc-950 shadow-[0_8px_24px_-6px_rgba(245,158,11,0.55)] hover:bg-amber-400"
                         : "bg-emerald-500 text-zinc-950 shadow-[0_8px_24px_-6px_rgba(16,185,129,0.55)] hover:bg-emerald-400"
                     }`}
                   >
@@ -947,6 +1520,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         </span>
                         Listening — Release to Send
                       </>
+                    ) : canInterruptNow ? (
+                      <>
+                        <svg className="h-4.5 w-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                          <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                        </svg>
+                        Hold to Interrupt
+                      </>
                     ) : (
                       <>
                         <svg className="h-4.5 w-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -960,14 +1541,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       </>
                     )}
                   </button>
-                ) : (
+                ) : micMode === "toggle" ? (
                   <button
                     type="button"
-                    disabled={processingTurn || callEnded || loadingSession}
+                    disabled={callEnded || loadingSession || (processingTurn && !canInterruptNow)}
                     onClick={() => (isRecording ? stopMicCapture() : void startMicCapture())}
                     className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
                       isRecording
                         ? "bg-rose-500 text-white shadow-[0_0_32px_rgba(244,63,94,0.45)] ring-4 ring-rose-500/25"
+                        : canInterruptNow
+                        ? "bg-amber-500 text-zinc-950 shadow-[0_8px_24px_-6px_rgba(245,158,11,0.55)] hover:bg-amber-400"
                         : "bg-violet-600 text-white shadow-[0_8px_24px_-6px_rgba(124,58,237,0.55)] hover:bg-violet-500"
                     }`}
                   >
@@ -975,6 +1558,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       <>
                         <span className="h-2.5 w-2.5 rounded-sm bg-white" />
                         Tap to Stop &amp; Send
+                      </>
+                    ) : canInterruptNow ? (
+                      <>
+                        <svg className="h-4.5 w-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                          <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                        </svg>
+                        Tap to Interrupt
                       </>
                     ) : (
                       <>
@@ -986,8 +1577,99 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       </>
                     )}
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={callEnded || loadingSession}
+                    onClick={() => {
+                      if (autoListenActive) {
+                        autoListenActiveRef.current = false;
+                        setAutoListenActive(false);
+                        stopMicCapture(true);
+                      } else {
+                        autoListenActiveRef.current = true;
+                        setAutoListenActive(true);
+                        if (!isAiSpeaking && !processingTurn) {
+                          void startMicCapture();
+                        }
+                      }
+                    }}
+                    className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
+                      autoListenActive
+                        ? "bg-sky-500 text-zinc-950 shadow-[0_0_28px_rgba(14,165,233,0.45)] ring-4 ring-sky-500/25"
+                        : "bg-sky-600/90 text-white shadow-[0_8px_24px_-6px_rgba(2,132,199,0.55)] hover:bg-sky-500"
+                    }`}
+                  >
+                    {autoListenActive ? (
+                      <>
+                        <span className="flex h-4 items-center gap-0.5">
+                          {[0, 120, 220, 90].map((d, i) => (
+                            <span
+                              key={i}
+                              style={{ animationDelay: `${d}ms` }}
+                              className="animate-wave-bar h-4 w-0.5 rounded-full bg-zinc-950"
+                            />
+                          ))}
+                        </span>
+                        {isRecording ? "Auto Live · Pause to Send" : "Auto Live · Waiting"}
+                      </>
+                    ) : (
+                      <>
+                        <svg className="h-4.5 w-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                          <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                        </svg>
+                        Start Auto Voice
+                        <span className="rounded bg-black/20 px-1.5 py-0.5 text-[10px] font-medium">
+                          Headphones
+                        </span>
+                      </>
+                    )}
+                  </button>
                 )}
               </div>
+
+              {customerCutInBanner && (
+                <div className="flex justify-center">
+                  <span className="rounded-full border border-orange-500/40 bg-orange-500/15 px-3 py-0.5 text-[11px] font-medium text-orange-200">
+                    Customer cut in — keep answers sharper and ask a question!
+                  </span>
+                </div>
+              )}
+
+              {isRecording && interruptedBanner && (
+                <div className="flex justify-center">
+                  <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-0.5 text-[11px] font-medium text-amber-200">
+                    Interrupted customer — speaking over them affects patience
+                  </span>
+                </div>
+              )}
+
+              {isRecording && sttCaptureMode === "server_audio" && (
+                <div className="flex items-center justify-center gap-2.5 px-1 text-[11px] text-zinc-300">
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500" />
+                  <span className="shrink-0">Listening (Sarvam Saaras v4)</span>
+                  <div className="h-1.5 w-28 overflow-hidden rounded-full bg-white/[0.1]">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
+                      style={{ width: `${Math.max(4, Math.round(micLevel * 100))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {transcribingAudio && (
+                <div className="flex items-center justify-center gap-2 text-[11px] text-violet-300">
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-violet-400/30 border-t-violet-300" />
+                  Transcribing via Sarvam Saaras v4...
+                </div>
+              )}
+
+              {micMode === "auto" && (
+                <p className="text-center text-[11px] text-sky-300/80">
+                  Headphones recommended to prevent speaker echo · Auto-sends after ~1.8s silence.
+                </p>
+              )}
 
               {/* Sleek Text Input Bar */}
               <form onSubmit={handleTextSubmit} className="relative flex items-center gap-2">
@@ -1162,8 +1844,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 onChange={(e) => setSttCaptureMode(e.target.value as "browser_free" | "server_audio")}
                 className="w-full rounded-xl border border-white/[0.09] bg-[#090a0f] px-3 py-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
               >
-                <option value="browser_free">Browser Live STT (Instant, Free)</option>
-                <option value="server_audio">Server Sarvam / Whisper STT</option>
+                <option value="server_audio">Sarvam Saaras v4 STT (Recommended · 11 langs)</option>
+                <option value="browser_free">Browser Speech STT (Chrome only · Free)</option>
               </select>
             </div>
 
@@ -1183,6 +1865,19 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 checked={silentDevVoice || isPinnedBrowserVoice}
                 disabled={isPinnedBrowserVoice}
                 onChange={(e) => setSilentDevVoice(e.target.checked)}
+                className="h-4 w-4 accent-violet-500"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+              <div>
+                <span className="block text-[11px] text-zinc-300">Allow Customer Interrupts</span>
+                <span className="block text-[10px] text-zinc-500">Cuts in if you ramble (scales with mood)</span>
+              </div>
+              <input
+                type="checkbox"
+                checked={allowCustomerInterrupts}
+                onChange={(e) => setAllowCustomerInterrupts(e.target.checked)}
                 className="h-4 w-4 accent-violet-500"
               />
             </label>

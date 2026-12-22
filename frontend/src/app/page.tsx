@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  LanguageKey,
   OnboardingQuestion,
   ProductPlaybook,
   SystemStatus,
@@ -15,6 +16,17 @@ import {
   generateOnboardingQuestions,
   updateConsent,
 } from "@/lib/api";
+
+const REGIONAL_LANGUAGES: Array<{ code: LanguageKey; label: string }> = [
+  { code: "tamil", label: "Tamil (தமிழ்)" },
+  { code: "telugu", label: "Telugu (తెలుగు)" },
+  { code: "kannada", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "bengali", label: "Bengali (বাংলা)" },
+  { code: "marathi", label: "Marathi (मराठी)" },
+  { code: "gujarati", label: "Gujarati (ગુજરાતી)" },
+  { code: "malayalam", label: "Malayalam (മലയാളം)" },
+  { code: "punjabi", label: "Punjabi (ਪੰਜਾਬੀ)" },
+];
 
 function creditTone(used: number, limit: number): string {
   if (limit <= 0) return "text-zinc-200";
@@ -37,10 +49,11 @@ export default function HomePage() {
   const [products, setProducts] = useState<ProductPlaybook[]>([]);
   const [loadingInitial, setLoadingInitial] = useState<boolean>(true);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
-  const [languageStyle, setLanguageStyle] = useState<"hinglish" | "english">("hinglish");
+  const [languageStyle, setLanguageStyle] = useState<LanguageKey>("hinglish");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
+  const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [savingConsent, setSavingConsent] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
@@ -85,10 +98,10 @@ export default function HomePage() {
       if (!userPickedVoiceRef.current) {
         if (defaultStrat === "silent_dev") {
           setVoiceStrategy("silent_dev");
-        } else if (elevenAvailable) {
-          setVoiceStrategy("elevenlabs");
         } else if (sarvamAvailable) {
           setVoiceStrategy("sarvam");
+        } else if (elevenAvailable) {
+          setVoiceStrategy("elevenlabs");
         } else {
           setVoiceStrategy("silent_dev");
         }
@@ -110,7 +123,7 @@ export default function HomePage() {
 
   const selectedProduct = products.find((p) => p.id === selectedProductId);
 
-  async function launchCallConfirmed() {
+  async function launchCallConfirmed(opts?: { archetypeOverride?: string | null; difficultyOverride?: "easy" | "medium" | "hard" }) {
     if (!selectedProductId || launchingRef.current) return;
     launchingRef.current = true;
     setLaunching(true);
@@ -121,10 +134,11 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           product_id: selectedProductId,
-          difficulty,
+          difficulty: opts?.difficultyOverride ?? difficulty,
           language_style: languageStyle,
           lead_info_level: leadInfoLevel,
           voice_strategy: voiceStrategy,
+          archetype_override: opts?.archetypeOverride ?? recommendedArchetype ?? undefined,
         }),
       });
       if (!res.ok) {
@@ -438,14 +452,83 @@ export default function HomePage() {
 
       <main className="mx-auto max-w-6xl px-5 py-8 sm:py-10">
         {/* Hero */}
-        <section className="animate-fade-up mb-8 max-w-2xl">
+        <section className="animate-fade-up mb-7 max-w-3xl">
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/12 px-3 py-1 font-semibold text-violet-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+              Powered by Sarvam AI
+            </span>
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-zinc-300">
+              {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
+            </span>
+            <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+              11 Indian Languages
+            </span>
+          </div>
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Practice closing before the real call.
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
-            Pitch autonomous English &amp; Hinglish prospects with hidden budgets, competitor bluffs, and real walk-away patience — then see what they were actually thinking behind the curtain.
+            Learn real-world sales &amp; negotiation across 11 Indian languages with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
           </p>
         </section>
+
+        {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
+        {status?.skill_summary && (
+          <section className="animate-fade-up mb-7 rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#121420]/95 to-[#0d0e16]/95 p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                    Skill Mastery
+                  </span>
+                  <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    {status.skill_summary.level_title} · {status.skill_summary.overall_mastery}/100
+                  </span>
+                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                    Streak: {status.skill_summary.practice_streak_days}d · {status.skill_summary.completed_sessions} calls
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400">
+                  <strong className="text-zinc-200">{status.skill_summary.recommended_next_drill.title}:</strong>{" "}
+                  {status.skill_summary.recommended_next_drill.goal_tip}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={launching || !selectedProductId}
+                onClick={() => {
+                  const drill = status.skill_summary!.recommended_next_drill;
+                  setDifficulty(drill.difficulty);
+                  setRecommendedArchetype(drill.archetype_override);
+                  void launchCallConfirmed({
+                    archetypeOverride: drill.archetype_override,
+                    difficultyOverride: drill.difficulty,
+                  });
+                }}
+                className="shrink-0 rounded-xl border border-violet-500/40 bg-violet-500/15 px-3.5 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-40"
+              >
+                Practice Recommended Drill →
+              </button>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {status.skill_summary.skills.map((sk) => (
+                <div key={sk.key} className="rounded-xl border border-white/[0.06] bg-[#0a0b10]/80 p-2.5">
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <span className="truncate font-medium text-zinc-300">{sk.short_label}</span>
+                    <span className="font-mono text-zinc-400">{sk.rated ? sk.score : "—"}</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-violet-500 to-emerald-400 transition-all"
+                      style={{ width: `${sk.rated ? Math.max(4, sk.score) : 0}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {errorMsg && (
           <div
@@ -566,9 +649,14 @@ export default function HomePage() {
               (selectedProduct.verified_facts || selectedProduct.inferred_assumptions) && (() => {
                 const vf = selectedProduct.verified_facts || {};
                 const verifiedEntries: { label: string; value: string }[] = [];
+                const seenValues = new Set<string>();
                 for (const [key, val] of Object.entries(vf)) {
                   if (typeof val === "string" && val.trim().length > 0) {
-                    verifiedEntries.push({ label: key.replace(/_/g, " "), value: val });
+                    const norm = val.trim().toLowerCase();
+                    if (!seenValues.has(norm)) {
+                      seenValues.add(norm);
+                      verifiedEntries.push({ label: key.replace(/_/g, " "), value: val });
+                    }
                   }
                 }
                 const confirmedQa =
@@ -578,7 +666,11 @@ export default function HomePage() {
                 if (confirmedQa) {
                   for (const [qKey, qVal] of Object.entries(confirmedQa)) {
                     if (typeof qVal === "string" && qVal.trim().length > 0) {
-                      verifiedEntries.push({ label: qKey.replace(/_/g, " "), value: qVal });
+                      const norm = qVal.trim().toLowerCase();
+                      if (!seenValues.has(norm)) {
+                        seenValues.add(norm);
+                        verifiedEntries.push({ label: qKey.replace(/_/g, " "), value: qVal });
+                      }
                     }
                   }
                 }
@@ -665,24 +757,45 @@ export default function HomePage() {
             <div className="space-y-5">
               {/* Language */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">Language &amp; Cadence</span>
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/[0.06] bg-[#0a0b10] p-1">
-                  {(["hinglish", "english"] as const).map((lang) => (
+                <span className="mb-2 block text-xs font-medium text-zinc-400">Language &amp; Cadence (11 Indian Languages)</span>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#0a0b10] p-1">
+                  {(
+                    [
+                      { id: "hinglish", label: "Hinglish" },
+                      { id: "english", label: "English" },
+                      { id: "hindi", label: "Hindi" },
+                    ] as const
+                  ).map((lang) => (
                     <button
-                      key={lang}
+                      key={lang.id}
                       type="button"
-                      aria-pressed={languageStyle === lang}
-                      onClick={() => setLanguageStyle(lang)}
-                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
-                        languageStyle === lang
+                      aria-pressed={languageStyle === lang.id}
+                      onClick={() => setLanguageStyle(lang.id)}
+                      className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-all ${
+                        languageStyle === lang.id
                           ? "bg-white/[0.1] text-white shadow-sm"
                           : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
-                      {lang === "hinglish" ? "Hinglish" : "English"}
+                      {lang.label}
                     </button>
                   ))}
                 </div>
+                <select
+                  aria-label="More Indian languages"
+                  value={REGIONAL_LANGUAGES.some((r) => r.code === languageStyle) ? languageStyle : ""}
+                  onChange={(e) => {
+                    if (e.target.value) setLanguageStyle(e.target.value as LanguageKey);
+                  }}
+                  className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-200 outline-none transition focus:border-violet-500/60"
+                >
+                  <option value="">More regional languages (Tamil, Telugu, Kannada, ...)</option>
+                  {REGIONAL_LANGUAGES.map((rl) => (
+                    <option key={rl.code} value={rl.code}>
+                      {rl.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Difficulty */}
@@ -745,6 +858,17 @@ export default function HomePage() {
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     {
+                      id: "sarvam",
+                      label: "Sarvam AI",
+                      sub: !status
+                        ? "Bulbul v4 · 11 langs"
+                        : !status.providers_configured.sarvam_voice
+                        ? "No key · fallback"
+                        : sarvamRemaining === 0
+                        ? "Cap reached"
+                        : "Recommended · 11 langs",
+                    },
+                    {
                       id: "elevenlabs",
                       label: "ElevenLabs",
                       sub: !status
@@ -753,20 +877,9 @@ export default function HomePage() {
                         ? "No key · fallback"
                         : elevenRemaining === 0
                         ? "Cap reached"
-                        : "Most expressive",
+                        : "Fallback voice",
                     },
-                    {
-                      id: "sarvam",
-                      label: "Sarvam v3",
-                      sub: !status
-                        ? "Native Hinglish"
-                        : !status.providers_configured.sarvam_voice
-                        ? "No key · fallback"
-                        : sarvamRemaining === 0
-                        ? "Cap reached"
-                        : "Native Hinglish",
-                    },
-                    { id: "auto", label: "Auto Pin", sub: "By language" },
+                    { id: "auto", label: "Auto Pin", sub: "Sarvam-first" },
                     { id: "silent_dev", label: "Browser", sub: "0 API credits" },
                   ].map((v) => {
                     const active = voiceStrategy === v.id;

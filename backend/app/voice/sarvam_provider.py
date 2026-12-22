@@ -1,33 +1,236 @@
-"""Sarvam AI STT (Saarika) & TTS (Bulbul) Provider for Native Hinglish & Indian Accents."""
+"""Sarvam AI STT (Saaras v4), TTS (Bulbul v4-flash + v3 fallback) & Translation (Mayura v1) Provider."""
 
+import logging
 import time
 import httpx
 from app.config import settings
+from app.engines.languages import get_language_spec
+from app.http_pool import get_shared_http_client
 from app.voice.base import STTProvider, STTResult, TTSProvider, TTSResult
+
+logger = logging.getLogger(__name__)
+
+# Valid classic speakers for bulbul:v3 fallback
+_BULBUL_V3_SPEAKERS = {
+    "shubh", "aditya", "ritu", "priya", "neha", "rahul", "pooja", "rohan",
+    "simran", "kavya", "amit", "dev", "ishita", "shreya", "ratan", "varun",
+    "manan", "sumit", "roopa", "kabir", "aayan", "ashutosh", "advait", "anand",
+    "tanya", "tarun", "sunny", "mani", "gokul", "vijay", "shruti", "suhani",
+    "mohit", "kavitha", "rehan", "soham", "rupali",
+}
+
+_BCP47_TO_V4_TAG = {
+    "en-in": "en",
+    "hi-in": "hi",
+    "bn-in": "bn",
+    "ta-in": "ta",
+    "te-in": "te",
+    "kn-in": "kn",
+    "ml-in": "ml",
+    "mr-in": "mr",
+    "gu-in": "gu",
+    "pa-in": "pa",
+    "od-in": "od",
+}
+
+
+# Verified live bulbul:v4-flash persona speaker mappings (auto-falls back to bulbul:v3 for unmapped regional tags)
+_V4_SPEAKER_MAP: dict[tuple[str, str], str] = {
+    ("shubh", "en"): "shubh_en_ads",
+    ("shubh", "hi"): "kabir_hi_conversational",
+    ("aditya", "hi"): "aayan_hi_conversational",
+    ("aditya", "en"): "dev_en_conversational",
+    ("rohan", "hi"): "manan_hi_conversational",
+    ("rohan", "en"): "rohan_en_recovery",
+    ("kabir", "hi"): "kabir_hi_conversational",
+    ("kabir", "en"): "dev_en_conversational",
+    ("rahul", "hi"): "rahul_hi_conversational",
+    ("priya", "hi"): "kavya_hi_conversational",
+    ("priya", "en"): "simran_en_customer",
+    ("ritu", "hi"): "kavya_hi_conversational",
+    ("ritu", "en"): "ritu_en_edtech",
+    ("kavya", "hi"): "kavya_hi_conversational",
+    ("kavya", "en"): "ishita_en_customer",
+    ("simran", "hi"): "kavya_hi_conversational",
+    ("simran", "en"): "simran_en_customer",
+    ("neha", "en"): "neha_en_customer",
+    ("ishita", "en"): "ishita_en_customer",
+    ("roopa", "bn"): "roopa_bn_conversational",
+    ("roopa", "en"): "roopa_en_conversational",
+}
+
+
+_EMOTION_PROSODY_MAP: dict[str, dict[str, float]] = {
+    "done_hanging_up": {"pace": 1.13, "temperature": 0.82, "pitch": -0.06, "loudness": 1.12},
+    "frustrated_ready_to_end": {"pace": 1.12, "temperature": 0.84, "pitch": 0.05, "loudness": 1.12},
+    "irritated_and_impatient": {"pace": 1.09, "temperature": 0.80, "pitch": 0.03, "loudness": 1.08},
+    "mildly_annoyed": {"pace": 1.05, "temperature": 0.76, "pitch": 0.01, "loudness": 1.03},
+    "suspicious_and_defensive": {"pace": 0.94, "temperature": 0.72, "pitch": -0.05, "loudness": 0.96},
+    "skeptical_and_probing": {"pace": 0.97, "temperature": 0.72, "pitch": -0.02, "loudness": 0.98},
+    "guarded_but_listening": {"pace": 1.00, "temperature": 0.72, "pitch": 0.0, "loudness": 1.00},
+    "curious_and_warming_up": {"pace": 1.00, "temperature": 0.74, "pitch": 0.01, "loudness": 1.01},
+    "interested_but_careful": {"pace": 0.99, "temperature": 0.75, "pitch": 0.02, "loudness": 1.02},
+    "impressed_and_leaning_in": {"pace": 1.02, "temperature": 0.78, "pitch": 0.04, "loudness": 1.04},
+    "convinced_and_engaged": {"pace": 1.04, "temperature": 0.80, "pitch": 0.05, "loudness": 1.06},
+    "respectful_appreciative": {"pace": 0.97, "temperature": 0.70, "pitch": 0.03, "loudness": 1.00},
+}
+
+
+def emotion_to_bulbul_prosody(emotion: str) -> dict[str, float]:
+    """Map customer emotional gradient (12 states) to expressive Sarvam Bulbul TTS prosody parameters."""
+    em = (emotion or "guarded_but_listening").strip().lower()
+    if em in _EMOTION_PROSODY_MAP:
+        return dict(_EMOTION_PROSODY_MAP[em])
+    if "hanging_up" in em:
+        return dict(_EMOTION_PROSODY_MAP["done_hanging_up"])
+    if "frustrated" in em:
+        return dict(_EMOTION_PROSODY_MAP["frustrated_ready_to_end"])
+    if any(k in em for k in ("irritated", "impatient", "rushed")):
+        return dict(_EMOTION_PROSODY_MAP["irritated_and_impatient"])
+    if "annoyed" in em:
+        return dict(_EMOTION_PROSODY_MAP["mildly_annoyed"])
+    if any(k in em for k in ("suspicious", "defensive")):
+        return dict(_EMOTION_PROSODY_MAP["suspicious_and_defensive"])
+    if "skeptical" in em:
+        return dict(_EMOTION_PROSODY_MAP["skeptical_and_probing"])
+    if any(k in em for k in ("convinced", "engaged")):
+        return dict(_EMOTION_PROSODY_MAP["convinced_and_engaged"])
+    if "impressed" in em:
+        return dict(_EMOTION_PROSODY_MAP["impressed_and_leaning_in"])
+    if "interested" in em:
+        return dict(_EMOTION_PROSODY_MAP["interested_but_careful"])
+    if "curious" in em or "warming" in em:
+        return dict(_EMOTION_PROSODY_MAP["curious_and_warming_up"])
+    if any(k in em for k in ("respectful", "appreciative")):
+        return dict(_EMOTION_PROSODY_MAP["respectful_appreciative"])
+    return dict(_EMOTION_PROSODY_MAP["guarded_but_listening"])
+
+
+def _to_v4_speaker(voice_id: str, language_code: str) -> str:
+    """Map a base speaker name to a verified bulbul:v4-flash persona ID."""
+    vid = (voice_id or "shubh").strip().lower()
+    if "_" in vid:
+        return vid
+    tag = _BCP47_TO_V4_TAG.get((language_code or "hi-IN").lower(), "hi")
+    if (vid, tag) in _V4_SPEAKER_MAP:
+        return _V4_SPEAKER_MAP[(vid, tag)]
+    if tag == "hi":
+        return "kabir_hi_conversational"
+    if tag == "en":
+        return "simran_en_customer"
+    if tag == "bn":
+        return "roopa_bn_conversational"
+    return f"{vid}_{tag}_conversational"
+
+
+def _to_v3_speaker(voice_id: str) -> str:
+    """Map any composite v4 speaker ID back to a valid bulbul:v3 classic speaker name."""
+    vid = (voice_id or "shubh").strip().lower()
+    base = vid.split("_", 1)[0]
+    return base if base in _BULBUL_V3_SPEAKERS else "shubh"
+
+
+def _chunk_text_for_translate(text: str, max_chars: int = 920) -> list[str]:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+    chunks: list[str] = []
+    current = ""
+    for para in cleaned.split("\n"):
+        if len(current) + len(para) + 1 <= max_chars:
+            current = f"{current}\n{para}".strip() if current else para
+        else:
+            if current:
+                chunks.append(current)
+            if len(para) <= max_chars:
+                current = para
+            else:
+                words = para.split(" ")
+                part = ""
+                for w in words:
+                    if len(part) + len(w) + 1 <= max_chars:
+                        part = f"{part} {w}".strip()
+                    else:
+                        if part:
+                            chunks.append(part)
+                        part = w[:max_chars]
+                current = part
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 class SarvamVoiceProvider(STTProvider, TTSProvider):
     BASE_URL = "https://api.sarvam.ai"
 
-    async def transcribe(self, audio_bytes: bytes, filename: str, language_hint: str = "hi-IN") -> STTResult:
+    async def transcribe(
+        self,
+        audio_bytes: bytes,
+        filename: str,
+        language_hint: str = "hinglish",
+        keyterms: list[str] | None = None,
+    ) -> STTResult:
         start = time.perf_counter()
+        spec = get_language_spec(language_hint)
         headers = {"api-subscription-key": settings.sarvam_api_key.strip()}
-        files = {"file": (filename or "utterance.webm", audio_bytes, "audio/webm")}
-        data = {
-            "model": "saarika:v2",
-            "language_code": "hi-IN" if language_hint == "hinglish" else "en-IN",
+        fname = filename or "utterance.wav"
+        mime = "audio/wav" if fname.lower().endswith(".wav") else "audio/webm"
+        files = {"file": (fname, audio_bytes, mime)}
+        clean_terms = [t.strip()[:40] for t in (keyterms or []) if t and t.strip()][:10]
+
+        base_data = {
+            "model": settings.sarvam_stt_model,
+            "language_code": spec.bcp47,
+            "mode": spec.stt_mode,
             "with_timestamps": "false",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(f"{self.BASE_URL}/speech-to-text", headers=headers, data=data, files=files)
-            resp.raise_for_status()
-            payload = resp.json()
-            transcript = (payload.get("transcript") or "").strip()
-            return STTResult(
-                transcript=transcript,
-                provider="sarvam",
-                latency_ms=int((time.perf_counter() - start) * 1000),
+        client = get_shared_http_client()
+
+        attempts: list[dict] = []
+        if clean_terms:
+            with_terms = dict(base_data)
+            with_terms["keyterms"] = ",".join(clean_terms)
+            attempts.append(with_terms)
+        attempts.append(base_data)
+        if settings.sarvam_stt_model != "saaras:v3":
+            attempts.append(
+                {
+                    "model": "saaras:v3",
+                    "language_code": spec.bcp47,
+                    "mode": spec.stt_mode,
+                    "with_timestamps": "false",
+                }
             )
+
+        last_exc: Exception | None = None
+        for idx, data in enumerate(attempts):
+            try:
+                resp = await client.post(
+                    f"{self.BASE_URL}/speech-to-text",
+                    headers=headers,
+                    data=data,
+                    files=files,
+                    timeout=15.0,
+                )
+                if resp.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    logger.info("Sarvam STT attempt %d (%s) returned %d, retrying fallback", idx + 1, data.get("model"), resp.status_code)
+                    continue
+                resp.raise_for_status()
+                payload = resp.json()
+                transcript = (payload.get("transcript") or "").strip()
+                return STTResult(
+                    transcript=transcript,
+                    provider="sarvam",
+                    latency_ms=int((time.perf_counter() - start) * 1000),
+                )
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                if exc.response.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    continue
+                raise
+        raise last_exc or RuntimeError("Sarvam STT failed across all attempts")
 
     async def synthesize(
         self,
@@ -37,32 +240,110 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         emotion: str = "guarded",
     ) -> TTSResult:
         start = time.perf_counter()
-        pace = 1.08 if "impatient" in emotion or "irritated" in emotion else 1.0
+        prosody = emotion_to_bulbul_prosody(emotion)
+
         headers = {
             "api-subscription-key": settings.sarvam_api_key.strip(),
             "Content-Type": "application/json",
         }
-        payload = {
-            "inputs": [text[:500]],
-            "target_language_code": language_code or "hi-IN",
-            "speaker": voice_id or "shubh",
-            "pace": pace,
-            "speech_sample_rate": 22050,
-            "enable_preprocessing": True,
-            "model": "bulbul:v3",
+        snippet = text[:500]
+        target_lang = language_code or "hi-IN"
+        client = get_shared_http_client()
+
+        attempts: list[tuple[str, str]] = []
+        primary_model = settings.sarvam_tts_model
+        if primary_model.startswith("bulbul:v4"):
+            attempts.append((primary_model, _to_v4_speaker(voice_id, target_lang)))
+            attempts.append(("bulbul:v3", _to_v3_speaker(voice_id)))
+        else:
+            attempts.append((primary_model, _to_v3_speaker(voice_id)))
+
+        last_exc: Exception | None = None
+        for idx, (model_name, speaker_id) in enumerate(attempts):
+            payload: dict = {
+                "inputs": [snippet],
+                "target_language_code": target_lang,
+                "speaker": speaker_id,
+                "pace": prosody["pace"],
+                "temperature": prosody["temperature"],
+                "pitch": prosody["pitch"],
+                "loudness": prosody["loudness"],
+                "speech_sample_rate": 22050,
+                "enable_preprocessing": True,
+                "model": model_name,
+            }
+            try:
+                resp = await client.post(
+                    f"{self.BASE_URL}/text-to-speech",
+                    headers=headers,
+                    json=payload,
+                    timeout=15.0,
+                )
+                if resp.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    logger.info(
+                        "Sarvam TTS %s (speaker=%s) returned %d; falling back to %s",
+                        model_name,
+                        speaker_id,
+                        resp.status_code,
+                        attempts[idx + 1][0],
+                    )
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                audios = data.get("audios") or []
+                b64_wav = audios[0] if audios else None
+                return TTSResult(
+                    audio_base64=b64_wav,
+                    mime_type="audio/wav",
+                    provider="sarvam",
+                    voice_id=speaker_id,
+                    characters_billed=len(snippet),
+                    latency_ms=int((time.perf_counter() - start) * 1000),
+                    use_browser_speech_fallback=b64_wav is None,
+                )
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                if exc.response.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    continue
+                raise
+        raise last_exc or RuntimeError("Sarvam TTS failed across all attempts")
+
+    async def translate(
+        self,
+        text: str,
+        target_language_code: str,
+        source_language_code: str = "auto",
+        mode: str = "modern-colloquial",
+    ) -> tuple[str, int]:
+        """Translate text via Sarvam Mayura v1 (POST /translate), chunked safely below 1000 chars."""
+        chunks = _chunk_text_for_translate(text)
+        if not chunks:
+            return "", 0
+        headers = {
+            "api-subscription-key": settings.sarvam_api_key.strip(),
+            "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(f"{self.BASE_URL}/text-to-speech", headers=headers, json=payload)
+        client = get_shared_http_client()
+        translated_parts: list[str] = []
+        billed = 0
+
+        for chunk in chunks:
+            payload = {
+                "input": chunk,
+                "source_language_code": source_language_code,
+                "target_language_code": target_language_code,
+                "model": settings.sarvam_translate_model,
+                "mode": mode,
+            }
+            resp = await client.post(
+                f"{self.BASE_URL}/translate",
+                headers=headers,
+                json=payload,
+                timeout=15.0,
+            )
             resp.raise_for_status()
             data = resp.json()
-            audios = data.get("audios") or []
-            b64_wav = audios[0] if audios else None
-            return TTSResult(
-                audio_base64=b64_wav,
-                mime_type="audio/wav",
-                provider="sarvam",
-                voice_id=voice_id,
-                characters_billed=len(text[:500]),
-                latency_ms=int((time.perf_counter() - start) * 1000),
-                use_browser_speech_fallback=b64_wav is None,
-            )
+            translated_parts.append((data.get("translated_text") or chunk).strip())
+            billed += len(chunk)
+
+        return "\n".join(translated_parts), billed
