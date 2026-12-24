@@ -137,6 +137,21 @@ def apply_bounded_rubric_update(
     if approval_satisfied:
         state.authority.approval_addressed = True
 
+    # Update explicit ConvictionFlags deterministically from verified rubric evidence
+    flags = psych.conviction_flags
+    flags.trainee_turns_completed = max(flags.trainee_turns_completed, 0) + 1
+    if "asked_relevant_discovery_question" in valid_tags:
+        flags.need_discovered = True
+    if "addressed_misconception_with_proof" in valid_tags or "offered_risk_reversal_or_value_defense" in valid_tags:
+        flags.value_proven = True
+    if "offered_risk_reversal_or_value_defense" in valid_tags:
+        flags.risk_addressed = True
+    elif (
+        "acknowledged_emotion_with_empathy" in valid_tags
+        and psych.archetype_key in ("burned_past_buyer", "hostile_cold_call")
+    ):
+        flags.risk_addressed = True
+
     if "made_unverified_exaggerated_guarantee" in valid_tags and "fake_guarantee_made" not in state.coaching_flags:
         state.coaching_flags.append("fake_guarantee_made")
 

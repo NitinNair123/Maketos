@@ -59,6 +59,18 @@ class DecisionAuthorityProfile(BaseModel):
     approval_addressed: bool = False
 
 
+class ConvictionFlags(BaseModel):
+    """Explicit milestone flags that must flip True before a convertible buyer can agree to buy."""
+
+    need_discovered: bool = False
+    value_proven: bool = False
+    objections_resolved: bool = False
+    risk_addressed: bool = False
+    price_accepted: bool = False
+    authority_aligned: bool = False
+    trainee_turns_completed: int = 0
+
+
 class DynamicPsychologicalState(BaseModel):
     archetype_key: str
     permanent_personality: list[str]
@@ -92,6 +104,7 @@ class DynamicPsychologicalState(BaseModel):
     interruption_count: int = 0
     can_purchase_gate: bool = False
     should_hangup_gate: bool = False
+    conviction_flags: ConvictionFlags = Field(default_factory=ConvictionFlags)
     deal_outcome: Literal["in_progress", "purchased", "hung_up", "deferred_followup", "disqualified_cleanly"] = (
         "in_progress"
     )
@@ -105,6 +118,7 @@ class CustomerPublicIdentity(BaseModel):
     lead_source: str
     background_summary: str
     known_requirement: str
+    speaking_style: str = "natural conversational Indian phone caller"
 
 
 class PersonaSelfMemory(BaseModel):

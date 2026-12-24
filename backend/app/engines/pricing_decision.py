@@ -143,8 +143,12 @@ def evaluate_pricing_and_gates(
         or price.product_selling_price
     )
 
+    flags = psych.conviction_flags
     if truth.convertibility == "unconvertible_bad_fit":
         psych.can_purchase_gate = False
+        flags.objections_resolved = len(truth.unresolved_misconceptions) == 0
+        flags.price_accepted = effective_price <= price.current_reservation_price
+        flags.authority_aligned = (not authority.approval_required) or authority.approval_addressed or authority.uses_authority_as_fake_excuse
     else:
         # Calibrated thresholds: convertible (64/58), hard_convertible (74/68, aligned with convinced_and_engaged)
         required_trust = 64 if truth.convertibility == "convertible" else 74
@@ -153,12 +157,28 @@ def evaluate_pricing_and_gates(
         price_fits = effective_price <= price.current_reservation_price
         authority_ok = (not authority.approval_required) or authority.approval_addressed or authority.uses_authority_as_fake_excuse
 
+        flags.objections_resolved = misconceptions_resolved
+        flags.price_accepted = price_fits
+        flags.authority_aligned = authority_ok
+
+        risk_required = truth.convertibility == "hard_convertible" or psych.archetype_key in (
+            "burned_past_buyer",
+            "hostile_cold_call",
+            "committee_deferrer",
+        )
+        risk_ok = (not risk_required) or flags.risk_addressed
+        turns_ok = flags.trainee_turns_completed >= 2
+
         psych.can_purchase_gate = (
             psych.trust_score >= required_trust
             and psych.perceived_value_score >= required_value
-            and misconceptions_resolved
-            and price_fits
-            and authority_ok
+            and flags.need_discovered
+            and flags.value_proven
+            and flags.objections_resolved
+            and flags.price_accepted
+            and flags.authority_aligned
+            and risk_ok
+            and turns_ok
         )
 
         if psych.can_purchase_gate and signals.asked_to_close:

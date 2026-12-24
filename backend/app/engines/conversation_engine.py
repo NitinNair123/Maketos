@@ -53,6 +53,42 @@ _TRIVIAL_GREETING_RE = re.compile(
     r"^(?:hi|hello|hey|namaste|good\s+(?:morning|afternoon|evening)|haan|ji|yes|okay|ok|sure|thanks|thank\s+you|alright|got\s+it|great|bye|goodbye)[\s!.,]*$",
     re.I,
 )
+_PREMATURE_BUY_RE = re.compile(
+    r"\b(?:i'?ll\s+buy\s+it|i\s+will\s+buy|sign\s+me\s+up|send\s+(?:me\s+)?the\s+payment\s+link|"
+    r"done,?\s+i'?ll\s+(?:enroll|buy|take\s+it)|i'?m\s+ready\s+to\s+(?:pay|buy|enroll)|"
+    r"confirm\s+my\s+enrollment|main\s+le\s+leta\s+hoon|main\s+le\s+leti\s+hoon|"
+    r"payment\s+link\s+bhej\s+do|enroll\s+kar\s+do|aaj\s+hi\s+join\s+kar\s+raha)\b",
+    re.I,
+)
+
+
+def _unconvinced_pushback(state: CustomerWorldState) -> str:
+    flags = state.psych.conviction_flags
+    is_hi = state.psych.language_style in ("hinglish", "hindi")
+    if not flags.need_discovered:
+        return (
+            "Rukiye, abhi aapne meri real requirement samjhi hi nahi — seedha bechne ki jaldi kyun hai?"
+            if is_hi
+            else "Hold on, you haven't even understood my actual situation yet — why rush me to sign up?"
+        )
+    if state.truth.unresolved_misconceptions or not flags.value_proven:
+        return (
+            "Abhi tak concrete proof nahi mila hai, toh main abhi haan nahi bol sakta."
+            if is_hi
+            else "I still haven't seen concrete proof that this works, so I'm not saying yes yet."
+        )
+    if state.authority.approval_required and not state.authority.approval_addressed:
+        dm = state.authority.final_decision_maker
+        return (
+            f"Abhi final decision se pehle mujhe {dm} se baat karni hogi."
+            if is_hi
+            else f"I can't confirm anything until I run this by {dm} first."
+        )
+    return (
+        "Abhi bhi main fully convinced nahi hoon — pehle price aur risk clarity dijiye."
+        if is_hi
+        else "I'm still not convinced enough to commit right now — let's be clear on value and risk first."
+    )
 
 
 def _in_character_deflection(state: CustomerWorldState) -> str:
@@ -107,6 +143,8 @@ def _clean_spoken_reply(raw: str, state: CustomerWorldState | None = None) -> st
         for secret_num in _extract_secret_numbers(state):
             if re.search(rf"\b{re.escape(secret_num)}\b", compact_digits):
                 return _in_character_deflection(state)
+        if not state.psych.can_purchase_gate and _PREMATURE_BUY_RE.search(cleaned):
+            return _unconvinced_pushback(state)
         if len(cleaned) < 5:
             return (
                 "Haan, bataiye—aap exactly kya offer kar rahe hain?"
@@ -211,6 +249,8 @@ def sanitize_streamed_chunk(chunk: str, state: CustomerWorldState, is_first_chun
     for secret_num in _extract_secret_numbers(state):
         if re.search(rf"\b{re.escape(secret_num)}\b", compact_digits):
             return _in_character_deflection(state), True
+    if not state.psych.can_purchase_gate and _PREMATURE_BUY_RE.search(cleaned):
+        return _unconvinced_pushback(state), True
     return cleaned, False
 
 

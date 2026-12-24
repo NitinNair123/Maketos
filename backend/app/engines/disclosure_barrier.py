@@ -50,6 +50,7 @@ def compile_disclosure_policy(
         f"{_safe_prompt_text(identity.profession, 100)} in {_safe_prompt_text(identity.city, 60)}. "
         f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} (public list price: ₹{list_price_int:,}). "
         f"Personality: {', '.join(psych.permanent_personality)}. "
+        f"Speaking style: {_safe_prompt_text(identity.speaking_style, 140)}. "
         f"Category familiarity: {psych.knowledge_profile.replace('_', ' ')}. "
         f"Past experience: {_safe_prompt_text(truth.past_purchase_experience, 200)}"
     )
@@ -176,18 +177,28 @@ def compile_disclosure_policy(
             "(e.g., 'Look, I'm not interested, please don't call again') and stop."
         )
     elif not psych.can_purchase_gate:
+        flags = psych.conviction_flags
         reasons = []
+        if not flags.need_discovered:
+            reasons.append("they haven't genuinely understood your real situation or goal yet")
+        if not flags.value_proven:
+            reasons.append("they haven't proven concrete value beyond generic claims yet")
         if effective_offer > price.current_reservation_price:
             reasons.append("the price still feels higher than the value proven so far")
         if truth.unresolved_misconceptions:
             reasons.append("your core doubts haven't been proven with concrete facts yet")
         if authority.approval_required and not authority.approval_addressed:
             reasons.append(f"you still need to consult {decision_maker}")
+        if (
+            truth.convertibility == "hard_convertible"
+            or psych.archetype_key in ("burned_past_buyer", "hostile_cold_call", "committee_deferrer")
+        ) and not flags.risk_addressed:
+            reasons.append("they haven't reduced your risk with clear terms, proof, or a safe trial/refund")
         reason_clause = "; ".join(reasons) if reasons else "you are not fully convinced yet"
         closing_perm = (
             f"STRICT SYSTEM RULE: You are FORBIDDEN from agreeing to buy, confirming enrollment/order, "
             f"or asking for a payment link on this turn because {reason_clause}. "
-            "Push back naturally, ask a pointed question, or ask for time."
+            "Push back naturally, stay true to your speaking style, ask a pointed question, or ask for time."
         )
     else:
         closing_perm = (
