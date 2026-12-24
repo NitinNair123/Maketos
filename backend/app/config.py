@@ -13,7 +13,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "SalesSim AI — Voice Customer Simulator"
+    app_name: str = "PitchCraft — AI Voice Sales Simulator"
     database_url: str = "sqlite+aiosqlite:///./sales_sim.db"
     frontend_origin: str = "http://localhost:3000"
 
@@ -39,10 +39,70 @@ class Settings(BaseSettings):
     # Voice selection policy: auto | sarvam | elevenlabs | silent_dev
     default_voice_strategy: str = "sarvam"
 
+    # Deployment & Security
+    environment: str = "development"  # development | production
+    cors_origins: str = ""  # Optional comma-separated extra allowed origins
+    auth_secret_key: str = ""  # >= 32 random chars required in production
+    access_token_expire_minutes: int = 480
+    cookie_name: str = "salessim_session"
+    cookie_secure: bool | None = None
+    cookie_samesite: str = "lax"
+    allow_public_signup: bool = False
+    disable_api_docs: bool | None = None
+
+    # Seeded Accounts (Admin = Full API Access, Limited = Quota-Protected)
+    admin_username: str = "admin"
+    admin_email: str = "admin@salessim.local"
+    admin_password: str = ""
+    limited_username: str = "demo"
+    limited_email: str = "demo@salessim.local"
+    limited_password: str = ""
+
+    # Default Quotas for Limited Account Tier
+    limited_daily_session_limit: int = 3
+    limited_daily_turn_limit: int = 20
+    limited_daily_tts_char_limit: int = 3_000
+    limited_daily_translate_limit: int = 2
+    limited_max_custom_products: int = 1
+    limited_allow_voice_api: bool = True
+    limited_allow_elevenlabs: bool = False
+
     # Credit & Quota Protection Caps
     sarvam_char_budget_limit: int = 50_000
     elevenlabs_char_budget_limit: int = 18_000
     daily_llm_turn_limit: int = 400
+
+    @property
+    def is_production(self) -> bool:
+        return (self.environment or "").strip().lower() in {"prod", "production"}
+
+    @property
+    def resolved_cookie_secure(self) -> bool:
+        if self.cookie_secure is not None:
+            return self.cookie_secure
+        return self.is_production
+
+    @property
+    def resolved_disable_api_docs(self) -> bool:
+        if self.disable_api_docs is not None:
+            return self.disable_api_docs
+        return self.is_production
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        origins: list[str] = []
+        if self.frontend_origin and self.frontend_origin.strip():
+            origins.append(self.frontend_origin.strip().rstrip("/"))
+        if not self.is_production:
+            for dev_origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+                if dev_origin not in origins:
+                    origins.append(dev_origin)
+        if self.cors_origins and self.cors_origins.strip():
+            for raw in self.cors_origins.split(","):
+                cleaned = raw.strip().rstrip("/")
+                if cleaned and cleaned not in origins:
+                    origins.append(cleaned)
+        return origins
 
 
 settings = Settings()

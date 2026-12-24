@@ -11,8 +11,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.api.system import get_or_create_solo_learner
+from app.auth import (
+    enforce_session_quota,
+    enforce_translate_quota,
+    enforce_turn_quota,
+    get_current_user,
+    is_admin_user,
+)
+from app.config import settings
 from app.database import AsyncSessionLocal, get_db
+from app.security import session_create_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
 from app.engines.conversation_engine import (
     SentenceChunker,
@@ -33,7 +41,7 @@ from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper
 from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
-from app.models.entities import CoachingDebrief, Customer, Product, SessionTurn, SimulationSession
+from app.models.entities import CoachingDebrief, Customer, Product, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
 from app.voice.router import (
     log_credit_usage,
@@ -142,6 +150,25 @@ def _sanitize_relationship_memory_for_client(raw_memory: list | None) -> list[di
     return result
 
 
+async def _get_owned_session(db: AsyncSession, session_id: str, user: User) -> SimulationSession:
+    sim_session = await db.get(SimulationSession, session_id)
+    if not sim_session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not is_admin_user(user) and sim_session.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return sim_session
+
+
+def _effective_voice_strategy(requested: str | None, user: User) -> str | None:
+    if is_admin_user(user):
+        return requested
+    if not settings.limited_allow_voice_api and requested in ("sarvam", "elevenlabs", "auto", None):
+        return "silent_dev"
+    if not settings.limited_allow_elevenlabs and requested == "elevenlabs":
+        return "sarvam" if settings.sarvam_api_key.strip() else "silent_dev"
+    return requested
+
+
 async def _background_rubric_job(
     session_id: str,
     customer_id: str,
@@ -151,6 +178,7 @@ async def _background_rubric_job(
     rep_transcript: str,
     customer_reply: str,
     sync_interrupted: bool,
+    user_id: str | None = None,
 ) -> None:
     """Async Slow-Path updater: runs LLM judge OUTSIDE lock (0ms voice latency), merges delta INSIDE lock."""
     try:
@@ -184,7 +212,7 @@ async def _background_rubric_job(
                 if cust_turn is not None:
                     cust_turn.state_snapshot_json = fresh_state.model_dump()
 
-                await log_credit_usage(bg_db, "llm_rubric", "turns", 1, session_id)
+                await log_credit_usage(bg_db, "llm_rubric", "turns", 1, session_id, user_id=user_id)
                 await bg_db.commit()
     except asyncio.CancelledError:
         return
@@ -195,12 +223,19 @@ async def _background_rubric_job(
 @router.post("")
 async def start_simulation_session(
     body: StartSessionRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    user = await get_or_create_solo_learner(db)
+    session_create_limiter.hit_or_raise(f"sess:{current_user.id}")
+    await enforce_session_quota(db, current_user)
+    user = current_user
     product = await db.get(Product, body.product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product playbook not found")
+    if not is_admin_user(user) and not product.is_builtin_template and product.owner_user_id != user.id:
+        raise HTTPException(status_code=404, detail="Product playbook not found")
+    effective_voice = _effective_voice_strategy(body.voice_strategy, user)
+    allow_eleven = is_admin_user(user) or settings.limited_allow_elevenlabs
 
     verified = dict(product.verified_facts_json or {})
     inferred = dict(product.inferred_assumptions_json or {})
@@ -221,7 +256,7 @@ async def start_simulation_session(
         difficulty=body.difficulty,
         language_style=body.language_style,
         archetype_override=body.archetype_override,
-        voice_strategy_override=body.voice_strategy,
+        voice_strategy_override=effective_voice,
         product_category=product.category or "",
         product_description=product.short_description or "",
         target_buyer_summary=product.target_buyer_summary or "",
@@ -267,7 +302,10 @@ async def start_simulation_session(
         pinned_voice=world_state.pinned_voice,
         emotion=world_state.psych.current_emotion,
         session_id=sim_session.id,
-        silent_dev_override=(body.voice_strategy == "silent_dev"),
+        silent_dev_override=(effective_voice == "silent_dev"),
+        user_id=user.id,
+        user_tts_char_limit=None if is_admin_user(user) else user.daily_tts_char_limit,
+        allow_elevenlabs=allow_eleven,
     )
 
     turn0 = SessionTurn(
@@ -312,11 +350,10 @@ async def start_simulation_session(
 @router.get("/{session_id}")
 async def get_session_state_for_client(
     session_id: str,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    sim_session = await db.get(SimulationSession, session_id)
-    if not sim_session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    sim_session = await _get_owned_session(db, session_id, current_user)
     customer = await db.get(Customer, sim_session.customer_id)
     product = await db.get(Product, sim_session.product_id)
     if not customer or not product:
@@ -376,8 +413,16 @@ async def process_conversation_turn(
     silent_dev: bool = Form(default=False),
     sync_rubric_for_test: bool = Form(default=False),
     audio_file: UploadFile | None = File(default=None),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    turn_limiter.hit_or_raise(f"turn:{current_user.id}")
+    if settings.is_production and not is_admin_user(current_user):
+        sync_rubric_for_test = False
+    if not is_admin_user(current_user) and not settings.limited_allow_voice_api:
+        silent_dev = True
+    allow_eleven = is_admin_user(current_user) or settings.limited_allow_elevenlabs
+    user_tts_limit = None if is_admin_user(current_user) else current_user.daily_tts_char_limit
     if customer_interrupted_trainee:
         interrupted_customer = False
     raw_audio_bytes: bytes | None = None
@@ -392,9 +437,9 @@ async def process_conversation_turn(
 
     async with _get_session_lock(session_id):
         db.expire_all()
-        sim_session = await db.get(SimulationSession, session_id)
-        if not sim_session:
-            raise HTTPException(status_code=404, detail="Session not found")
+        await db.refresh(current_user)
+        sim_session = await _get_owned_session(db, session_id, current_user)
+        await enforce_turn_quota(db, current_user)
         if sim_session.status == "completed":
             raise HTTPException(status_code=400, detail="Session has already ended")
 
@@ -420,6 +465,7 @@ async def process_conversation_turn(
                     language_hint=world_state.psych.language_style,
                     session_id=session_id,
                     keyterms=keyterms or None,
+                    user_id=current_user.id,
                 )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -457,7 +503,7 @@ async def process_conversation_turn(
             customer_interrupted_trainee=customer_interrupted_trainee,
         )
         world_state = fast_res.updated_state
-        await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id)
+        await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id, user_id=current_user.id)
 
         # 4. Synthesize Pinned Customer Voice
         tts_res = await synthesize_pinned_customer_voice(
@@ -467,6 +513,9 @@ async def process_conversation_turn(
             emotion=world_state.psych.current_emotion,
             session_id=session_id,
             silent_dev_override=silent_dev,
+            user_id=current_user.id,
+            user_tts_char_limit=user_tts_limit,
+            allow_elevenlabs=allow_eleven,
         )
 
         rep_turn = SessionTurn(
@@ -528,6 +577,7 @@ async def process_conversation_turn(
                     rep_transcript=rep_text,
                     customer_reply=fast_res.customer_reply,
                     sync_interrupted=interrupted_customer,
+                    user_id=current_user.id,
                 ),
             )
 
@@ -571,6 +621,7 @@ def _sse_event(event: str, payload: dict) -> str:
 async def speculate_conversation_turn(
     session_id: str,
     request: Request,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """
@@ -611,9 +662,7 @@ async def speculate_conversation_turn(
         raise HTTPException(status_code=400, detail="utterance_id is required")
 
     # Fast read-only validation of session + state (no DB writes!)
-    sim_session = await db.get(SimulationSession, session_id)
-    if not sim_session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    sim_session = await _get_owned_session(db, session_id, current_user)
     if sim_session.status == "completed":
         raise HTTPException(status_code=400, detail="Session has already ended")
 
@@ -634,6 +683,7 @@ async def speculate_conversation_turn(
                     filename=audio_filename,
                     language_hint=world_state.psych.language_style,
                     session_id=session_id,
+                    user_id=current_user.id,
                 )
                 await stt_db.commit()
             appended_stt = stt_res.transcript
@@ -696,9 +746,18 @@ async def process_conversation_turn_stream(
     silent_dev: bool = Form(default=False),
     sync_rubric_for_test: bool = Form(default=False),
     audio_file: UploadFile | None = File(default=None),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     """SSE streaming turn endpoint: attaches to speculative pre-warmed LLM stream if HIT, else streams fresh."""
+    turn_limiter.hit_or_raise(f"turn:{current_user.id}")
+    if settings.is_production and not is_admin_user(current_user):
+        sync_rubric_for_test = False
+    if not is_admin_user(current_user) and not settings.limited_allow_voice_api:
+        silent_dev = True
+    allow_eleven = is_admin_user(current_user) or settings.limited_allow_elevenlabs
+    user_tts_limit = None if is_admin_user(current_user) else current_user.daily_tts_char_limit
+    user_id_str = current_user.id
     if customer_interrupted_trainee:
         interrupted_customer = False
     raw_audio_bytes: bytes | None = None
@@ -714,9 +773,9 @@ async def process_conversation_turn_stream(
     # Phase A: Fast DB validation + read under session lock (~2ms; NO network I/O inside lock!)
     async with _get_session_lock(session_id):
         db.expire_all()
-        sim_session = await db.get(SimulationSession, session_id)
-        if not sim_session:
-            raise HTTPException(status_code=404, detail="Session not found")
+        await db.refresh(current_user)
+        sim_session = await _get_owned_session(db, session_id, current_user)
+        await enforce_turn_quota(db, current_user)
         if sim_session.status == "completed":
             raise HTTPException(status_code=400, detail="Session has already ended")
 
@@ -757,6 +816,7 @@ async def process_conversation_turn_stream(
                     language_hint=world_state.psych.language_style,
                     session_id=session_id,
                     keyterms=keyterms or None,
+                    user_id=user_id_str,
                 )
                 await stt_db.commit()
         except RuntimeError as exc:
@@ -840,6 +900,9 @@ async def process_conversation_turn_stream(
                     emotion=world_state.psych.current_emotion,
                     session_id=session_id,
                     silent_dev_override=silent_dev,
+                    user_id=user_id_str,
+                    user_tts_char_limit=user_tts_limit,
+                    allow_elevenlabs=allow_eleven,
                 )
                 await tts_db.commit()
             total_tts_ms += tts_res.latency_ms
@@ -958,7 +1021,7 @@ async def process_conversation_turn_stream(
                 )
                 write_db.add_all([rep_turn, cust_turn])
                 await write_db.flush()
-                await log_credit_usage(write_db, provider_used, "turns", 1, session_id)
+                await log_credit_usage(write_db, provider_used, "turns", 1, session_id, user_id=user_id_str)
 
                 if call_ended:
                     sim_row.status = "completed"
@@ -999,6 +1062,7 @@ async def process_conversation_turn_stream(
                     rep_transcript=rep_text,
                     customer_reply=final_reply,
                     sync_interrupted=interrupted_customer,
+                    user_id=user_id_str,
                 ),
             )
 
@@ -1043,17 +1107,18 @@ async def process_conversation_turn_stream(
 @router.post("/{session_id}/end")
 async def end_session_and_build_debrief(
     session_id: str,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    await _get_owned_session(db, session_id, current_user)
     # Await any in-flight background rubric tasks cleanly before building debrief (no 50ms guesswork!)
     speculator.clear_session(session_id)
     await _await_pending_rubric_tasks(session_id)
 
     async with _get_session_lock(session_id):
         db.expire_all()
-        sim_session = await db.get(SimulationSession, session_id)
-        if not sim_session:
-            raise HTTPException(status_code=404, detail="Session not found")
+        await db.refresh(current_user)
+        sim_session = await _get_owned_session(db, session_id, current_user)
 
         existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
         existing = existing_res.scalar_one_or_none()
@@ -1090,11 +1155,10 @@ async def end_session_and_build_debrief(
 @router.get("/{session_id}/debrief")
 async def get_session_debrief(
     session_id: str,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    sim_session = await db.get(SimulationSession, session_id)
-    if not sim_session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    sim_session = await _get_owned_session(db, session_id, current_user)
 
     existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
     existing = existing_res.scalar_one_or_none()
@@ -1108,19 +1172,19 @@ async def get_session_debrief(
             detail="Session is still active. End the call first to unlock the coaching debrief.",
         )
 
-    return await end_session_and_build_debrief(session_id, db)
+    return await end_session_and_build_debrief(session_id, current_user, db)
 
 
 @router.post("/{session_id}/debrief/translate")
 async def translate_session_debrief(
     session_id: str,
     body: TranslateDebriefRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Translate the completed coaching debrief into any Sarvam-supported Indian language via Mayura v1."""
-    sim_session = await db.get(SimulationSession, session_id)
-    if not sim_session:
-        raise HTTPException(status_code=404, detail="Session not found")
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    await enforce_translate_quota(db, current_user)
     if sim_session.status != "completed":
         raise HTTPException(
             status_code=409,
@@ -1143,6 +1207,7 @@ async def translate_session_debrief(
             target_language_code=target_lang,
             source_language_code="en-IN",
             session_id=session_id,
+            user_id=current_user.id,
         )
 
     try:
@@ -1196,16 +1261,21 @@ async def translate_session_debrief(
 async def start_followup_session(
     session_id: str,
     body: StartFollowUpRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Cross-Call Follow-Up Memory: reuses the exact same Customer, pinned voice, and prior-call memory."""
+    await _get_owned_session(db, session_id, current_user)
+    await enforce_session_quota(db, current_user)
+    effective_voice = _effective_voice_strategy(body.voice_strategy, current_user)
+    allow_eleven = is_admin_user(current_user) or settings.limited_allow_elevenlabs
+    user_tts_limit = None if is_admin_user(current_user) else current_user.daily_tts_char_limit
     await _await_pending_rubric_tasks(session_id)
 
     async with _get_session_lock(session_id):
         db.expire_all()
-        parent_session = await db.get(SimulationSession, session_id)
-        if not parent_session:
-            raise HTTPException(status_code=404, detail="Parent session not found")
+        await db.refresh(current_user)
+        parent_session = await _get_owned_session(db, session_id, current_user)
         if parent_session.status != "completed":
             raise HTTPException(
                 status_code=409,
@@ -1299,7 +1369,10 @@ async def start_followup_session(
             pinned_voice=world_state.pinned_voice,
             emotion=world_state.psych.current_emotion,
             session_id=followup_session.id,
-            silent_dev_override=(body.voice_strategy == "silent_dev"),
+            silent_dev_override=(effective_voice == "silent_dev"),
+            user_id=current_user.id,
+            user_tts_char_limit=user_tts_limit,
+            allow_elevenlabs=allow_eleven,
         )
 
         turn0 = SessionTurn(
@@ -1348,14 +1421,15 @@ async def start_followup_session(
 async def create_isolated_retry_branch(
     session_id: str,
     body: StartBranchRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Isolated Retry Branching: forks a practice session from an exact historical turn without mutating parent."""
+    await _get_owned_session(db, session_id, current_user)
+    await enforce_session_quota(db, current_user)
     await _await_pending_rubric_tasks(session_id)
 
-    parent_session = await db.get(SimulationSession, session_id)
-    if not parent_session:
-        raise HTTPException(status_code=404, detail="Parent session not found")
+    parent_session = await _get_owned_session(db, session_id, current_user)
     parent_customer = await db.get(Customer, parent_session.customer_id)
     product = await db.get(Product, parent_session.product_id)
     if not parent_customer or not product:
@@ -1477,14 +1551,13 @@ async def create_isolated_retry_branch(
 @router.delete("/{session_id}")
 async def purge_session_data_dpdp(
     session_id: str,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """DPDP 1-click deletion of a simulation session's transcript, snapshots, customer record, and coaching report."""
     lock = _get_session_lock(session_id)
     async with lock:
-        sim_session = await db.get(SimulationSession, session_id)
-        if not sim_session:
-            raise HTTPException(status_code=404, detail="Session not found")
+        sim_session = await _get_owned_session(db, session_id, current_user)
 
         customer_id = sim_session.customer_id
         await db.execute(delete(CoachingDebrief).where(CoachingDebrief.session_id == session_id))

@@ -9,6 +9,7 @@ from app.engines.generator_engine import generate_customer_world_state
 from app.engines.llm_client import llm_router
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.main import app
+from tests.auth_helpers import login_as_admin
 
 
 def _parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
@@ -108,6 +109,7 @@ async def test_turn_stream_sse_emits_trainee_deltas_chunks_and_done(monkeypatch)
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 
@@ -214,6 +216,7 @@ async def test_turn_stream_preserves_overlapping_background_rubric_updates(monke
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 

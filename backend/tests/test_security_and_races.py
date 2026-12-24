@@ -17,6 +17,7 @@ from app.engines.rubric_scorer import (
     sanitize_customer_claim,
 )
 from app.main import app
+from tests.auth_helpers import login_as_admin
 from app.models.entities import SessionTurn
 
 
@@ -328,6 +329,7 @@ async def test_api_active_debrief_409_and_concurrent_turn_and_rubric_race(monkey
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         # 1. Invalid inputs return 422 cleanly (not 500)
         bad_prod = await client.post(
             "/api/products",

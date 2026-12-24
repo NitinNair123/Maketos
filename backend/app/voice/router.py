@@ -1,6 +1,7 @@
 """Voice Router: Enforces Customer's Pinned Voice + Credit Safety Caps + Seamless Fallback."""
 
 import logging
+from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
@@ -28,17 +29,30 @@ async def get_provider_used_chars(db: AsyncSession, provider: str) -> int:
     return int(res.scalar_one() or 0)
 
 
+async def get_user_daily_tts_chars(db: AsyncSession, user_id: str) -> int:
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    stmt = select(func.coalesce(func.sum(CreditUsageLedger.units_used), 0)).where(
+        CreditUsageLedger.user_id == user_id,
+        CreditUsageLedger.unit_type == "characters",
+        CreditUsageLedger.created_at >= today_start,
+    )
+    res = await db.execute(stmt)
+    return int(res.scalar_one() or 0)
+
+
 async def log_credit_usage(
     db: AsyncSession,
     provider: str,
     unit_type: str,
     units_used: int,
     session_id: str | None = None,
+    user_id: str | None = None,
 ) -> None:
     if units_used <= 0:
         return
     db.add(
         CreditUsageLedger(
+            user_id=user_id,
             provider=provider,
             unit_type=unit_type,
             units_used=units_used,
@@ -54,6 +68,7 @@ async def transcribe_trainee_audio(
     language_hint: str,
     session_id: str | None = None,
     keyterms: list[str] | None = None,
+    user_id: str | None = None,
 ) -> STTResult:
     # Always prefer Sarvam Saaras v4 first across all languages when SARVAM_API_KEY is configured
     order = ["sarvam", "groq"]
@@ -61,7 +76,7 @@ async def transcribe_trainee_audio(
         if cand == "sarvam" and settings.sarvam_api_key.strip():
             try:
                 res = await sarvam_provider.transcribe(audio_bytes, filename, language_hint, keyterms=keyterms)
-                await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id)
+                await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("Sarvam STT failed: %s", exc)
@@ -69,7 +84,7 @@ async def transcribe_trainee_audio(
         if cand == "groq" and settings.groq_api_key.strip():
             try:
                 res = await groq_stt_provider.transcribe(audio_bytes, filename, language_hint)
-                await log_credit_usage(db, "groq", "stt_requests", 1, session_id)
+                await log_credit_usage(db, "groq", "stt_requests", 1, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("Groq Whisper STT failed: %s", exc)
@@ -87,6 +102,7 @@ async def translate_for_learner(
     target_language_code: str,
     source_language_code: str = "auto",
     session_id: str | None = None,
+    user_id: str | None = None,
 ) -> str:
     """Translate coaching/debrief text via Sarvam Mayura v1 and log character usage."""
     if not text or not text.strip():
@@ -98,7 +114,7 @@ async def translate_for_learner(
         target_language_code=target_language_code,
         source_language_code=source_language_code,
     )
-    await log_credit_usage(db, "sarvam", "translate_chars", billed, session_id)
+    await log_credit_usage(db, "sarvam", "translate_chars", billed, session_id, user_id=user_id)
     return translated
 
 
@@ -109,29 +125,38 @@ async def synthesize_pinned_customer_voice(
     emotion: str,
     session_id: str | None = None,
     silent_dev_override: bool = False,
+    user_id: str | None = None,
+    user_tts_char_limit: int | None = None,
+    allow_elevenlabs: bool = True,
 ) -> TTSResult:
-    """Strictly uses the customer's pinned voice unless silent_dev is toggled or free-credit cap is reached."""
+    """Strictly uses the customer's pinned voice unless silent_dev is toggled or free-credit/user cap is reached."""
     if silent_dev_override or pinned_voice.provider == "browser_fallback":
         return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
+
+    if user_id and user_tts_char_limit is not None:
+        used_by_user = await get_user_daily_tts_chars(db, user_id)
+        if used_by_user + len(text) > user_tts_char_limit:
+            logger.info("User %s reached daily TTS char cap (%s); degrading to browser TTS.", user_id, user_tts_char_limit)
+            return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
 
     if pinned_voice.provider == "sarvam" and settings.sarvam_api_key.strip():
         used = await get_provider_used_chars(db, "sarvam")
         if used + len(text) <= settings.sarvam_char_budget_limit:
             try:
                 res = await sarvam_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
-                await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id)
+                await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("Sarvam TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)
 
-    if pinned_voice.provider == "elevenlabs" and settings.elevenlabs_api_key.strip():
+    if allow_elevenlabs and pinned_voice.provider == "elevenlabs" and settings.elevenlabs_api_key.strip():
         used = await get_provider_used_chars(db, "elevenlabs")
         if used + len(text) <= settings.elevenlabs_char_budget_limit:
             try:
                 res = await elevenlabs_provider.synthesize(
                     text, pinned_voice.voice_id, pinned_voice.language_code, emotion
                 )
-                await log_credit_usage(db, "elevenlabs", "characters", res.characters_billed, session_id)
+                await log_credit_usage(db, "elevenlabs", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("ElevenLabs TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)

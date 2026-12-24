@@ -8,6 +8,7 @@ from app.database import init_db
 from app.engines.llm_client import llm_router
 from app.engines.speculator import speculator
 from app.main import app
+from tests.auth_helpers import login_as_admin
 
 
 def _parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
@@ -61,6 +62,7 @@ async def test_speculate_hit_zero_tts_and_instant_attach(monkeypatch):
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 
@@ -140,6 +142,7 @@ async def test_speculate_miss_cancels_stale_and_rolling_buffer_fallback(monkeypa
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 

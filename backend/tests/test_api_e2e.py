@@ -2,6 +2,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from app.database import init_db
 from app.main import app
+from tests.auth_helpers import login_as_admin
 
 
 @pytest.mark.asyncio
@@ -9,6 +10,7 @@ async def test_full_call_lifecycle_and_dpdp_delete():
     await init_db()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         # 1. List products (auto-seeds JEE playbook)
         prods = (await client.get("/api/products")).json()
         assert len(prods) >= 1

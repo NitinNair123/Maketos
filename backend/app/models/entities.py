@@ -16,14 +16,27 @@ def new_id() -> str:
 
 
 class User(Base):
-    """Individual learner profile today; nullable org_id ready for Phase 4 B2B migration."""
+    """Individual learner profile today; supports Admin (full) vs Limited accounts and Phase 4 B2B org_id."""
 
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    username: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, index=True, nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auth_provider: Mapped[str] = mapped_column(String(32), default="local")
     display_name: Mapped[str] = mapped_column(String(120), default="Solo Learner")
     org_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)  # Phase 4 B2B hook
-    role: Mapped[str] = mapped_column(String(32), default="learner")  # learner | manager (Phase 4)
+    role: Mapped[str] = mapped_column(String(32), default="learner")  # admin | limited | learner | manager
+    access_tier: Mapped[str] = mapped_column(String(32), default="limited")  # full | limited
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=1)
+    daily_session_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daily_turn_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daily_tts_char_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daily_translate_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_custom_products: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     learning_mode: Mapped[str] = mapped_column(String(32), default="self_directed")  # guided | self_directed (Phase 2)
     voice_recording_consent: Mapped[bool] = mapped_column(Boolean, default=False)
     skill_profile_json: Mapped[dict] = mapped_column(JSON, default=dict)  # Phase 2 longitudinal skill matrix
@@ -133,6 +146,7 @@ class CreditUsageLedger(Base):
     __tablename__ = "credit_usage_ledger"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True, index=True)
     provider: Mapped[str] = mapped_column(String(32), index=True)  # sarvam | elevenlabs | gemini | groq
     unit_type: Mapped[str] = mapped_column(String(24))  # characters | seconds | turns
     units_used: Mapped[int] = mapped_column(Integer, default=0)

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
@@ -8,12 +9,14 @@ import {
   OnboardingQuestion,
   ProductPlaybook,
   SystemStatus,
+  apiFetch,
   createCustomProduct,
   extractApiError,
   fetchProducts,
   fetchSystemStatus,
   finalizeGuidedProduct,
   generateOnboardingQuestions,
+  logoutUser,
   updateConsent,
 } from "@/lib/api";
 
@@ -107,6 +110,11 @@ export default function HomePage() {
         }
       }
     } catch (err) {
+      const statusCode = (err as { status?: number })?.status;
+      if (statusCode === 401) {
+        router.replace("/login");
+        return;
+      }
       setErrorMsg(
         err instanceof Error
           ? err.message
@@ -115,7 +123,7 @@ export default function HomePage() {
     } finally {
       setLoadingInitial(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     void loadBootstrap();
@@ -129,7 +137,7 @@ export default function HomePage() {
     setLaunching(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`${API_BASE}/api/sessions`, {
+      const res = await apiFetch(`${API_BASE}/api/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -141,6 +149,10 @@ export default function HomePage() {
           archetype_override: opts?.archetypeOverride ?? recommendedArchetype ?? undefined,
         }),
       });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
       if (!res.ok) {
         throw new Error(await extractApiError(res, "Failed to start simulation session"));
       }
@@ -382,7 +394,7 @@ export default function HomePage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight text-white">SalesSim</span>
+                <span className="text-sm font-bold tracking-tight text-white">PitchCraft</span>
                 <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
                   Voice AI
                 </span>
@@ -436,6 +448,32 @@ export default function HomePage() {
                 </strong>
                 /{status.credits_meter.daily_llm_turn_limit}
               </span>
+              <span
+                className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
+                  status.learner.access_tier === "full"
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                }`}
+              >
+                {status.learner.access_tier === "full" ? "Admin · Full API" : "Limited Access"}
+              </span>
+              {status.account?.permissions.can_access_admin && (
+                <Link
+                  href="/admin"
+                  className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-zinc-200 transition hover:bg-white/[0.09]"
+                >
+                  Admin
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  void logoutUser().then(() => router.replace("/login"));
+                }}
+                className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-zinc-300 transition hover:bg-white/[0.09] hover:text-white"
+              >
+                Sign out
+              </button>
             </div>
           ) : (
             <span className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1 text-[11px] text-zinc-400">

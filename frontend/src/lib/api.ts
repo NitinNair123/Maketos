@@ -68,13 +68,57 @@ export interface TranslatedDebriefResponse {
   }>;
 }
 
+export interface UserQuotaUsage {
+  sessions_today: number;
+  turns_today: number;
+  tts_chars_today: number;
+  translates_today: number;
+  custom_products_total: number;
+}
+
+export interface UserPermissions {
+  is_full_access: boolean;
+  can_access_admin: boolean;
+  can_use_voice_api: boolean;
+  can_use_elevenlabs: boolean;
+}
+
+export interface UserQuotas {
+  daily_session_limit: number | null;
+  daily_turn_limit: number | null;
+  daily_tts_char_limit: number | null;
+  daily_translate_limit: number | null;
+  max_custom_products: number | null;
+  usage?: UserQuotaUsage | null;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string | null;
+  email: string | null;
+  display_name: string;
+  role: string;
+  access_tier: "full" | "limited" | string;
+  is_active: boolean;
+  voice_recording_consent: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  permissions: UserPermissions;
+  quotas: UserQuotas;
+}
+
 export interface SystemStatus {
   learner: {
     id: string;
+    username?: string | null;
+    email?: string | null;
     display_name: string;
+    role?: string;
+    access_tier?: string;
     mode: string;
     voice_recording_consent: boolean;
   };
+  account?: AuthUser;
   providers_configured: {
     sarvam_voice: boolean;
     sarvam_llm?: boolean;
@@ -256,6 +300,27 @@ export interface BranchSessionResponse {
   turns: SessionTurnRecord[];
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    credentials: "include",
+  });
+}
+
+export async function throwApiError(res: Response, fallback: string): Promise<never> {
+  const msg = await extractApiError(res, fallback);
+  throw new ApiError(msg, res.status);
+}
+
 export async function extractApiError(res: Response, fallback: string): Promise<string> {
   try {
     const body = await res.json();
@@ -278,24 +343,107 @@ export async function extractApiError(res: Response, fallback: string): Promise<
   return `${fallback} (HTTP ${res.status})`;
 }
 
+export async function loginUser(identifier: string, password: string): Promise<{ user: AuthUser }> {
+  const res = await apiFetch(`${API_BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier, password }),
+  });
+  if (!res.ok) await throwApiError(res, "Sign in failed");
+  return res.json();
+}
+
+export async function logoutUser(logoutAll = false): Promise<void> {
+  await apiFetch(`${API_BASE}/api/auth/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ logout_all: logoutAll }),
+  });
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser> {
+  const res = await apiFetch(`${API_BASE}/api/auth/me`, { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Not signed in");
+  return res.json();
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const res = await apiFetch(`${API_BASE}/api/auth/change-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update password");
+}
+
+export async function fetchAdminUsers(): Promise<{ users: AuthUser[] }> {
+  const res = await apiFetch(`${API_BASE}/api/admin/users`, { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load accounts");
+  return res.json();
+}
+
+export async function createAdminUser(payload: {
+  username: string;
+  email: string;
+  display_name: string;
+  password: string;
+  role: "admin" | "limited";
+  daily_session_limit?: number | null;
+  daily_turn_limit?: number | null;
+  daily_tts_char_limit?: number | null;
+  daily_translate_limit?: number | null;
+  max_custom_products?: number | null;
+}): Promise<{ user: AuthUser }> {
+  const res = await apiFetch(`${API_BASE}/api/admin/users`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to create account");
+  return res.json();
+}
+
+export async function updateAdminUser(
+  userId: string,
+  payload: {
+    display_name?: string;
+    role?: "admin" | "limited";
+    is_active?: boolean;
+    password?: string;
+    daily_session_limit?: number | null;
+    daily_turn_limit?: number | null;
+    daily_tts_char_limit?: number | null;
+    daily_translate_limit?: number | null;
+    max_custom_products?: number | null;
+  }
+): Promise<{ user: AuthUser }> {
+  const res = await apiFetch(`${API_BASE}/api/admin/users/${userId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to update account");
+  return res.json();
+}
+
 export async function fetchSystemStatus(): Promise<SystemStatus> {
-  const res = await fetch(`${API_BASE}/api/system/status`, { cache: "no-store" });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to load system status"));
+  const res = await apiFetch(`${API_BASE}/api/system/status`, { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load system status");
   return res.json();
 }
 
 export async function updateConsent(consent: boolean): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/system/consent`, {
+  const res = await apiFetch(`${API_BASE}/api/system/consent`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ voice_recording_consent: consent }),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to save consent preference"));
+  if (!res.ok) await throwApiError(res, "Failed to save consent preference");
 }
 
 export async function fetchProducts(): Promise<ProductPlaybook[]> {
-  const res = await fetch(`${API_BASE}/api/products`, { cache: "no-store" });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to load products"));
+  const res = await apiFetch(`${API_BASE}/api/products`, { cache: "no-store" });
+  if (!res.ok) await throwApiError(res, "Failed to load products");
   return res.json();
 }
 
@@ -309,12 +457,12 @@ export async function createCustomProduct(payload: {
   main_competitor_name: string;
   main_competitor_price?: number;
 }): Promise<ProductPlaybook> {
-  const res = await fetch(`${API_BASE}/api/products`, {
+  const res = await apiFetch(`${API_BASE}/api/products`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to create custom product"));
+  if (!res.ok) await throwApiError(res, "Failed to create custom product");
   return res.json();
 }
 
@@ -324,12 +472,12 @@ export async function generateOnboardingQuestions(payload: {
   short_description: string;
   category: string;
 }): Promise<OnboardingQuestionsResponse> {
-  const res = await fetch(`${API_BASE}/api/products/onboarding/questions`, {
+  const res = await apiFetch(`${API_BASE}/api/products/onboarding/questions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to generate tailored questions"));
+  if (!res.ok) await throwApiError(res, "Failed to generate tailored questions");
   return res.json();
 }
 
@@ -341,12 +489,12 @@ export async function finalizeGuidedProduct(payload: {
   target_buyer_summary?: string;
   answers: { id: string; question: string; answer: string }[];
 }): Promise<ProductPlaybook> {
-  const res = await fetch(`${API_BASE}/api/products/onboarding/finalize`, {
+  const res = await apiFetch(`${API_BASE}/api/products/onboarding/finalize`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to finalize product playbook"));
+  if (!res.ok) await throwApiError(res, "Failed to finalize product playbook");
   return res.json();
 }
 
@@ -359,8 +507,8 @@ export async function fetchSessionState(sessionId: string): Promise<SessionState
   if (existing) return existing;
 
   const promise = (async () => {
-    const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`, { cache: "no-store" });
-    if (!res.ok) throw new Error(await extractApiError(res, "Failed to load session"));
+    const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}`, { cache: "no-store" });
+    if (!res.ok) await throwApiError(res, "Failed to load session");
     return (await res.json()) as SessionStateResponse;
   })().finally(() => {
     inFlightSessionRequests.delete(sessionId);
@@ -375,8 +523,8 @@ export async function endSession(sessionId: string): Promise<void> {
   if (existing) return existing;
 
   const promise = (async () => {
-    const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/end`, { method: "POST" });
-    if (!res.ok) throw new Error(await extractApiError(res, "Failed to end session"));
+    const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/end`, { method: "POST" });
+    if (!res.ok) await throwApiError(res, "Failed to end session");
   })().finally(() => {
     inFlightEndRequests.delete(sessionId);
   });
@@ -390,13 +538,8 @@ export async function fetchDebriefReport<T>(sessionId: string): Promise<T> {
   if (existing) return existing as Promise<T>;
 
   const promise = (async () => {
-    const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/debrief`, { cache: "no-store" });
-    if (!res.ok) {
-      const msg = await extractApiError(res, "Could not load debrief");
-      const err = new Error(msg) as Error & { status?: number };
-      err.status = res.status;
-      throw err;
-    }
+    const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/debrief`, { cache: "no-store" });
+    if (!res.ok) await throwApiError(res, "Could not load debrief");
     return (await res.json()) as T;
   })().finally(() => {
     inFlightDebriefRequests.delete(sessionId);
@@ -410,12 +553,12 @@ export async function createFollowUpSession(
   sessionId: string,
   payload: { days_elapsed: number; voice_strategy?: string | null }
 ): Promise<FollowUpSessionResponse> {
-  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/followup`, {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/followup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to launch follow-up call"));
+  if (!res.ok) await throwApiError(res, "Failed to launch follow-up call");
   return res.json();
 }
 
@@ -423,12 +566,12 @@ export async function createBranchSession(
   sessionId: string,
   payload: { branch_from_turn_index: number; voice_strategy?: string | null }
 ): Promise<BranchSessionResponse> {
-  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/branch`, {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/branch`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to create practice branch"));
+  if (!res.ok) await throwApiError(res, "Failed to create practice branch");
   return res.json();
 }
 
@@ -445,7 +588,7 @@ export async function speculateTurn(
     form.append("utterance_id", payload.utterance_id);
     form.append("partial_transcript", payload.partial_transcript);
     form.append("is_micro_pause", payload.is_micro_pause ? "true" : "false");
-    await fetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
+    await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
       method: "POST",
       body: form,
     });
@@ -455,19 +598,19 @@ export async function speculateTurn(
 }
 
 export async function deleteSession(sessionId: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}`, { method: "DELETE" });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to delete session"));
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}`, { method: "DELETE" });
+  if (!res.ok) await throwApiError(res, "Failed to delete session");
 }
 
 export async function translateDebrief(
   sessionId: string,
   targetLanguageCode: string
 ): Promise<TranslatedDebriefResponse> {
-  const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/debrief/translate`, {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/debrief/translate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ target_language_code: targetLanguageCode }),
   });
-  if (!res.ok) throw new Error(await extractApiError(res, "Failed to translate coaching report"));
+  if (!res.ok) await throwApiError(res, "Failed to translate coaching report");
   return res.json();
 }

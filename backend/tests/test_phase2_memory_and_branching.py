@@ -10,6 +10,7 @@ from app.engines.llm_client import llm_router
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.main import app
+from tests.auth_helpers import login_as_admin
 from app.models.domain import CustomerWorldState
 from app.models.entities import Customer, Product, SessionTurn, SimulationSession
 
@@ -80,6 +81,7 @@ async def test_cross_call_followup_preserves_customer_voice_and_memory(monkeypat
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 
@@ -186,6 +188,7 @@ async def test_isolated_retry_branch_restores_snapshot_without_mutating_parent(m
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         prods = (await client.get("/api/products")).json()
         jee_id = prods[0]["id"]
 
@@ -299,6 +302,7 @@ async def test_hybrid_product_onboarding_separates_verified_facts_from_assumptio
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         # Step 1: Fetch tailored onboarding questions
         q_resp = await client.post(
             "/api/products/onboarding/questions",

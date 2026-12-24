@@ -1,5 +1,5 @@
 from collections.abc import AsyncGenerator
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 from app.config import settings
@@ -36,11 +36,48 @@ class Base(DeclarativeBase):
     pass
 
 
+async def _migrate_sqlite_columns(conn) -> None:
+    """Idempotently add auth/quota columns to existing SQLite databases."""
+    user_columns = {
+        "username": "VARCHAR(64)",
+        "email": "VARCHAR(255)",
+        "password_hash": "VARCHAR(255)",
+        "auth_provider": "VARCHAR(32) DEFAULT 'local'",
+        "access_tier": "VARCHAR(32) DEFAULT 'limited'",
+        "is_active": "BOOLEAN DEFAULT 1",
+        "token_version": "INTEGER DEFAULT 1",
+        "daily_session_limit": "INTEGER",
+        "daily_turn_limit": "INTEGER",
+        "daily_tts_char_limit": "INTEGER",
+        "daily_translate_limit": "INTEGER",
+        "max_custom_products": "INTEGER",
+        "last_login_at": "DATETIME",
+    }
+    res = await conn.execute(text("PRAGMA table_info(users)"))
+    existing_user_cols = {row[1] for row in res.fetchall()}
+    for col_name, col_def in user_columns.items():
+        if col_name not in existing_user_cols:
+            await conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
+
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users(username)"))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users(email)"))
+
+    ledger_res = await conn.execute(text("PRAGMA table_info(credit_usage_ledger)"))
+    existing_ledger_cols = {row[1] for row in ledger_res.fetchall()}
+    if "user_id" not in existing_ledger_cols:
+        await conn.execute(text("ALTER TABLE credit_usage_ledger ADD COLUMN user_id VARCHAR(36)"))
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_credit_usage_ledger_user_id ON credit_usage_ledger(user_id)")
+    )
+
+
 async def init_db() -> None:
     from app.models import entities  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if is_sqlite:
+            await _migrate_sqlite_columns(conn)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

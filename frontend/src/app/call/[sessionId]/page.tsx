@@ -9,6 +9,7 @@ import {
   PinnedVoice,
   RelationshipMemoryEntry,
   SessionTurnRecord,
+  apiFetch,
   endSession,
   extractApiError,
   fetchSessionState,
@@ -318,6 +319,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       })
       .catch((e) => {
         if (!cancelled) {
+          if ((e as { status?: number })?.status === 401) {
+            router.replace("/login");
+            return;
+          }
           setErrorBanner(e instanceof Error ? e.message : "Failed to load call session");
         }
       })
@@ -381,10 +386,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       };
 
       const submitNonStreamingFallback = async (): Promise<boolean> => {
-        const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/turn`, {
+        const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn`, {
           method: "POST",
           body: buildForm(),
         });
+        if (res.status === 401) {
+          router.replace("/login");
+          return false;
+        }
         if (!res.ok) {
           throw new Error(await extractApiError(res, "Turn failed"));
         }
@@ -443,12 +452,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       streamAbortRef.current = abortController;
 
       try {
-        const res = await fetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
+        const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
           method: "POST",
           headers: { Accept: "text/event-stream" },
           body: buildForm(),
           signal: abortController.signal,
         });
+        if (res.status === 401) {
+          router.replace("/login");
+          return false;
+        }
 
         // Graceful fallback to non-streaming /turn if stream route unavailable or browser lacks ReadableStream
         if (res.status === 404 || res.status === 405 || !res.body) {

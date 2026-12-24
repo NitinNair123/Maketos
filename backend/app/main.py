@@ -3,37 +3,49 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.api.auth import admin_router, auth_router
 from app.api.products import ensure_flagship_playbook_seeded, router as products_router
 from app.api.sessions import router as sessions_router
 from app.api.system import router as system_router
+from app.auth import ensure_default_accounts_seeded
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
 from app.http_pool import close_shared_http_clients
+from app.security import SecurityHeadersMiddleware, validate_production_security
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_production_security()
     await init_db()
     async with AsyncSessionLocal() as db:
+        await ensure_default_accounts_seeded(db)
         await ensure_flagship_playbook_seeded(db)
     yield
     await close_shared_http_clients()
 
 
+disable_docs = settings.resolved_disable_api_docs
 app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     lifespan=lifespan,
+    docs_url=None if disable_docs else "/docs",
+    redoc_url=None if disable_docs else "/redoc",
+    openapi_url=None if disable_docs else "/openapi.json",
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_origin, "http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
+app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(system_router)
 app.include_router(products_router)
 app.include_router(sessions_router)

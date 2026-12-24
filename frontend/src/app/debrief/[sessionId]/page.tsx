@@ -300,12 +300,16 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
       if (sessionState) setSessionDetails(sessionState);
     } catch (e) {
       const status = (e as { status?: number })?.status;
+      if (status === 401) {
+        router.replace("/login");
+        return;
+      }
       if (status === 409) setIsActiveSessionError(true);
       setError(e instanceof Error ? e.message : "Failed to load debrief");
     } finally {
       setLoading(false);
     }
-  }, [sessionId]);
+  }, [router, sessionId]);
 
   useEffect(() => {
     void loadDebrief();

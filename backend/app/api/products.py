@@ -4,13 +4,14 @@ import json
 import re
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.api.system import get_or_create_solo_learner
+from app.auth import enforce_custom_product_quota, get_current_user, is_admin_user
 from app.database import get_db
 from app.engines.llm_client import llm_router
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
-from app.models.entities import Product
+from app.models.entities import Product, User
+from app.security import onboarding_limiter
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -141,8 +142,10 @@ def _fallback_onboarding_questions(name: str, price: float, category: str) -> li
 @router.post("/onboarding/questions")
 async def generate_product_onboarding_questions(
     body: ProductOnboardingQuestionsRequest,
+    current_user: User = Depends(get_current_user),
 ) -> dict:
     """Step 1 of Hybrid Product Onboarding: returns 3-4 tailored questions to separate verified facts from AI assumptions."""
+    onboarding_limiter.hit_or_raise(f"onboard:{current_user.id}")
     clean_name = _clean_text(body.name)
     clean_cat = _clean_text(body.category) or "Custom Product"
     clean_desc = _clean_text(body.short_description)
@@ -210,10 +213,12 @@ async def generate_product_onboarding_questions(
 @router.post("/onboarding/finalize")
 async def finalize_hybrid_product_onboarding(
     body: ProductOnboardingFinalizeRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Step 2 of Hybrid Product Onboarding: persists Product with cleanly separated verified_facts vs inferred_assumptions."""
-    user = await get_or_create_solo_learner(db)
+    await enforce_custom_product_quota(db, current_user)
+    user = current_user
     clean_name = _clean_text(body.name)
     clean_cat = _clean_text(body.category) or "Custom Product"
     clean_desc = _clean_text(body.short_description)
@@ -354,9 +359,16 @@ async def finalize_hybrid_product_onboarding(
 
 
 @router.get("")
-async def list_products(db: AsyncSession = Depends(get_db)) -> list[dict]:
+async def list_products(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
     await ensure_flagship_playbook_seeded(db)
-    res = await db.execute(select(Product).order_by(Product.is_builtin_template.desc(), Product.created_at.desc()))
+    stmt = select(Product)
+    if not is_admin_user(current_user):
+        stmt = stmt.where(or_(Product.is_builtin_template.is_(True), Product.owner_user_id == current_user.id))
+    stmt = stmt.order_by(Product.is_builtin_template.desc(), Product.created_at.desc())
+    res = await db.execute(stmt)
     items = res.scalars().all()
     return [
         {
@@ -378,9 +390,11 @@ async def list_products(db: AsyncSession = Depends(get_db)) -> list[dict]:
 @router.post("")
 async def create_quick_custom_product(
     body: QuickCustomProductRequest,
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    user = await get_or_create_solo_learner(db)
+    await enforce_custom_product_quota(db, current_user)
+    user = current_user
     clean_name = _clean_text(body.name)
     clean_category = _clean_text(body.category) or "Custom Product"
     clean_desc = _clean_text(body.short_description)

@@ -11,6 +11,7 @@ from app.engines.languages import LANGUAGE_KEYS, get_language_spec, get_opening_
 from app.engines.llm_client import LLMRouter
 from app.engines.skill_progression import compute_coach_whisper
 from app.main import app
+from tests.auth_helpers import login_as_admin
 from app.voice.sarvam_provider import (
     SarvamVoiceProvider,
     _to_v3_speaker,
@@ -283,6 +284,7 @@ async def test_optional_latest_tts_model_tried_first_then_falls_back():
 async def test_regional_session_status_and_debrief_translate():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
         status_res = await client.get("/api/system/status")
         assert status_res.status_code == 200
         status_data = status_res.json()

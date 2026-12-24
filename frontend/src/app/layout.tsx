@@ -15,7 +15,7 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SalesSim — AI Voice Sales Simulator",
+  title: "PitchCraft — AI Voice Sales Simulator",
   description: "Practice real-world English & Hinglish sales calls against autonomous AI customers.",
 };
 
