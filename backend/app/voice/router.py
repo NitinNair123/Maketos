@@ -72,23 +72,35 @@ async def transcribe_trainee_audio(
 ) -> STTResult:
     # Always prefer Sarvam Saaras v4 first across all languages when SARVAM_API_KEY is configured
     order = ["sarvam", "groq"]
+    any_configured = False
+    last_error: str | None = None
     for cand in order:
         if cand == "sarvam" and settings.sarvam_api_key.strip():
+            any_configured = True
             try:
                 res = await sarvam_provider.transcribe(audio_bytes, filename, language_hint, keyterms=keyterms)
                 await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user_id)
                 return res
             except Exception as exc:
+                last_error = f"Sarvam STT: {exc}"
                 logger.warning("Sarvam STT failed: %s", exc)
                 continue
         if cand == "groq" and settings.groq_api_key.strip():
+            any_configured = True
             try:
                 res = await groq_stt_provider.transcribe(audio_bytes, filename, language_hint)
                 await log_credit_usage(db, "groq", "stt_requests", 1, session_id, user_id=user_id)
                 return res
             except Exception as exc:
+                last_error = f"Groq Whisper STT: {exc}"
                 logger.warning("Groq Whisper STT failed: %s", exc)
                 continue
+
+    if any_configured:
+        raise RuntimeError(
+            f"Voice transcription failed ({last_error or 'upstream error'}). "
+            "Please speak clearly for at least 1 second and try again."
+        )
 
     raise RuntimeError(
         "No server STT API key configured (SARVAM_API_KEY or GROQ_API_KEY). "

@@ -1,6 +1,8 @@
 """Sarvam AI STT (Saaras v4), TTS (Bulbul v4-flash + v3 fallback) & Translation (Mayura v1) Provider."""
 
+import asyncio
 import logging
+import shutil
 import time
 import httpx
 from app.config import settings
@@ -162,6 +164,49 @@ def _chunk_text_for_translate(text: str, max_chars: int = 920) -> list[str]:
     return chunks
 
 
+async def _normalize_audio_for_sarvam(audio_bytes: bytes, filename: str) -> tuple[bytes, str, str]:
+    """Normalize any browser audio container (WebM/MP4/OGG/WAV) into 16kHz mono PCM WAV for Sarvam STT."""
+    if len(audio_bytes) >= 12 and audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+        return audio_bytes, "utterance.wav", "audio/wav"
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin and audio_bytes:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                "pipe:0",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "wav",
+                "pipe:1",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(audio_bytes), timeout=8.0)
+            if proc.returncode == 0 and stdout:
+                return stdout, "utterance.wav", "audio/wav"
+            logger.warning("ffmpeg transcode failed (rc=%s): %s", proc.returncode, stderr.decode("utf-8", "replace")[:200])
+        except Exception as exc:
+            logger.warning("ffmpeg transcode error: %s", exc)
+
+    # Magic-byte fallback if ffmpeg is unavailable or fails
+    if len(audio_bytes) >= 12 and b"ftyp" in audio_bytes[4:12]:
+        return audio_bytes, "utterance.mp4", "audio/mp4"
+    if len(audio_bytes) >= 4 and audio_bytes[:4] == b"OggS":
+        return audio_bytes, "utterance.ogg", "audio/ogg"
+    fname = filename or "utterance.webm"
+    mime = "audio/wav" if fname.lower().endswith(".wav") else "audio/webm"
+    return audio_bytes, fname, mime
+
+
 class SarvamVoiceProvider(STTProvider, TTSProvider):
     BASE_URL = "https://api.sarvam.ai"
 
@@ -175,9 +220,8 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         start = time.perf_counter()
         spec = get_language_spec(language_hint)
         headers = {"api-subscription-key": settings.sarvam_api_key.strip()}
-        fname = filename or "utterance.wav"
-        mime = "audio/wav" if fname.lower().endswith(".wav") else "audio/webm"
-        files = {"file": (fname, audio_bytes, mime)}
+        norm_bytes, fname, mime = await _normalize_audio_for_sarvam(audio_bytes, filename or "utterance.webm")
+        files = {"file": (fname, norm_bytes, mime)}
         clean_terms = [t.strip()[:40] for t in (keyterms or []) if t and t.strip()][:10]
 
         base_data = {
@@ -215,8 +259,23 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     timeout=15.0,
                 )
                 if resp.status_code in (400, 404, 422) and idx + 1 < len(attempts):
-                    logger.info("Sarvam STT attempt %d (%s) returned %d, retrying fallback", idx + 1, data.get("model"), resp.status_code)
+                    logger.info(
+                        "Sarvam STT attempt %d (%s) returned %d: %s — retrying fallback",
+                        idx + 1,
+                        data.get("model"),
+                        resp.status_code,
+                        resp.text[:300],
+                    )
                     continue
+                if resp.status_code >= 400:
+                    logger.warning(
+                        "Sarvam STT error %d (%s, mime=%s, bytes=%d): %s",
+                        resp.status_code,
+                        data.get("model"),
+                        mime,
+                        len(norm_bytes),
+                        resp.text[:300],
+                    )
                 resp.raise_for_status()
                 payload = resp.json()
                 transcript = (payload.get("transcript") or "").strip()

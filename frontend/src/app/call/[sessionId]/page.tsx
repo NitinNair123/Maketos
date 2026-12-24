@@ -375,7 +375,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       const buildForm = () => {
         const form = new FormData();
         if (opts.transcript) form.append("transcript", opts.transcript);
-        if (opts.audioBlob) form.append("audio_file", opts.audioBlob, "utterance.webm");
+        if (opts.audioBlob) {
+          const mime = (opts.audioBlob.type || "").toLowerCase();
+          const ext = mime.includes("mp4")
+            ? "mp4"
+            : mime.includes("ogg")
+            ? "ogg"
+            : mime.includes("wav")
+            ? "wav"
+            : "webm";
+          form.append("audio_file", opts.audioBlob, `utterance.${ext}`);
+        }
         if (opts.utteranceId) form.append("utterance_id", opts.utteranceId);
         const isCustCutIn = Boolean(opts.customerInterruptedTrainee);
         form.append("interrupted_customer", !isCustCutIn && opts.interrupted ? "true" : "false");
