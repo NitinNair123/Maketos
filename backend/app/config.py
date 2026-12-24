@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     limited_max_custom_products: int = 1
     limited_allow_voice_api: bool = True
     limited_allow_elevenlabs: bool = False
+    limited_sarvam_credit_limit: float = 100.0
+    # Conservative unit-to-credit weights for auto-locking guest accounts above 100 Sarvam credits
+    sarvam_credit_per_tts_char: float = 0.003
+    sarvam_credit_per_stt_request: float = 0.25
+    sarvam_credit_per_translate_char: float = 0.002
+    sarvam_credit_per_llm_turn: float = 0.20
 
     # Credit & Quota Protection Caps
     sarvam_char_budget_limit: int = 50_000

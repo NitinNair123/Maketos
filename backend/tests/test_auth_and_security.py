@@ -249,3 +249,68 @@ async def test_limited_user_tts_cap_degrades_to_browser_fallback():
         assert res.characters_billed == 0
         await db.delete(user)
         await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_limited_account_auto_locks_above_100_sarvam_credits_until_admin_reenables():
+    from sqlalchemy import delete
+    from app.auth import compute_user_sarvam_credits
+
+    await ensure_seeded_accounts()
+    transport = ASGITransport(app=app)
+
+    async with AsyncClient(transport=transport, base_url="http://test") as lim_client:
+        limited_user = await login_as_limited(lim_client)
+        uid = limited_user["id"]
+
+        # Seed Sarvam TTS usage exceeding 100 credits (40,000 chars * 0.003 = 120 credits)
+        async with AsyncSessionLocal() as db:
+            row = CreditUsageLedger(
+                user_id=uid,
+                provider="sarvam",
+                unit_type="characters",
+                units_used=40_000,
+            )
+            db.add(row)
+            await db.commit()
+            row_id = row.id
+
+        try:
+            # Next authenticated call must immediately auto-lock the account (403)
+            locked = await lim_client.get("/api/auth/me")
+            assert locked.status_code == 403
+            assert "100" in locked.json()["detail"]
+
+            # Attempting to log back in while locked must also return 403
+            relogin = await lim_client.post(
+                "/api/auth/login",
+                json={"identifier": settings.limited_username, "password": (settings.limited_password or "").strip() or DEV_DEFAULT_LIMITED_PASSWORD},
+            )
+            assert relogin.status_code == 403
+
+            # Admin re-enables the account -> resets Sarvam credit window so guest can log in again
+            async with AsyncClient(transport=transport, base_url="http://test") as admin_client:
+                await login_as_admin(admin_client)
+                reenable = await admin_client.patch(f"/api/admin/users/{uid}", json={"is_active": True})
+                assert reenable.status_code == 200
+                assert reenable.json()["user"]["is_active"] is True
+
+            async with AsyncSessionLocal() as db:
+                u = await db.get(User, uid)
+                assert u is not None
+                assert await compute_user_sarvam_credits(db, u) == 0.0
+
+            ok_again = await lim_client.post(
+                "/api/auth/login",
+                json={"identifier": settings.limited_username, "password": (settings.limited_password or "").strip() or DEV_DEFAULT_LIMITED_PASSWORD},
+            )
+            assert ok_again.status_code == 200
+        finally:
+            async with AsyncSessionLocal() as db:
+                await db.execute(delete(CreditUsageLedger).where(CreditUsageLedger.id == row_id))
+                u = await db.get(User, uid)
+                if u is not None:
+                    u.is_active = True
+                    u.sarvam_credits_reset_at = None
+                    u.sarvam_credit_limit = settings.limited_sarvam_credit_limit
+                await db.commit()

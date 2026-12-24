@@ -163,6 +163,7 @@ export default function AdminPage() {
                 <th className="px-4 py-3 font-medium">Account</th>
                 <th className="px-4 py-3 font-medium">Access Tier</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium">Sarvam Credits</th>
                 <th className="px-4 py-3 font-medium">Usage Today (Calls / Turns / TTS)</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
@@ -170,7 +171,7 @@ export default function AdminPage() {
             <tbody className="divide-y divide-white/[0.05]">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-zinc-400">
+                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-400">
                     Loading accounts…
                   </td>
                 </tr>
@@ -199,8 +200,14 @@ export default function AdminPage() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={u.is_active ? "text-emerald-300" : "text-rose-300"}>
-                          {u.is_active ? "Active" : "Disabled"}
+                          {u.is_active ? "Active" : "Locked"}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                        {(usage?.sarvam_credits_used ?? 0).toFixed(2)}
+                        {isFull || u.quotas.sarvam_credit_limit == null
+                          ? " cr"
+                          : ` / ${u.quotas.sarvam_credit_limit} cr`}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-zinc-300">
                         {usage?.sessions_today ?? 0}
@@ -217,7 +224,7 @@ export default function AdminPage() {
                             onClick={() => void toggleActive(u)}
                             className="rounded-lg border border-white/[0.1] px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/[0.06] hover:text-white"
                           >
-                            {u.is_active ? "Disable" : "Enable"}
+                            {u.is_active ? "Disable" : "Enable & Reset"}
                           </button>
                         ) : (
                           <span className="text-xs text-zinc-500">You</span>

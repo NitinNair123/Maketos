@@ -51,6 +51,8 @@ async def _migrate_sqlite_columns(conn) -> None:
         "daily_tts_char_limit": "INTEGER",
         "daily_translate_limit": "INTEGER",
         "max_custom_products": "INTEGER",
+        "sarvam_credit_limit": "FLOAT",
+        "sarvam_credits_reset_at": "DATETIME",
         "last_login_at": "DATETIME",
     }
     res = await conn.execute(text("PRAGMA table_info(users)"))
@@ -61,6 +63,9 @@ async def _migrate_sqlite_columns(conn) -> None:
 
     await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users(username)"))
     await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users(email)"))
+    await conn.execute(
+        text("UPDATE users SET sarvam_credit_limit = 100.0 WHERE access_tier = 'limited' AND sarvam_credit_limit IS NULL")
+    )
 
     ledger_res = await conn.execute(text("PRAGMA table_info(credit_usage_ledger)"))
     existing_ledger_cols = {row[1] for row in ledger_res.fetchall()}

@@ -36,6 +36,8 @@ class User(Base):
     daily_tts_char_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     daily_translate_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_custom_products: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sarvam_credit_limit: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sarvam_credits_reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     learning_mode: Mapped[str] = mapped_column(String(32), default="self_directed")  # guided | self_directed (Phase 2)
     voice_recording_consent: Mapped[bool] = mapped_column(Boolean, default=False)

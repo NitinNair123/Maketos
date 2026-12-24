@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import (
     clear_auth_cookie,
     create_access_token,
+    enforce_sarvam_credit_lock,
     get_current_user,
     get_optional_user,
     get_user_daily_usage,
@@ -56,6 +57,7 @@ class AdminCreateUserRequest(BaseModel):
     daily_tts_char_limit: int | None = Field(default=None, ge=0, le=5_000_000)
     daily_translate_limit: int | None = Field(default=None, ge=0, le=10_000)
     max_custom_products: int | None = Field(default=None, ge=0, le=1_000)
+    sarvam_credit_limit: float | None = Field(default=None, ge=0, le=100_000)
 
 
 class AdminUpdateUserRequest(BaseModel):
@@ -68,6 +70,7 @@ class AdminUpdateUserRequest(BaseModel):
     daily_tts_char_limit: int | None = Field(default=None, ge=0, le=5_000_000)
     daily_translate_limit: int | None = Field(default=None, ge=0, le=10_000)
     max_custom_products: int | None = Field(default=None, ge=0, le=1_000)
+    sarvam_credit_limit: float | None = Field(default=None, ge=0, le=100_000)
 
 
 @auth_router.post("/login")
@@ -91,9 +94,15 @@ async def login(
     )
     user = res.scalar_one_or_none()
 
-    if not user or not user.is_active or not verify_password(body.password, user.password_hash):
+    if not user or not verify_password(body.password, user.password_hash):
         login_limiter.record(rate_key)
         raise HTTPException(status_code=401, detail="Invalid username/email or password.")
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is locked. An administrator must re-enable it.",
+        )
+    await enforce_sarvam_credit_lock(db, user)
 
     login_limiter.clear(rate_key)
     user.last_login_at = datetime.now(timezone.utc)
@@ -213,6 +222,9 @@ async def create_user(
         max_custom_products=None if is_admin else (
             body.max_custom_products if body.max_custom_products is not None else settings.limited_max_custom_products
         ),
+        sarvam_credit_limit=None if is_admin else (
+            body.sarvam_credit_limit if body.sarvam_credit_limit is not None else settings.limited_sarvam_credit_limit
+        ),
     )
     db.add(user)
     await db.commit()
@@ -250,6 +262,7 @@ async def update_user(
             user.daily_tts_char_limit = None
             user.daily_translate_limit = None
             user.max_custom_products = None
+            user.sarvam_credit_limit = None
         else:
             if user.daily_session_limit is None:
                 user.daily_session_limit = settings.limited_daily_session_limit
@@ -261,10 +274,15 @@ async def update_user(
                 user.daily_translate_limit = settings.limited_daily_translate_limit
             if user.max_custom_products is None:
                 user.max_custom_products = settings.limited_max_custom_products
+            if user.sarvam_credit_limit is None:
+                user.sarvam_credit_limit = settings.limited_sarvam_credit_limit
 
     if body.is_active is not None:
         if not body.is_active and user.is_active:
             user.token_version = int(user.token_version or 1) + 1
+        elif body.is_active and not user.is_active and user.access_tier == "limited":
+            # Reset Sarvam credit lock window when admin manually re-enables a locked guest account
+            user.sarvam_credits_reset_at = datetime.now(timezone.utc)
         user.is_active = body.is_active
 
     if body.password is not None:
@@ -282,6 +300,8 @@ async def update_user(
             user.daily_translate_limit = body.daily_translate_limit
         if body.max_custom_products is not None:
             user.max_custom_products = body.max_custom_products
+        if body.sarvam_credit_limit is not None:
+            user.sarvam_credit_limit = body.sarvam_credit_limit
 
     await db.commit()
     await db.refresh(user)

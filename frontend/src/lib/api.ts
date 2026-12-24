@@ -74,6 +74,7 @@ export interface UserQuotaUsage {
   tts_chars_today: number;
   translates_today: number;
   custom_products_total: number;
+  sarvam_credits_used?: number;
 }
 
 export interface UserPermissions {
@@ -89,6 +90,7 @@ export interface UserQuotas {
   daily_tts_char_limit: number | null;
   daily_translate_limit: number | null;
   max_custom_products: number | null;
+  sarvam_credit_limit?: number | null;
   usage?: UserQuotaUsage | null;
 }
 
@@ -393,6 +395,7 @@ export async function createAdminUser(payload: {
   daily_tts_char_limit?: number | null;
   daily_translate_limit?: number | null;
   max_custom_products?: number | null;
+  sarvam_credit_limit?: number | null;
 }): Promise<{ user: AuthUser }> {
   const res = await apiFetch(`${API_BASE}/api/admin/users`, {
     method: "POST",
@@ -415,6 +418,7 @@ export async function updateAdminUser(
     daily_tts_char_limit?: number | null;
     daily_translate_limit?: number | null;
     max_custom_products?: number | null;
+    sarvam_credit_limit?: number | null;
   }
 ): Promise<{ user: AuthUser }> {
   const res = await apiFetch(`${API_BASE}/api/admin/users/${userId}`, {

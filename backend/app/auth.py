@@ -204,6 +204,7 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
         raise HTTPException(status_code=401, detail="Account is disabled or no longer exists.")
     if int(user.token_version or 1) != int(payload.get("tv", -1)):
         raise HTTPException(status_code=401, detail="Session has been revoked. Please sign in again.")
+    await enforce_sarvam_credit_lock(db, user)
     return user
 
 
@@ -296,6 +297,7 @@ async def ensure_default_accounts_seeded(db: AsyncSession) -> None:
                 daily_tts_char_limit=settings.limited_daily_tts_char_limit,
                 daily_translate_limit=settings.limited_daily_translate_limit,
                 max_custom_products=settings.limited_max_custom_products,
+                sarvam_credit_limit=settings.limited_sarvam_credit_limit,
             )
         )
 
@@ -304,6 +306,48 @@ async def ensure_default_accounts_seeded(db: AsyncSession) -> None:
 
 def _today_utc_start() -> datetime:
     return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def compute_user_sarvam_credits(db: AsyncSession, user: User) -> float:
+    """Compute cumulative Sarvam AI credits consumed by a user since their last admin reset."""
+    stmt = select(CreditUsageLedger.unit_type, func.coalesce(func.sum(CreditUsageLedger.units_used), 0)).where(
+        CreditUsageLedger.user_id == user.id,
+        CreditUsageLedger.provider == "sarvam",
+    )
+    if user.sarvam_credits_reset_at is not None:
+        stmt = stmt.where(CreditUsageLedger.created_at >= user.sarvam_credits_reset_at)
+    stmt = stmt.group_by(CreditUsageLedger.unit_type)
+    rows = (await db.execute(stmt)).all()
+    total = 0.0
+    for unit_type, units_sum in rows:
+        units = float(units_sum or 0)
+        if unit_type == "characters":
+            total += units * settings.sarvam_credit_per_tts_char
+        elif unit_type == "stt_requests":
+            total += units * settings.sarvam_credit_per_stt_request
+        elif unit_type == "translate_chars":
+            total += units * settings.sarvam_credit_per_translate_char
+        elif unit_type == "turns":
+            total += units * settings.sarvam_credit_per_llm_turn
+    return round(total, 2)
+
+
+async def enforce_sarvam_credit_lock(db: AsyncSession, user: User) -> None:
+    """Auto-lock a limited/guest account until an admin re-enables it when Sarvam credits exceed its cap."""
+    if user.access_tier == "full" or user.sarvam_credit_limit is None:
+        return
+    used = await compute_user_sarvam_credits(db, user)
+    if used > user.sarvam_credit_limit:
+        user.is_active = False
+        user.token_version = int(user.token_version or 1) + 1
+        await db.commit()
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Guest account locked: Sarvam AI usage ({used:g} credits) exceeded "
+                f"{user.sarvam_credit_limit:g} credits. An administrator must re-enable this account."
+            ),
+        )
 
 
 async def get_user_daily_usage(db: AsyncSession, user: User) -> dict:
@@ -372,12 +416,15 @@ async def get_user_daily_usage(db: AsyncSession, user: User) -> dict:
         or 0
     )
 
+    sarvam_credits_used = await compute_user_sarvam_credits(db, user)
+
     return {
         "sessions_today": sessions_today,
         "turns_today": turns_today,
         "tts_chars_today": tts_chars_today,
         "translates_today": translates_today,
         "custom_products_total": custom_products_total,
+        "sarvam_credits_used": sarvam_credits_used,
     }
 
 
@@ -406,12 +453,14 @@ def serialize_user_profile(user: User, usage: dict | None = None) -> dict:
             "daily_tts_char_limit": None if full_access else user.daily_tts_char_limit,
             "daily_translate_limit": None if full_access else user.daily_translate_limit,
             "max_custom_products": None if full_access else user.max_custom_products,
+            "sarvam_credit_limit": None if full_access else user.sarvam_credit_limit,
             "usage": usage,
         },
     }
 
 
 async def enforce_session_quota(db: AsyncSession, user: User) -> None:
+    await enforce_sarvam_credit_lock(db, user)
     if user.access_tier == "full" or user.daily_session_limit is None:
         return
     usage = await get_user_daily_usage(db, user)
@@ -423,6 +472,7 @@ async def enforce_session_quota(db: AsyncSession, user: User) -> None:
 
 
 async def enforce_turn_quota(db: AsyncSession, user: User) -> None:
+    await enforce_sarvam_credit_lock(db, user)
     if user.access_tier == "full" or user.daily_turn_limit is None:
         return
     usage = await get_user_daily_usage(db, user)
@@ -434,6 +484,7 @@ async def enforce_turn_quota(db: AsyncSession, user: User) -> None:
 
 
 async def enforce_translate_quota(db: AsyncSession, user: User) -> None:
+    await enforce_sarvam_credit_lock(db, user)
     if user.access_tier == "full" or user.daily_translate_limit is None:
         return
     usage = await get_user_daily_usage(db, user)
