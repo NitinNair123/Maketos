@@ -74,7 +74,7 @@ def test_persona_self_memory_generation_consistency_and_barrier():
 async def test_cross_call_followup_preserves_customer_voice_and_memory(monkeypatch):
     await init_db()
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 4
 
     monkeypatch.setattr(llm_router, "generate", fake_generate)
@@ -181,7 +181,7 @@ async def test_cross_call_followup_preserves_customer_voice_and_memory(monkeypat
 async def test_isolated_retry_branch_restores_snapshot_without_mutating_parent(monkeypatch):
     await init_db()
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 4
 
     monkeypatch.setattr(llm_router, "generate", fake_generate)
@@ -295,7 +295,7 @@ async def test_isolated_retry_branch_restores_snapshot_without_mutating_parent(m
 async def test_hybrid_product_onboarding_separates_verified_facts_from_assumptions(monkeypatch):
     await init_db()
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 4
 
     monkeypatch.setattr(llm_router, "generate", fake_generate)

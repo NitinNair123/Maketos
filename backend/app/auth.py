@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -58,6 +59,13 @@ def hash_password(password: str) -> str:
     return f"{_PBKDF2_ALGO}${_PBKDF2_ITERATIONS}${salt_b64}${hash_b64}"
 
 
+_DUMMY_PASSWORD_HASH = hash_password("dummy-timing-guard-password")
+
+
+async def hash_password_async(password: str) -> str:
+    return await asyncio.to_thread(hash_password, password)
+
+
 def verify_password(password: str, stored_hash: str | None) -> bool:
     if not password or not stored_hash:
         return False
@@ -74,6 +82,10 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
         return hmac.compare_digest(actual, expected)
     except Exception:
         return False
+
+
+async def verify_password_async(password: str, stored_hash: str | None) -> bool:
+    return await asyncio.to_thread(verify_password, password, stored_hash)
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -172,6 +184,8 @@ def _check_csrf_origin(request: Request) -> None:
     referer = request.headers.get("referer")
     candidate = origin or referer
     if not candidate:
+        if settings.is_production:
+            raise HTTPException(status_code=403, detail="Cross-origin request blocked (missing Origin header).")
         return
     allowed = {_normalize_origin(o) for o in settings.allowed_origins_list if o}
     if _normalize_origin(candidate) not in allowed:
@@ -327,7 +341,7 @@ async def compute_user_sarvam_credits(db: AsyncSession, user: User) -> float:
             total += units * settings.sarvam_credit_per_stt_request
         elif unit_type == "translate_chars":
             total += units * settings.sarvam_credit_per_translate_char
-        elif unit_type == "turns":
+        elif unit_type in ("turns", "rubric_turns", "debrief_turns"):
             total += units * settings.sarvam_credit_per_llm_turn
     return round(total, 2)
 
@@ -394,9 +408,9 @@ async def get_user_daily_usage(db: AsyncSession, user: User) -> dict:
     translates_today = int(
         (
             await db.execute(
-                select(func.count(CreditUsageLedger.id)).where(
+                select(func.coalesce(func.sum(CreditUsageLedger.units_used), 0)).where(
                     CreditUsageLedger.user_id == user.id,
-                    CreditUsageLedger.unit_type == "translate_chars",
+                    CreditUsageLedger.unit_type == "translate_requests",
                     CreditUsageLedger.created_at >= today_start,
                 )
             )

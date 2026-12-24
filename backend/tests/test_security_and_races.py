@@ -314,7 +314,7 @@ async def test_api_active_debrief_409_and_concurrent_turn_and_rubric_race(monkey
     await init_db()
 
     # Force deterministic offline LLM so this concurrency test never hits external quotas or voice APIs
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 5
 
     # Simulate a slow 0.25s background rubric LLM call to stress-test overlap with Turn 2 & /end

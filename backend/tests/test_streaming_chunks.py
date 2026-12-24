@@ -92,7 +92,7 @@ def test_sanitize_streamed_chunk_blocks_secrets_and_meta():
 async def test_turn_stream_sse_emits_trainee_deltas_chunks_and_done(monkeypatch):
     await init_db()
 
-    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None):
+    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None, **_kw):
         pieces = [
             "Refund policy toh theek hai, ",
             "par ₹25,000 thoda zyada lag raha hai. ",
@@ -101,7 +101,7 @@ async def test_turn_stream_sse_emits_trainee_deltas_chunks_and_done(monkeypatch)
         for p in pieces:
             yield p, "local_rule_fallback"
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 3
 
     monkeypatch.setattr(llm_router, "generate_stream", fake_stream)
@@ -186,7 +186,7 @@ async def test_turn_stream_preserves_overlapping_background_rubric_updates(monke
 
     turn_num = 0
 
-    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None):
+    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None, **_kw):
         nonlocal turn_num
         turn_num += 1
         if turn_num == 2:
@@ -194,7 +194,7 @@ async def test_turn_stream_preserves_overlapping_background_rubric_updates(monke
             await asyncio.sleep(0.18)
         yield "Got it, tell me more about your support.", "local_rule_fallback"
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 2
 
     async def slow_rubric_delta(state, rep_transcript, customer_reply):

@@ -12,6 +12,7 @@ from app.engines.llm_client import llm_router
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.models.entities import Product, User
 from app.security import onboarding_limiter
+from app.voice.router import log_credit_usage
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -143,6 +144,7 @@ def _fallback_onboarding_questions(name: str, price: float, category: str) -> li
 async def generate_product_onboarding_questions(
     body: ProductOnboardingQuestionsRequest,
     current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Step 1 of Hybrid Product Onboarding: returns 3-4 tailored questions to separate verified facts from AI assumptions."""
     onboarding_limiter.hit_or_raise(f"onboard:{current_user.id}")
@@ -172,6 +174,9 @@ async def generate_product_onboarding_questions(
         max_tokens=520,
         temperature=0.35,
     )
+    if provider != "local_rule_fallback":
+        await log_credit_usage(db, provider, "turns", 1, user_id=current_user.id)
+        await db.commit()
 
     questions = fallback_qs
     allowed_ids = {"competitor": "competitors", "proof_usp": "key_usp", "risk_reversal": "risk_reversal", "top_objection": "common_misconceptions"}

@@ -442,6 +442,7 @@ def _sanitize_llm_debrief_sections(
 async def generate_coaching_debrief(
     final_state: CustomerWorldState,
     turns: list[SessionTurn],
+    provider_out: list[str] | None = None,
 ) -> dict:
     behind_curtain = _build_behind_the_curtain(final_state, turns)
     fallback_sections = _deterministic_coaching_fallback(final_state, turns)
@@ -475,6 +476,8 @@ async def generate_coaching_debrief(
         max_tokens=1100,
         temperature=0.2,
     )
+    if provider_out is not None:
+        provider_out.append(provider)
 
     sections = fallback_sections
     if provider != "local_rule_fallback":

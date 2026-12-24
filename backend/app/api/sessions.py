@@ -20,7 +20,7 @@ from app.auth import (
 )
 from app.config import settings
 from app.database import AsyncSessionLocal, get_db
-from app.security import session_create_limiter, turn_limiter
+from app.security import session_create_limiter, speculate_limiter, translate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
 from app.engines.conversation_engine import (
     SentenceChunker,
@@ -54,6 +54,22 @@ router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
 
 MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety limit
+_UPLOAD_CHUNK_BYTES = 64 * 1024
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int = MAX_AUDIO_UPLOAD_BYTES) -> bytes:
+    """Stream-read an uploaded file with a strict upper bound to prevent memory exhaustion."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail="Audio upload exceeds 15 MB limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 # Per-session asyncio locks & tracked background rubric tasks (keyed by (loop_id, session_id) for test-loop safety)
 _session_locks: dict[tuple[int, str], asyncio.Lock] = {}
@@ -214,7 +230,8 @@ async def _background_rubric_job(
                 if cust_turn is not None:
                     cust_turn.state_snapshot_json = fresh_state.model_dump()
 
-                await log_credit_usage(bg_db, "llm_rubric", "turns", 1, session_id, user_id=user_id)
+                if delta.provider != "local_rule_fallback":
+                    await log_credit_usage(bg_db, delta.provider, "rubric_turns", 1, session_id, user_id=user_id)
                 await bg_db.commit()
     except asyncio.CancelledError:
         return
@@ -432,13 +449,13 @@ async def process_conversation_turn(
     raw_audio_bytes: bytes | None = None
     audio_filename = "turn.webm"
     if not (transcript or "").strip() and audio_file is not None:
-        raw_audio_bytes = await audio_file.read()
+        raw_audio_bytes = await _read_upload_bounded(audio_file)
         audio_filename = audio_file.filename or "turn.webm"
         if not raw_audio_bytes:
             raise HTTPException(status_code=400, detail="Empty audio upload")
-        if len(raw_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Audio upload exceeds 15 MB limit")
 
+    # Validate existence & ownership BEFORE allocating an entry in _session_locks (prevents memory DoS)
+    await _get_owned_session(db, session_id, current_user)
     async with _get_session_lock(session_id):
         db.expire_all()
         await db.refresh(current_user)
@@ -505,6 +522,7 @@ async def process_conversation_turn(
             interrupted_customer=interrupted_customer,
             relationship_memory=customer.relationship_memory_json or [],
             customer_interrupted_trainee=customer_interrupted_trainee,
+            session_affinity=session_id,
         )
         world_state = fast_res.updated_state
         await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id, user_id=current_user.id)
@@ -635,6 +653,8 @@ async def speculate_conversation_turn(
     STRICTLY 0 TTS synthesis and 0 DB mutations during speculation.
     """
     content_type = (request.headers.get("content-type") or "").lower()
+    speculate_limiter.hit_or_raise(f"spec:{current_user.id}")
+    await enforce_turn_quota(db, current_user)
     utterance_id = ""
     partial_transcript: str | None = None
     is_micro_pause = False
@@ -662,10 +682,8 @@ async def speculate_conversation_turn(
         replace_rolling = raw_rr in ("true", "1", "yes", "on")
         upload = form.get("audio_file")
         if upload is not None and hasattr(upload, "read"):
-            raw_audio_bytes = await upload.read()
+            raw_audio_bytes = await _read_upload_bounded(upload)
             audio_filename = getattr(upload, "filename", None) or "chunk.webm"
-            if raw_audio_bytes and len(raw_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="Audio chunk exceeds 15 MB limit")
 
     if not utterance_id:
         raise HTTPException(status_code=400, detail="utterance_id is required")
@@ -781,13 +799,13 @@ async def process_conversation_turn_stream(
     raw_audio_bytes: bytes | None = None
     audio_filename = "turn.webm"
     if not (transcript or "").strip() and audio_file is not None:
-        raw_audio_bytes = await audio_file.read()
+        raw_audio_bytes = await _read_upload_bounded(audio_file)
         audio_filename = audio_file.filename or "turn.webm"
         if not raw_audio_bytes:
             raise HTTPException(status_code=400, detail="Empty audio upload")
-        if len(raw_audio_bytes) > MAX_AUDIO_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Audio upload exceeds 15 MB limit")
 
+    # Validate existence & ownership BEFORE allocating an entry in _session_locks (prevents memory DoS)
+    await _get_owned_session(db, session_id, current_user)
     # Phase A: Fast DB validation + read under session lock (~2ms; NO network I/O inside lock!)
     async with _get_session_lock(session_id):
         db.expire_all()
@@ -956,6 +974,7 @@ async def process_conversation_turn_stream(
                 messages=recent_msgs,
                 max_tokens=180,
                 temperature=0.78,
+                session_affinity=session_id,
             )
         )
         try:
@@ -992,9 +1011,9 @@ async def process_conversation_turn_stream(
 
         llm_ms = int((time.perf_counter() - llm_start) * 1000)
 
-        # Assemble final sanitized reply & record spoken budget claim for consistency ledger
+        # Assemble final sanitized reply (preserve already-spoken safe prefix on leak abort!)
         if leak_aborted and sanitized_chunks:
-            final_reply = sanitized_chunks[-1]
+            final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
         elif sanitized_chunks:
             final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
         else:
@@ -1184,11 +1203,15 @@ async def end_session_and_build_debrief(
         )
         turns = list(turns_res.scalars().all())
 
-        report = await generate_coaching_debrief(world_state, turns)
+        debrief_providers: list[str] = []
+        report = await generate_coaching_debrief(world_state, turns, provider_out=debrief_providers)
+        if debrief_providers and debrief_providers[0] != "local_rule_fallback":
+            await log_credit_usage(db, debrief_providers[0], "debrief_turns", 1, session_id, user_id=current_user.id)
         debrief = CoachingDebrief(session_id=session_id, report_json=report)
         db.add(debrief)
         await db.commit()
-        return report
+    _session_locks.pop(_lock_key(session_id), None)
+    return report
 
 
 @router.get("/{session_id}/debrief")
@@ -1222,6 +1245,7 @@ async def translate_session_debrief(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Translate the completed coaching debrief into any Sarvam-supported Indian language via Mayura v1."""
+    translate_limiter.hit_or_raise(f"tr:{current_user.id}")
     sim_session = await _get_owned_session(db, session_id, current_user)
     await enforce_translate_quota(db, current_user)
     if sim_session.status != "completed":
@@ -1237,17 +1261,25 @@ async def translate_session_debrief(
     report = debrief.report_json or {}
     target_lang = body.target_language_code.strip()
 
+    # Log 1 translate_requests row per debrief translation click (NOT 16x from each field call!)
+    await log_credit_usage(db, "sarvam", "translate_requests", 1, session_id, user_id=current_user.id)
+    await db.commit()
+
     async def _tr(text: str) -> str:
         if not text or not text.strip():
             return ""
-        return await translate_for_learner(
-            db=db,
-            text=text,
-            target_language_code=target_lang,
-            source_language_code="en-IN",
-            session_id=session_id,
-            user_id=current_user.id,
-        )
+        # Commit each Mayura call independently so partial failures never roll back billed credits
+        async with AsyncSessionLocal() as tr_db:
+            translated = await translate_for_learner(
+                db=tr_db,
+                text=text,
+                target_language_code=target_lang,
+                source_language_code="en-IN",
+                session_id=session_id,
+                user_id=current_user.id,
+            )
+            await tr_db.commit()
+            return translated
 
     try:
         well_out: list[dict] = []
@@ -1304,6 +1336,7 @@ async def start_followup_session(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Cross-Call Follow-Up Memory: reuses the exact same Customer, pinned voice, and prior-call memory."""
+    session_create_limiter.hit_or_raise(f"sess:{current_user.id}")
     await _get_owned_session(db, session_id, current_user)
     await enforce_session_quota(db, current_user)
     effective_voice = _effective_voice_strategy(body.voice_strategy, current_user)
@@ -1465,6 +1498,7 @@ async def create_isolated_retry_branch(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Isolated Retry Branching: forks a practice session from an exact historical turn without mutating parent."""
+    session_create_limiter.hit_or_raise(f"sess:{current_user.id}")
     await _get_owned_session(db, session_id, current_user)
     await enforce_session_quota(db, current_user)
     await _await_pending_rubric_tasks(session_id)
@@ -1595,6 +1629,8 @@ async def purge_session_data_dpdp(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """DPDP 1-click deletion of a simulation session's transcript, snapshots, customer record, and coaching report."""
+    # Validate existence & ownership BEFORE allocating an entry in _session_locks (prevents memory DoS)
+    await _get_owned_session(db, session_id, current_user)
     lock = _get_session_lock(session_id)
     async with lock:
         sim_session = await _get_owned_session(db, session_id, current_user)

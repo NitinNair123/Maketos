@@ -182,6 +182,9 @@ def _chunk_text_for_translate(text: str, max_chars: int = 920) -> list[str]:
     return chunks
 
 
+_FFMPEG_SEMAPHORE = asyncio.Semaphore(3)
+
+
 async def _normalize_audio_for_sarvam(audio_bytes: bytes, filename: str) -> tuple[bytes, str, str]:
     """Normalize any browser audio container (WebM/MP4/OGG/WAV) into 16kHz mono PCM WAV for Sarvam STT."""
     if len(audio_bytes) >= 12 and audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
@@ -189,30 +192,45 @@ async def _normalize_audio_for_sarvam(audio_bytes: bytes, filename: str) -> tupl
 
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin and audio_bytes:
+        proc = None
         try:
-            proc = await asyncio.create_subprocess_exec(
-                ffmpeg_bin,
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-i",
-                "pipe:0",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-f",
-                "wav",
-                "pipe:1",
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(audio_bytes), timeout=8.0)
-            if proc.returncode == 0 and stdout:
-                return stdout, "utterance.wav", "audio/wav"
-            logger.warning("ffmpeg transcode failed (rc=%s): %s", proc.returncode, stderr.decode("utf-8", "replace")[:200])
+            async with _FFMPEG_SEMAPHORE:
+                proc = await asyncio.create_subprocess_exec(
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    "16000",
+                    "-f",
+                    "wav",
+                    "pipe:1",
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                try:
+                    stdout, stderr = await asyncio.wait_for(proc.communicate(audio_bytes), timeout=8.0)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                    logger.warning("ffmpeg transcode timed out after 8s; process killed")
+                    stdout, stderr = b"", b""
+                if proc.returncode == 0 and stdout:
+                    return stdout, "utterance.wav", "audio/wav"
+                if stderr:
+                    logger.warning("ffmpeg transcode failed (rc=%s): %s", proc.returncode, stderr.decode("utf-8", "replace")[:200])
         except Exception as exc:
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
             logger.warning("ffmpeg transcode error: %s", exc)
 
     # Magic-byte fallback if ffmpeg is unavailable or fails

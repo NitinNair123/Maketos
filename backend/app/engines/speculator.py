@@ -17,7 +17,7 @@ from app.models.domain import CustomerWorldState
 logger = logging.getLogger(__name__)
 
 SPECULATION_TTL_SECONDS = 20.0
-_NORM_RE = re.compile(r"[^a-z0-9\u0900-\u097f]+", re.I)
+_NORM_RE = re.compile(r"[^a-z0-9\u0900-\u0d7f]+", re.I)
 
 
 def normalize_transcript(text: str) -> str:
@@ -155,6 +155,7 @@ class SpeculatorRegistry:
                     messages=recent_msgs,
                     max_tokens=180,
                     temperature=0.65,
+                    session_affinity=session_id,
                 ):
                     slot.tokens.append((delta, prov))
                     slot.notify.set()

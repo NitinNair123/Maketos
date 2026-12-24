@@ -37,14 +37,14 @@ async def test_speculate_hit_zero_tts_and_instant_attach(monkeypatch):
     tts_calls_during_spec = 0
     speculating_phase = True
 
-    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None):
+    async def fake_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None, **_kw):
         nonlocal stream_calls
         stream_calls += 1
         for piece in ["Haan, bilkul sahi pucha aapne. ", "Online batch mein personal doubts kaise solve honge?"]:
             await asyncio.sleep(0.01)
             yield piece, "local_rule_fallback"
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 2
 
     from app.api import sessions as sessions_mod
@@ -126,7 +126,7 @@ async def test_speculate_hit_zero_tts_and_instant_attach(monkeypatch):
 async def test_speculate_miss_cancels_stale_and_rolling_buffer_fallback(monkeypatch):
     await init_db()
 
-    async def slow_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None):
+    async def slow_stream(system_prompt, messages, max_tokens=180, temperature=0.65, model_override=None, **_kw):
         last_user = messages[-1]["content"]
         if "20,000" in last_user:
             yield "₹20,000 sounds interesting, tell me more.", "local_rule_fallback"
@@ -134,7 +134,7 @@ async def test_speculate_miss_cancels_stale_and_rolling_buffer_fallback(monkeypa
             await asyncio.sleep(0.05)
             yield "Stale speculative reply that must be discarded.", "local_rule_fallback"
 
-    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65):
+    async def fake_generate(system_prompt, messages, json_mode=False, max_tokens=240, temperature=0.65, **_kw):
         return llm_router._offline_fallback(system_prompt, messages, json_mode), "local_rule_fallback", 2
 
     monkeypatch.setattr(llm_router, "generate_stream", slow_stream)

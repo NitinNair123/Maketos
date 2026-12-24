@@ -1,7 +1,7 @@
 """Deterministic 'Learn a New Skill' Tutor Engine: 5-Skill Sales Mastery Matrix, Streak, Next Drill & Coach Whisper."""
 
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, SessionTurn, SimulationSession
@@ -94,7 +94,7 @@ def _score_session_skills(
     # 1. Discovery & Listening
     q_count = sum(1 for t in rep_turns if "?" in (t.transcript or ""))
     has_listening = any(
-        "asked_discovery_question" in (t.rubric_tags_json or [])
+        "asked_relevant_discovery_question" in (t.rubric_tags_json or [])
         for t in rep_turns
     )
     discovery = min(100, 32 + q_count * 16 + (14 if has_listening else 0) + (10 if len(rep_turns) >= 4 else 0))
@@ -124,7 +124,7 @@ def _score_session_skills(
             price_defense = 50
         else:
             price_defense = 32
-    if "premature_discount" in state.coaching_flags:
+    if "premature_discount_before_value" in state.coaching_flags:
         price_defense = max(15, price_defense - 20)
 
     # 5. Ethical Qualification & Closing
@@ -187,14 +187,31 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
             },
         }
 
+    total_completed = int(
+        (
+            await db.execute(
+                select(func.count(SimulationSession.id)).where(
+                    SimulationSession.user_id == user_id,
+                    SimulationSession.status == "completed",
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+
     session_ids = [s.id for s, _ in rows]
     turns_stmt = (
         select(SessionTurn)
-        .where(SessionTurn.session_id.in_(session_ids), SessionTurn.speaker == "trainee")
+        .where(SessionTurn.session_id.in_(session_ids))
+        .order_by(SessionTurn.turn_index.asc())
     )
     turns_by_session: dict[str, list[SessionTurn]] = {}
+    final_snapshot_by_session: dict[str, dict] = {}
     for t in (await db.execute(turns_stmt)).scalars().all():
-        turns_by_session.setdefault(t.session_id, []).append(t)
+        if t.speaker == "trainee":
+            turns_by_session.setdefault(t.session_id, []).append(t)
+        if t.state_snapshot_json:
+            final_snapshot_by_session[t.session_id] = t.state_snapshot_json
 
     # Check timestamps for streak calculation
     timestamps = [s.ended_at or s.created_at for s, _ in rows if (s.ended_at or s.created_at) is not None]
@@ -203,8 +220,9 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     totals = {k: 0 for k in SKILL_META}
     counted = 0
     for sim_session, customer in rows:
+        raw_state = final_snapshot_by_session.get(sim_session.id) or customer.world_state_json
         try:
-            state = CustomerWorldState.model_validate(customer.world_state_json)
+            state = CustomerWorldState.model_validate(raw_state)
         except Exception:
             continue
         rep_turns = turns_by_session.get(sim_session.id, [])
@@ -222,9 +240,9 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     weakest_meta = SKILL_META[weakest_key]
 
     return {
-        "completed_sessions": len(rows),
+        "completed_sessions": total_completed,
         "overall_mastery": overall,
-        "level_title": _level_title(overall, len(rows)),
+        "level_title": _level_title(overall, total_completed),
         "practice_streak_days": streak,
         "skills": [
             {

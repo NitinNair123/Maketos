@@ -10,14 +10,21 @@ from app.config import settings
 
 
 def get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        first_hop = forwarded.split(",", 1)[0].strip()
-        if first_hop:
-            return first_hop[:64]
-    if request.client and request.client.host:
-        return request.client.host[:64]
-    return "unknown"
+    peer_host = request.client.host if request.client and request.client.host else ""
+    # Only trust proxy-injected IP headers when the direct TCP peer is local Nginx / cloudflared
+    if peer_host in {"127.0.0.1", "::1"}:
+        cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+        if cf_ip:
+            return cf_ip[:64]
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        if real_ip:
+            return real_ip[:64]
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            first_hop = forwarded.split(",", 1)[0].strip()
+            if first_hop:
+                return first_hop[:64]
+    return peer_host[:64] if peer_host else "unknown"
 
 
 class SlidingWindowRateLimiter:
@@ -85,10 +92,13 @@ class SlidingWindowRateLimiter:
 
 # Login brute-force protection: max 8 failed attempts per 15 min per (IP, identifier)
 login_limiter = SlidingWindowRateLimiter(max_events=8, window_seconds=900)
+password_change_limiter = SlidingWindowRateLimiter(max_events=5, window_seconds=900)
 
 # Per-user burst rate limiters for expensive routes
 session_create_limiter = SlidingWindowRateLimiter(max_events=12, window_seconds=60)
 turn_limiter = SlidingWindowRateLimiter(max_events=30, window_seconds=60)
+speculate_limiter = SlidingWindowRateLimiter(max_events=30, window_seconds=60)
+translate_limiter = SlidingWindowRateLimiter(max_events=10, window_seconds=60)
 onboarding_limiter = SlidingWindowRateLimiter(max_events=10, window_seconds=60)
 
 

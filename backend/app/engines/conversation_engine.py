@@ -29,6 +29,7 @@ class RubricDeltaResult:
     new_customer_claim: str | None
     approval_satisfied: bool
     new_self_fact: str | None = None
+    provider: str = "local_rule_fallback"
 
 
 _META_LEAK_RE = re.compile(
@@ -185,7 +186,7 @@ def _record_spoken_budget_claim(state: CustomerWorldState, reply: str) -> None:
             break
 
 
-_SENTENCE_SPLIT_RE = re.compile(r"(?<!\d)(?:[.!?]+|—)(?:\s+|$)")
+_SENTENCE_SPLIT_RE = re.compile(r"(?:(?<!\d)\.(?!\d)|(?<=\d)\.(?=\s|$)|[!?।]+|—)(?:\s+|$)")
 _CLAUSE_SPLIT_RE = re.compile(r"(?<!\d)[,;:]\s+")
 
 
@@ -306,6 +307,7 @@ async def run_fast_speaking_turn(
     interrupted_customer: bool = False,
     relationship_memory: list[dict] | None = None,
     customer_interrupted_trainee: bool = False,
+    session_affinity: str | None = None,
 ) -> TurnExecutionResult:
     """
     1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
@@ -328,6 +330,7 @@ async def run_fast_speaking_turn(
         json_mode=False,
         max_tokens=180,
         temperature=0.78,
+        session_affinity=session_affinity,
     )
     reply = _clean_spoken_reply(raw_reply, state)
     _record_spoken_budget_claim(state, reply)
@@ -419,6 +422,7 @@ async def evaluate_rubric_delta(
         new_customer_claim=str(new_claim) if new_claim else None,
         approval_satisfied=approval_ok,
         new_self_fact=str(new_self_fact) if new_self_fact else None,
+        provider=provider,
     )
 
 

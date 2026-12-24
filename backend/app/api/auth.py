@@ -11,22 +11,25 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
+    _DUMMY_PASSWORD_HASH,
+    _check_csrf_origin,
+    _extract_token,
     clear_auth_cookie,
     create_access_token,
     enforce_sarvam_credit_lock,
     get_current_user,
     get_optional_user,
     get_user_daily_usage,
-    hash_password,
+    hash_password_async,
     require_admin,
     serialize_user_profile,
     set_auth_cookie,
-    verify_password,
+    verify_password_async,
 )
 from app.config import settings
 from app.database import get_db
 from app.models.entities import User
-from app.security import get_client_ip, login_limiter
+from app.security import get_client_ip, login_limiter, password_change_limiter
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -94,7 +97,8 @@ async def login(
     )
     user = res.scalar_one_or_none()
 
-    if not user or not verify_password(body.password, user.password_hash):
+    pw_ok = await verify_password_async(body.password, user.password_hash if user else _DUMMY_PASSWORD_HASH)
+    if not user or not pw_ok:
         login_limiter.record(rate_key)
         raise HTTPException(status_code=401, detail="Invalid username/email or password.")
     if not user.is_active:
@@ -120,11 +124,15 @@ async def login(
 
 @auth_router.post("/logout")
 async def logout(
+    request: Request,
     response: Response,
     body: LogoutRequest | None = None,
     current_user: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    _, from_cookie = _extract_token(request)
+    if from_cookie:
+        _check_csrf_origin(request)
     if body and body.logout_all and current_user is not None:
         current_user.token_version = int(current_user.token_version or 1) + 1
         await db.commit()
@@ -153,12 +161,16 @@ async def change_password(
             status_code=403,
             detail="Password changes are disabled for limited demo accounts.",
         )
-    if not verify_password(body.current_password, current_user.password_hash):
+    password_change_limiter.hit_or_raise(
+        f"pwchg:{current_user.id}",
+        detail="Too many password change attempts. Please wait 15 minutes.",
+    )
+    if not await verify_password_async(body.current_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     if body.new_password == body.current_password:
         raise HTTPException(status_code=400, detail="New password must be different from current password.")
 
-    current_user.password_hash = hash_password(body.new_password)
+    current_user.password_hash = await hash_password_async(body.new_password)
     current_user.token_version = int(current_user.token_version or 1) + 1
     await db.commit()
     await db.refresh(current_user)
@@ -201,7 +213,7 @@ async def create_user(
         username=username,
         email=email,
         display_name=body.display_name.strip(),
-        password_hash=hash_password(body.password),
+        password_hash=await hash_password_async(body.password),
         auth_provider="local",
         role=body.role,
         access_tier="full" if is_admin else "limited",
@@ -286,7 +298,7 @@ async def update_user(
         user.is_active = body.is_active
 
     if body.password is not None:
-        user.password_hash = hash_password(body.password)
+        user.password_hash = await hash_password_async(body.password)
         user.token_version = int(user.token_version or 1) + 1
 
     if user.access_tier == "limited":
