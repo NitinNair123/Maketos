@@ -579,21 +579,40 @@ export async function speculateTurn(
   sessionId: string,
   payload: {
     utterance_id: string;
-    partial_transcript: string;
+    partial_transcript?: string;
     is_micro_pause: boolean;
+    audio_file?: Blob;
+    replace_rolling?: boolean;
   }
-): Promise<void> {
+): Promise<{ status: string; rolling_transcript: string } | null> {
   try {
     const form = new FormData();
     form.append("utterance_id", payload.utterance_id);
-    form.append("partial_transcript", payload.partial_transcript);
+    if (payload.partial_transcript !== undefined) {
+      form.append("partial_transcript", payload.partial_transcript);
+    }
     form.append("is_micro_pause", payload.is_micro_pause ? "true" : "false");
-    await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
+    if (payload.replace_rolling) {
+      form.append("replace_rolling", "true");
+    }
+    if (payload.audio_file) {
+      const mime = (payload.audio_file.type || "").toLowerCase();
+      const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : "webm";
+      form.append("audio_file", payload.audio_file, `chunk.${ext}`);
+    }
+    const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
       method: "POST",
       body: form,
     });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      status: String(data?.status || "buffered"),
+      rolling_transcript: String(data?.rolling_transcript || ""),
+    };
   } catch {
     // Speculative pre-warming is best-effort; never interrupt user speech on failure
+    return null;
   }
 }
 

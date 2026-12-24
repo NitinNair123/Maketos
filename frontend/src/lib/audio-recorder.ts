@@ -447,8 +447,11 @@ export interface MicLevelMonitorHandle {
 export interface MicLevelMonitorOptions {
   onLevel: (level: number) => void;
   speechThreshold?: number;
+  microPauseMs?: number;
   autoSendSilenceMs?: number;
   onSpeechDetected?: () => void;
+  onSpeechActivity?: () => void;
+  onMicroPause?: () => void;
   onSilenceAfterSpeech?: () => void;
 }
 
@@ -467,9 +470,11 @@ export function startMicLevelMonitor(
   let analyser: AnalyserNode | null = null;
   let rafId: number | null = null;
   let silenceTimer: number | null = null;
+  let microPauseTimer: number | null = null;
   let stopped = false;
   let speechDetected = false;
   let silenceFired = false;
+  let microPauseFired = false;
   let lastEmitTs = 0;
 
   try {
@@ -541,18 +546,35 @@ export function startMicLevelMonitor(
         }
       }
     } else if (rms >= continueThreshold) {
+      opts.onSpeechActivity?.();
+      microPauseFired = false;
+      if (microPauseTimer !== null) {
+        window.clearTimeout(microPauseTimer);
+        microPauseTimer = null;
+      }
       if (silenceTimer !== null) {
         window.clearTimeout(silenceTimer);
         silenceTimer = null;
       }
-    } else if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0 && silenceTimer === null) {
-      silenceTimer = window.setTimeout(() => {
-        silenceTimer = null;
-        if (!stopped && !silenceFired) {
-          silenceFired = true;
-          opts.onSilenceAfterSpeech?.();
-        }
-      }, opts.autoSendSilenceMs);
+    } else {
+      if (!microPauseFired && opts.microPauseMs && opts.microPauseMs > 0 && opts.onMicroPause && microPauseTimer === null) {
+        microPauseTimer = window.setTimeout(() => {
+          microPauseTimer = null;
+          if (!stopped && !microPauseFired && !silenceFired) {
+            microPauseFired = true;
+            opts.onMicroPause?.();
+          }
+        }, opts.microPauseMs);
+      }
+      if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0 && silenceTimer === null) {
+        silenceTimer = window.setTimeout(() => {
+          silenceTimer = null;
+          if (!stopped && !silenceFired) {
+            silenceFired = true;
+            opts.onSilenceAfterSpeech?.();
+          }
+        }, opts.autoSendSilenceMs);
+      }
     }
 
     rafId = window.requestAnimationFrame(tick);
@@ -567,6 +589,10 @@ export function startMicLevelMonitor(
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
+      }
+      if (microPauseTimer !== null) {
+        window.clearTimeout(microPauseTimer);
+        microPauseTimer = null;
       }
       if (silenceTimer !== null) {
         window.clearTimeout(silenceTimer);

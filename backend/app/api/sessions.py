@@ -633,6 +633,7 @@ async def speculate_conversation_turn(
     utterance_id = ""
     partial_transcript: str | None = None
     is_micro_pause = False
+    replace_rolling = False
     raw_audio_bytes: bytes | None = None
     audio_filename = "chunk.webm"
 
@@ -644,6 +645,7 @@ async def speculate_conversation_turn(
         raw_pt = body.get("partial_transcript")
         partial_transcript = str(raw_pt) if raw_pt is not None else None
         is_micro_pause = bool(body.get("is_micro_pause", False))
+        replace_rolling = bool(body.get("replace_rolling", False))
     else:
         form = await request.form()
         utterance_id = str(form.get("utterance_id") or "").strip()
@@ -651,6 +653,8 @@ async def speculate_conversation_turn(
         partial_transcript = str(raw_pt) if raw_pt is not None else None
         raw_mp = str(form.get("is_micro_pause") or "").strip().lower()
         is_micro_pause = raw_mp in ("true", "1", "yes", "on")
+        raw_rr = str(form.get("replace_rolling") or "").strip().lower()
+        replace_rolling = raw_rr in ("true", "1", "yes", "on")
         upload = form.get("audio_file")
         if upload is not None and hasattr(upload, "read"):
             raw_audio_bytes = await upload.read()
@@ -690,12 +694,20 @@ async def speculate_conversation_turn(
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    rolling = speculator.update_rolling_transcript(
-        session_id=session_id,
-        utterance_id=utterance_id,
-        partial_transcript=partial_transcript,
-        appended_chunk=appended_stt,
-    )
+    if raw_audio_bytes and replace_rolling and appended_stt is not None:
+        rolling = speculator.update_rolling_transcript(
+            session_id=session_id,
+            utterance_id=utterance_id,
+            partial_transcript=appended_stt,
+            appended_chunk=None,
+        )
+    else:
+        rolling = speculator.update_rolling_transcript(
+            session_id=session_id,
+            utterance_id=utterance_id,
+            partial_transcript=partial_transcript,
+            appended_chunk=appended_stt,
+        )
 
     if is_micro_pause and len(rolling.split()) >= 4:
         turns_res = await db.execute(
@@ -797,11 +809,9 @@ async def process_conversation_turn_stream(
             for t in prior_turns
         ]
 
-    # Obtain final trainee transcript: explicit transcript > rolling speculative buffer > uploaded audio STT
+    # Obtain final trainee transcript: explicit transcript > uploaded final audio STT > rolling speculative buffer
     stt_ms = 0
     rep_text = (transcript or "").strip()
-    if not rep_text and utterance_id:
-        rep_text = (speculator.get_rolling_transcript(session_id, utterance_id) or "").strip()
     if not rep_text and raw_audio_bytes is not None:
         try:
             async with AsyncSessionLocal() as stt_db:
@@ -830,6 +840,8 @@ async def process_conversation_turn_stream(
             stt_ms,
             rep_text,
         )
+    if not rep_text and utterance_id:
+        rep_text = (speculator.get_rolling_transcript(session_id, utterance_id) or "").strip()
 
     if not rep_text:
         raise HTTPException(status_code=400, detail="No speech or text detected in turn")

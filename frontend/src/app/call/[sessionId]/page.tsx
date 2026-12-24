@@ -917,22 +917,48 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
+      mediaRecorderRef.current = recorder;
+      let speechEpoch = 0;
+      let lastSpeculatedEpoch = -1;
+      let lastSpeculatedText = "";
+      let speculateCount = 0;
+      let speculateInFlight = false;
+
       recorder.onstop = () => {
         if (micMonitorRef.current) {
           micMonitorRef.current.stop();
           micMonitorRef.current = null;
         }
         setMicLevel(0);
+        setSpeculatingDraft(false);
         stream.getTracks().forEach((t) => t.stop());
         if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || mimeType || "audio/webm" });
+        const uttId = utteranceIdRef.current;
+        utteranceIdRef.current = null;
         isRecordingRef.current = false;
         mediaRecorderRef.current = null;
         setIsRecording(false);
-        if (blob.size > 400) {
+        setLiveDraft("");
+
+        const canReuseSpeculatedTranscript =
+          Boolean(lastSpeculatedText.trim()) && speechEpoch === lastSpeculatedEpoch;
+
+        if (canReuseSpeculatedTranscript) {
+          void submitTurnToBackend({
+            transcript: lastSpeculatedText.trim(),
+            utteranceId: uttId,
+            interrupted: !customerInterruptedThisTurnRef.current && interruptedThisTurnRef.current,
+            customerInterruptedTrainee: customerInterruptedThisTurnRef.current,
+          }).finally(() => {
+            customerInterruptedThisTurnRef.current = false;
+            turnsSinceCustomerInterruptRef.current += 1;
+          });
+        } else if (blob.size > 400) {
           setTranscribingAudio(true);
           void submitTurnToBackend({
             audioBlob: blob,
+            utteranceId: uttId,
             interrupted: !customerInterruptedThisTurnRef.current && interruptedThisTurnRef.current,
             customerInterruptedTrainee: customerInterruptedThisTurnRef.current,
           }).finally(() => {
@@ -944,18 +970,56 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           setErrorBanner("Recording was too short — speak clearly and try again.");
         }
       };
-      mediaRecorderRef.current = recorder;
+
       recorder.start(250);
       isRecordingRef.current = true;
       setIsRecording(true);
       micMonitorRef.current = startMicLevelMonitor(stream, {
         onLevel: (lvl) => setMicLevel(lvl),
+        microPauseMs: 650,
         autoSendSilenceMs: isAuto ? 1800 : undefined,
         onSpeechDetected: () => {
+          speechEpoch += 1;
           if (isAuto && playerRef.current.isPlaying()) {
             interruptedThisTurnRef.current = true;
             stopVoicePlayback();
           }
+        },
+        onSpeechActivity: () => {
+          speechEpoch += 1;
+        },
+        onMicroPause: () => {
+          if (
+            speculateInFlight ||
+            speculateCount >= 2 ||
+            !isRecordingRef.current ||
+            audioChunksRef.current.length < 4
+          ) {
+            return;
+          }
+          const epochAtSend = speechEpoch;
+          const partialBlob = new Blob(audioChunksRef.current, {
+            type: recorder.mimeType || mimeType || "audio/webm",
+          });
+          if (partialBlob.size < 1200) return;
+          speculateInFlight = true;
+          speculateCount += 1;
+          setSpeculatingDraft(true);
+          void speculateTurn(sessionId, {
+            utterance_id: currentUtteranceId,
+            audio_file: partialBlob,
+            is_micro_pause: true,
+            replace_rolling: true,
+          })
+            .then((res) => {
+              if (!isRecordingRef.current || !res?.rolling_transcript?.trim()) return;
+              lastSpeculatedText = res.rolling_transcript.trim();
+              lastSpeculatedEpoch = epochAtSend;
+              setLiveDraft(lastSpeculatedText);
+            })
+            .finally(() => {
+              speculateInFlight = false;
+            });
         },
         onSilenceAfterSpeech: () => {
           if (isAuto && isRecordingRef.current) {
