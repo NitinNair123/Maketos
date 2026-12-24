@@ -139,6 +139,11 @@ async def change_password(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if current_user.access_tier != "full":
+        raise HTTPException(
+            status_code=403,
+            detail="Password changes are disabled for limited demo accounts.",
+        )
     if not verify_password(body.current_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     if body.new_password == body.current_password:

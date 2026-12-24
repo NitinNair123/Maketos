@@ -103,6 +103,13 @@ async def test_admin_and_limited_rbac_idor_and_quotas():
         # Cannot access admin API
         assert (await limited_client.get("/api/admin/users")).status_code == 403
 
+        # Cannot hijack shared demo account password
+        pw_change = await limited_client.post(
+            "/api/auth/change-password",
+            json={"current_password": DEV_DEFAULT_LIMITED_PASSWORD, "new_password": "Hijacked!Password99"},
+        )
+        assert pw_change.status_code == 403
+
         # Cannot read or delete admin's session (IDOR protection returns 404)
         assert (await limited_client.get(f"/api/sessions/{admin_sid}")).status_code == 404
         assert (await limited_client.delete(f"/api/sessions/{admin_sid}")).status_code == 404

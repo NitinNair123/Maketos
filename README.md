@@ -1,7 +1,18 @@
-# SalesSim AI — Voice-First AI Sales & Negotiation Coach
+# PitchCraft — Voice-First AI Sales & Negotiation Coach
 
 > **Sarvam AI Year-End Hackathon · Resolution 04: "Learn a New Skill"**  
-> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against autonomous AI buyers — with emotion-driven voices, two-way interrupts, live coaching hints, and native-language debriefs.
+> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against autonomous AI buyers — with emotion-driven voices, two-way interrupts, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine.)*
+
+---
+
+## Live Demo & Guest Access
+
+- **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
+- **Guest Account (Limited, Quota-Protected):**
+  - **Username:** `demo`
+  - **Password:** `Demo-PIXKhckN14ullT3T`
+  - **Enforced Daily Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max.
+  - Password changes and `/admin` endpoints are disabled for the shared guest account. Full-API Admin credentials are kept private.
 
 ---
 
@@ -20,7 +31,7 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 | **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`) |
 | **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages |
 
-> **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`.
+> **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call, with parallel ordered audio chunking.
 
 ---
 
@@ -93,7 +104,7 @@ Open **http://localhost:3000** in Chrome or Edge.
 ## Automated Verification (0 Paid Voice Credits)
 
 ```powershell
-# Full backend unit, security, streaming, memory & Sarvam stack suite (36 tests)
+# Full backend unit, auth/RBAC, security, streaming, memory & Sarvam stack suite (44 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
@@ -108,6 +119,7 @@ npm run typecheck
 ---
 
 ## Security & Privacy
+- **Two-Tier Auth & Hardening:** PBKDF2-HMAC-SHA256 password hashing (`600,000` iterations), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, `token_version` revocation, CSRF `Origin` checks, sliding-window brute-force & burst rate limiters, pure-ASGI security headers (`HSTS`, `DENY`, `nosniff`), and Admin vs. Limited quota isolation. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 - **DPDP Controls:** Explicit microphone consent gate + 1-click full session purge (`DELETE /api/sessions/{id}`).
 - **Anti-Injection Hardening:** Deterministic Python achievements, XML-delimited untrusted speech/transcript tags, grounded quote verification, and `409 Conflict` blocking debrief reads on active calls.
 - **Credit Safety Caps:** Built-in character and daily turn ledger (`CreditUsageLedger`) with configurable limits in `.env`.
