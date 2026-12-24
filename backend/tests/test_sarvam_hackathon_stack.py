@@ -276,8 +276,57 @@ async def test_optional_latest_tts_model_tried_first_then_falls_back():
     assert res.audio_base64 == "YWJj"
     assert calls[0]["model"] == "beta-model-placeholder"
     assert "text" in calls[0] and "inputs" not in calls[0]
+    assert calls[0]["output_audio_codec"] == "mp3"
+    assert "temperature" not in calls[0]
     assert calls[1]["model"] == "bulbul:v4-flash"
     assert "inputs" in calls[1] and "text" not in calls[1]
+    assert calls[1]["inputs"] == ["Namaste!"]
+
+
+@pytest.mark.asyncio
+async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
+    from app.voice.sarvam_provider import emotion_to_expressive_tags
+
+    assert emotion_to_expressive_tags("frustrated_ready_to_end") == "<angry>[SIGH] "
+    assert emotion_to_expressive_tags("irritated_and_impatient") == "<angry>"
+    assert emotion_to_expressive_tags("mildly_annoyed") == "[SIGH] "
+    assert emotion_to_expressive_tags("skeptical_and_probing") == "<confused>"
+    assert emotion_to_expressive_tags("convinced_and_engaged") == "<happy>"
+    assert emotion_to_expressive_tags("guarded_but_listening") == ""
+
+    provider = SarvamVoiceProvider()
+    calls: list[dict] = []
+
+    async def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append({"json": json, "timeout": timeout})
+        resp = MagicMock()
+        if json["model"] == "beta-model-placeholder":
+            resp.status_code = 400
+            return resp
+        resp.status_code = 200
+        resp.raise_for_status = MagicMock()
+        resp.json = MagicMock(return_value={"audios": ["YWJj"]})
+        return resp
+
+    fake_client = MagicMock()
+    fake_client.post = fake_post
+
+    long_text = "A" * 520
+    with (
+        patch.object(settings, "sarvam_api_key", "test-key"),
+        patch.object(settings, "sarvam_tts_model", "bulbul:v4-flash"),
+        patch.object(settings, "sarvam_tts_beta_model", "beta-model-placeholder"),
+        patch("app.voice.sarvam_provider.get_shared_http_client", return_value=fake_client),
+    ):
+        await provider.synthesize(long_text, "shubh", "en-IN", "frustrated_ready_to_end", tts_mode="quality")
+
+    beta_payload = calls[0]["json"]
+    flash_payload = calls[1]["json"]
+    assert beta_payload["text"].startswith("<angry>[SIGH] ")
+    assert len(beta_payload["text"]) <= 500
+    assert calls[0]["timeout"] >= 45.0
+    assert not flash_payload["inputs"][0].startswith("<")
+    assert "[SIGH]" not in flash_payload["inputs"][0]
 
 
 @pytest.mark.asyncio

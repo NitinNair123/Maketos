@@ -108,6 +108,24 @@ def emotion_to_bulbul_prosody(emotion: str) -> dict[str, float]:
     return dict(_EMOTION_PROSODY_MAP["guarded_but_listening"])
 
 
+def emotion_to_expressive_tags(emotion: str) -> str:
+    """Map customer mood gradient to official English emotion/sound tags for Sarvam's latest TTS model."""
+    em = (emotion or "").strip().lower()
+    if not em:
+        return ""
+    if "hanging_up" in em or "frustrated" in em:
+        return "<angry>[SIGH] "
+    if "irritated" in em or "impatient" in em:
+        return "<angry>"
+    if "annoyed" in em:
+        return "[SIGH] "
+    if "suspicious" in em or "defensive" in em or "skeptical" in em:
+        return "<confused>"
+    if "impressed" in em or "convinced" in em or "respectful" in em or "appreciative" in em:
+        return "<happy>"
+    return ""
+
+
 def _to_v4_speaker(voice_id: str, language_code: str) -> str:
     """Map a base speaker name to a verified bulbul:v4-flash persona ID."""
     vid = (voice_id or "shubh").strip().lower()
@@ -327,25 +345,37 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 "target_language_code": target_lang,
                 "speaker": speaker_id,
                 "pace": prosody["pace"],
-                "temperature": prosody["temperature"],
                 "pitch": prosody["pitch"],
                 "loudness": prosody["loudness"],
                 "speech_sample_rate": 22050,
-                "enable_preprocessing": True,
                 "model": model_name,
             }
-            # Newest model generation takes a single `text` field; earlier ones take an `inputs` list
+            # Newest model generation takes a single `text` field with optional emotion/sound tags
+            # (temperature & enable_preprocessing have no effect on it); earlier models take untagged `inputs`.
             if is_beta:
-                payload["text"] = snippet
+                tag_prefix = emotion_to_expressive_tags(emotion)
+                if snippet.strip() and tag_prefix:
+                    max_body = max(1, 500 - len(tag_prefix))
+                    tagged_text = f"{tag_prefix}{snippet[:max_body]}"
+                else:
+                    tagged_text = snippet
+                payload["text"] = tagged_text
+                payload["output_audio_codec"] = "mp3"
+                req_timeout = 45.0
+                out_mime = "audio/mpeg"
             else:
                 payload["inputs"] = [snippet]
+                payload["temperature"] = prosody["temperature"]
+                payload["enable_preprocessing"] = True
+                req_timeout = 15.0
+                out_mime = "audio/wav"
             label = "latest-tts" if is_beta else model_name
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/text-to-speech",
                     headers=headers,
                     json=payload,
-                    timeout=15.0,
+                    timeout=req_timeout,
                 )
                 if resp.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(attempts):
                     logger.info(
@@ -357,16 +387,25 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     continue
                 resp.raise_for_status()
                 data = resp.json()
+                warnings = data.get("warnings")
+                if warnings:
+                    logger.info(
+                        "Sarvam TTS %s warnings (request_id=%s): %s",
+                        label,
+                        data.get("request_id"),
+                        warnings,
+                    )
                 audios = data.get("audios") or []
-                b64_wav = audios[0] if audios else None
+                b64_audio = audios[0] if audios else None
+                billed = len(payload["text"]) if is_beta else len(snippet)
                 return TTSResult(
-                    audio_base64=b64_wav,
-                    mime_type="audio/wav",
+                    audio_base64=b64_audio,
+                    mime_type=out_mime,
                     provider="sarvam",
                     voice_id=speaker_id,
-                    characters_billed=len(snippet),
+                    characters_billed=billed,
                     latency_ms=int((time.perf_counter() - start) * 1000),
-                    use_browser_speech_fallback=b64_wav is None,
+                    use_browser_speech_fallback=b64_audio is None,
                 )
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
