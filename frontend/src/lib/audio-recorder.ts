@@ -124,9 +124,18 @@ export class AudioPlayerQueue {
       this.currentAudio = audio;
       await new Promise<void>((resolve) => {
         let settled = false;
+        let audioTimer: number | null = null;
         const done = () => {
           if (settled) return;
           settled = true;
+          if (audioTimer !== null && typeof window !== "undefined") {
+            window.clearTimeout(audioTimer);
+            audioTimer = null;
+          }
+          if (this.safetyTimer !== null && typeof window !== "undefined") {
+            window.clearTimeout(this.safetyTimer);
+            this.safetyTimer = null;
+          }
           if (this.playbackGeneration === myGen) {
             this.currentAudio = null;
             this.pendingResolve = null;
@@ -136,6 +145,10 @@ export class AudioPlayerQueue {
         this.pendingResolve = done;
         audio.onended = done;
         audio.onerror = done;
+        if (typeof window !== "undefined") {
+          audioTimer = window.setTimeout(done, 20000);
+          this.safetyTimer = audioTimer;
+        }
         audio.play().catch(done);
       });
       return;

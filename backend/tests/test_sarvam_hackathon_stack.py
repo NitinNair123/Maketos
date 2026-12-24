@@ -248,6 +248,9 @@ async def test_sarvam_tts_v4_falls_back_to_v3_on_400():
 
 @pytest.mark.asyncio
 async def test_optional_latest_tts_model_tried_first_then_falls_back():
+    from app.voice import sarvam_provider as sp
+
+    sp._tts_cooldowns.clear()
     provider = SarvamVoiceProvider()
     calls: list[dict] = []
 
@@ -285,7 +288,10 @@ async def test_optional_latest_tts_model_tried_first_then_falls_back():
 
 @pytest.mark.asyncio
 async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
+    from app.voice import sarvam_provider as sp
     from app.voice.sarvam_provider import emotion_to_expressive_tags
+
+    sp._tts_cooldowns.clear()
 
     assert emotion_to_expressive_tags("frustrated_ready_to_end") == "<angry>[SIGH] "
     assert emotion_to_expressive_tags("irritated_and_impatient") == "<angry>"
@@ -324,7 +330,7 @@ async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
     flash_payload = calls[1]["json"]
     assert beta_payload["text"].startswith("<angry>[SIGH] ")
     assert len(beta_payload["text"]) <= 500
-    assert calls[0]["timeout"] >= 45.0
+    assert calls[0]["timeout"] <= 15.0
     assert not flash_payload["inputs"][0].startswith("<")
     assert "[SIGH]" not in flash_payload["inputs"][0]
 

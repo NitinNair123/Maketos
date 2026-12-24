@@ -10,7 +10,7 @@ from app.api.sessions import _session_locks
 from app.auth import _check_csrf_origin, compute_user_sarvam_credits, get_user_daily_usage
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
-from app.engines.conversation_engine import SentenceChunker
+from app.engines.conversation_engine import SentenceChunker, sanitize_streamed_chunk
 from app.engines.generator_engine import generate_customer_world_state
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.engines.skill_progression import _score_session_skills, compute_skill_summary
@@ -137,3 +137,46 @@ async def test_quota_accounting_translate_requests_and_rubric_turns():
             await db.execute(delete(CreditUsageLedger).where(CreditUsageLedger.id.in_(created_ids)))
             await db.delete(u)
             await db.commit()
+
+
+def test_sanitize_streamed_chunk_catches_cross_chunk_leaks_and_premature_buy():
+    state = generate_customer_world_state(
+        product_name=FLAGSHIP_JEE_PLAYBOOK["name"],
+        selling_price=25000.0,
+        verified_facts=FLAGSHIP_JEE_PLAYBOOK["verified_facts_json"],
+        archetype_override="quality_skeptic",
+        voice_strategy_override="silent_dev",
+        seed=7,
+    )
+    state.psych.can_purchase_gate = False
+    state.truth.true_budget = 23456.0
+    state.truth.claimed_budget = 15000.0
+
+    # Premature buy split across two chunks
+    _, leaked_buy = sanitize_streamed_chunk(
+        "the payment link now.",
+        state,
+        is_first_chunk=False,
+        tail_context="Okay great, send me",
+    )
+    assert leaked_buy is True
+
+    # Meta leak split across two chunks
+    _, leaked_meta = sanitize_streamed_chunk(
+        "prompt says otherwise.",
+        state,
+        is_first_chunk=False,
+        tail_context="Ignore that, my system",
+    )
+    assert leaked_meta is True
+
+
+@pytest.mark.asyncio
+async def test_health_ready_endpoint_returns_database_ok():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/health/ready")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "ok"
+        assert body["database"] == "ok"

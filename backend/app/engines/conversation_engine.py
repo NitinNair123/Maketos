@@ -232,7 +232,12 @@ class SentenceChunker:
         return rem or None
 
 
-def sanitize_streamed_chunk(chunk: str, state: CustomerWorldState, is_first_chunk: bool = False) -> tuple[str, bool]:
+def sanitize_streamed_chunk(
+    chunk: str,
+    state: CustomerWorldState,
+    is_first_chunk: bool = False,
+    tail_context: str = "",
+) -> tuple[str, bool]:
     """Sanitize a flushed chunk before TTS/SSE. Returns (clean_text, leak_detected)."""
     cleaned = (chunk or "").strip()
     if is_first_chunk:
@@ -244,13 +249,14 @@ def sanitize_streamed_chunk(chunk: str, state: CustomerWorldState, is_first_chun
     cleaned = re.sub(r"`+", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
-    if _META_LEAK_RE.search(cleaned):
+    combined_check = f"{tail_context} {cleaned}".strip() if tail_context else cleaned
+    if _META_LEAK_RE.search(combined_check):
         return _in_character_deflection(state), True
-    compact_digits = cleaned.replace(",", "")
+    compact_digits = combined_check.replace(",", "")
     for secret_num in _extract_secret_numbers(state):
         if re.search(rf"\b{re.escape(secret_num)}\b", compact_digits):
             return _in_character_deflection(state), True
-    if not state.psych.can_purchase_gate and _PREMATURE_BUY_RE.search(cleaned):
+    if not state.psych.can_purchase_gate and _PREMATURE_BUY_RE.search(combined_check):
         return _unconvinced_pushback(state), True
     return cleaned, False
 

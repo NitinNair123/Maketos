@@ -473,6 +473,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
       const abortController = new AbortController();
       streamAbortRef.current = abortController;
+      let stalledOut = false;
 
       try {
         const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
@@ -665,8 +666,28 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
         };
 
+        const readWithWatchdog = async () => {
+          let stallTimer: number | null = null;
+          try {
+            return await Promise.race([
+              reader.read(),
+              new Promise<never>((_, reject) => {
+                stallTimer = window.setTimeout(() => {
+                  stalledOut = true;
+                  abortController.abort();
+                  reject(new Error("Connection stalled waiting for customer reply. Please retry."));
+                }, 25000);
+              }),
+            ]);
+          } finally {
+            if (stallTimer !== null) {
+              window.clearTimeout(stallTimer);
+            }
+          }
+        };
+
         while (true) {
-          const { value, done } = await reader.read();
+          const { value, done } = await readWithWatchdog();
           if (done) {
             buffer += decoder.decode();
             processBuffer(true);
@@ -683,8 +704,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         return true;
       } catch (err) {
         const isAbort =
-          abortController.signal.aborted ||
-          (err instanceof DOMException && err.name === "AbortError");
+          !stalledOut &&
+          (abortController.signal.aborted ||
+            (err instanceof DOMException && err.name === "AbortError"));
         if (isAbort) {
           // Preserve partial streamed customer text in transcript as an interrupted utterance
           setTurns((prev) =>

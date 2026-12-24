@@ -1,15 +1,17 @@
 """FastAPI Application Entrypoint for SalesSim AI."""
 
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 from app.api.auth import admin_router, auth_router
 from app.api.products import ensure_flagship_playbook_seeded, router as products_router
-from app.api.sessions import router as sessions_router
+from app.api.sessions import router as sessions_router, shutdown_session_runtime
 from app.api.system import router as system_router
 from app.auth import ensure_default_accounts_seeded
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
+from app.engines.speculator import speculator
 from app.http_pool import close_shared_http_clients
 from app.security import SecurityHeadersMiddleware, validate_production_security
 
@@ -22,6 +24,8 @@ async def lifespan(_: FastAPI):
         await ensure_default_accounts_seeded(db)
         await ensure_flagship_playbook_seeded(db)
     yield
+    await shutdown_session_runtime()
+    speculator.shutdown()
     await close_shared_http_clients()
 
 
@@ -54,3 +58,13 @@ app.include_router(sessions_router)
 @app.get("/health")
 async def health_check() -> dict:
     return {"status": "ok", "service": settings.app_name}
+
+
+@app.get("/health/ready")
+async def readiness_check() -> dict:
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database not ready") from exc
+    return {"status": "ok", "service": settings.app_name, "database": "ok"}

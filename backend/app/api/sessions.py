@@ -41,7 +41,7 @@ from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper
 from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
-from app.models.entities import CoachingDebrief, Customer, Product, SessionTurn, SimulationSession, User
+from app.models.entities import CoachingDebrief, Customer, ProactiveEvent, Product, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
 from app.voice.router import (
     log_credit_usage,
@@ -123,6 +123,20 @@ def _cancel_and_cleanup_session_runtime(session_id: str) -> None:
         if not task.done():
             task.cancel()
     _session_locks.pop(key, None)
+
+
+async def shutdown_session_runtime() -> None:
+    """Cancel all pending background rubric tasks cleanly on server shutdown."""
+    tasks: list[asyncio.Task] = []
+    for bucket in list(_pending_rubric_tasks.values()):
+        for task in list(bucket):
+            if not task.done():
+                task.cancel()
+                tasks.append(task)
+    _pending_rubric_tasks.clear()
+    _session_locks.clear()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 class StartSessionRequest(BaseModel):
@@ -955,7 +969,13 @@ async def process_conversation_turn_stream(
 
         def _schedule_chunk(raw_chunk: str) -> None:
             nonlocal chunk_index, leak_aborted
-            safe_chunk, leaked = sanitize_streamed_chunk(raw_chunk, world_state, is_first_chunk=(chunk_index == 0))
+            sanitized_tail = " ".join(sanitized_chunks)[-60:] if sanitized_chunks else ""
+            safe_chunk, leaked = sanitize_streamed_chunk(
+                raw_chunk,
+                world_state,
+                is_first_chunk=(chunk_index == 0),
+                tail_context=sanitized_tail,
+            )
             if not safe_chunk:
                 return
             if leaked:
@@ -1173,6 +1193,7 @@ async def end_session_and_build_debrief(
     speculator.clear_session(session_id)
     await _await_pending_rubric_tasks(session_id)
 
+    # Phase A: Check existing debrief and capture snapshot under session lock (release lock during LLM call!)
     async with _get_session_lock(session_id):
         db.expire_all()
         await db.refresh(current_user)
@@ -1187,7 +1208,6 @@ async def end_session_and_build_debrief(
         if not customer:
             raise HTTPException(status_code=404, detail="Customer not found")
 
-        # Refresh customer to guarantee we read the latest committed state from any background rubric task
         await db.refresh(customer)
         world_state = CustomerWorldState.model_validate(customer.world_state_json)
         if sim_session.status != "completed":
@@ -1197,14 +1217,26 @@ async def end_session_and_build_debrief(
                 customer.world_state_json = world_state.model_dump()
             sim_session.final_outcome = world_state.psych.deal_outcome
             sim_session.ended_at = datetime.now(timezone.utc)
+            await db.commit()
 
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
         )
         turns = list(turns_res.scalars().all())
+        world_state_snapshot = world_state.model_copy(deep=True)
 
-        debrief_providers: list[str] = []
-        report = await generate_coaching_debrief(world_state, turns, provider_out=debrief_providers)
+    # Phase B: Generate coaching debrief OUTSIDE session lock so slow LLM calls never block other ops
+    debrief_providers: list[str] = []
+    report = await generate_coaching_debrief(world_state_snapshot, turns, provider_out=debrief_providers)
+
+    # Phase C: Persist idempotently under session lock (re-check if another concurrent request finished first)
+    async with _get_session_lock(session_id):
+        db.expire_all()
+        await db.refresh(current_user)
+        existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
+        existing = existing_res.scalar_one_or_none()
+        if existing:
+            return existing.report_json
         if debrief_providers and debrief_providers[0] != "local_rule_fallback":
             await log_credit_usage(db, debrief_providers[0], "debrief_turns", 1, session_id, user_id=current_user.id)
         debrief = CoachingDebrief(session_id=session_id, report_json=report)
@@ -1247,7 +1279,6 @@ async def translate_session_debrief(
     """Translate the completed coaching debrief into any Sarvam-supported Indian language via Mayura v1."""
     translate_limiter.hit_or_raise(f"tr:{current_user.id}")
     sim_session = await _get_owned_session(db, session_id, current_user)
-    await enforce_translate_quota(db, current_user)
     if sim_session.status != "completed":
         raise HTTPException(
             status_code=409,
@@ -1261,71 +1292,88 @@ async def translate_session_debrief(
     report = debrief.report_json or {}
     target_lang = body.target_language_code.strip()
 
+    # Return cached translation immediately (0 API calls & 0 quota consumed)
+    existing_translations = report.get("translations") if isinstance(report.get("translations"), dict) else {}
+    cached = existing_translations.get(target_lang)
+    if isinstance(cached, dict) and cached.get("target_language_code") == target_lang:
+        return cached
+
+    await enforce_translate_quota(db, current_user)
     # Log 1 translate_requests row per debrief translation click (NOT 16x from each field call!)
     await log_credit_usage(db, "sarvam", "translate_requests", 1, session_id, user_id=current_user.id)
     await db.commit()
 
+    tr_sem = asyncio.Semaphore(5)
+
     async def _tr(text: str) -> str:
         if not text or not text.strip():
             return ""
-        # Commit each Mayura call independently so partial failures never roll back billed credits
-        async with AsyncSessionLocal() as tr_db:
-            translated = await translate_for_learner(
-                db=tr_db,
-                text=text,
-                target_language_code=target_lang,
-                source_language_code="en-IN",
-                session_id=session_id,
-                user_id=current_user.id,
-            )
-            await tr_db.commit()
-            return translated
+        async with tr_sem:
+            # Commit each Mayura call independently so partial failures never roll back billed credits
+            async with AsyncSessionLocal() as tr_db:
+                translated = await translate_for_learner(
+                    db=tr_db,
+                    text=text,
+                    target_language_code=target_lang,
+                    source_language_code="en-IN",
+                    session_id=session_id,
+                    user_id=current_user.id,
+                )
+                await tr_db.commit()
+                return translated
 
     try:
-        well_out: list[dict] = []
-        for item in (report.get("what_went_well") or [])[:4]:
-            if isinstance(item, dict):
-                well_out.append(
-                    {
-                        **item,
-                        "insight": await _tr(str(item.get("insight") or "")),
-                    }
-                )
+        raw_well = [item for item in (report.get("what_went_well") or [])[:4] if isinstance(item, dict)]
+        raw_mistakes = [
+            item
+            for item in (report.get("mistakes_and_missed_opportunities") or report.get("key_mistakes") or [])[:4]
+            if isinstance(item, dict)
+        ]
+        raw_better = [
+            item
+            for item in (report.get("what_to_say_instead") or report.get("better_responses") or [])[:4]
+            if isinstance(item, dict)
+        ]
 
-        mistakes_out: list[dict] = []
-        for item in (report.get("mistakes_and_missed_opportunities") or report.get("key_mistakes") or [])[:4]:
-            if isinstance(item, dict):
-                mistakes_out.append(
-                    {
-                        **item,
-                        "what_went_wrong": await _tr(str(item.get("what_went_wrong") or item.get("insight") or "")),
-                    }
+        well_texts = await asyncio.gather(*[_tr(str(item.get("insight") or "")) for item in raw_well])
+        mistake_texts = await asyncio.gather(
+            *[_tr(str(item.get("what_went_wrong") or item.get("insight") or "")) for item in raw_mistakes]
+        )
+        better_pairs = await asyncio.gather(
+            *[
+                asyncio.gather(
+                    _tr(str(item.get("better_response") or item.get("suggested_say") or "")),
+                    _tr(str(item.get("why_it_works") or item.get("why_better") or "")),
                 )
+                for item in raw_better
+            ]
+        )
 
-        better_out: list[dict] = []
-        for item in (report.get("what_to_say_instead") or report.get("better_responses") or [])[:4]:
-            if isinstance(item, dict):
-                better_out.append(
-                    {
-                        **item,
-                        "better_response": await _tr(str(item.get("better_response") or item.get("suggested_say") or "")),
-                        "why_it_works": await _tr(str(item.get("why_it_works") or item.get("why_better") or "")),
-                    }
-                )
-        await db.commit()
+        well_out = [{**item, "insight": txt} for item, txt in zip(raw_well, well_texts)]
+        mistakes_out = [{**item, "what_went_wrong": txt} for item, txt in zip(raw_mistakes, mistake_texts)]
+        better_out = [
+            {**item, "better_response": pair[0], "why_it_works": pair[1]}
+            for item, pair in zip(raw_better, better_pairs)
+        ]
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         logger.warning("Debrief translation failed for session %s: %s", session_id, exc)
         raise HTTPException(status_code=502, detail="Sarvam Mayura translation failed. Please retry.") from exc
 
-    return {
+    result_payload = {
         "session_id": session_id,
         "target_language_code": target_lang,
         "what_went_well": well_out,
         "mistakes_and_missed_opportunities": mistakes_out,
         "what_to_say_instead": better_out,
     }
+    debrief.report_json = {
+        **report,
+        "translations": {**existing_translations, target_lang: result_payload},
+    }
+    await db.commit()
+    return result_payload
 
 
 @router.post("/{session_id}/followup")
@@ -1648,6 +1696,7 @@ async def purge_session_data_dpdp(
             )
         ).scalar_one()
         if remaining_count == 0:
+            await db.execute(delete(ProactiveEvent).where(ProactiveEvent.customer_id == customer_id))
             await db.execute(delete(Customer).where(Customer.id == customer_id))
 
         await db.commit()

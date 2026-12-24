@@ -233,9 +233,9 @@ class LLMRouter:
             json=payload,
             timeout=18.0,
         ) as resp:
-            if resp.status_code == 429:
+            if resp.status_code in (401, 403, 429):
                 body = (await resp.aread()).decode("utf-8", errors="ignore")[:200]
-                if "quota" in body.lower() or "rate" in body.lower():
+                if resp.status_code in (401, 403) or "quota" in body.lower() or "rate" in body.lower():
                     self._cooldown_until["sarvam"] = time.monotonic() + 30.0
                 resp.raise_for_status()
             resp.raise_for_status()

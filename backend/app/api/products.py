@@ -368,13 +368,16 @@ async def list_products(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    await ensure_flagship_playbook_seeded(db)
     stmt = select(Product)
     if not is_admin_user(current_user):
         stmt = stmt.where(or_(Product.is_builtin_template.is_(True), Product.owner_user_id == current_user.id))
     stmt = stmt.order_by(Product.is_builtin_template.desc(), Product.created_at.desc())
     res = await db.execute(stmt)
     items = res.scalars().all()
+    if not items:
+        await ensure_flagship_playbook_seeded(db)
+        res = await db.execute(stmt)
+        items = res.scalars().all()
     return [
         {
             "id": p.id,

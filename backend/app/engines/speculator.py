@@ -201,5 +201,11 @@ class SpeculatorRegistry:
         for rkey in [k for k in self._rolling if k[0] == lid and k[1] == session_id]:
             self._rolling.pop(rkey, None)
 
+    def shutdown(self) -> None:
+        for slot in list(self._slots.values()):
+            slot.cancel()
+        self._slots.clear()
+        self._rolling.clear()
+
 
 speculator = SpeculatorRegistry()

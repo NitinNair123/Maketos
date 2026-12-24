@@ -183,6 +183,9 @@ def _chunk_text_for_translate(text: str, max_chars: int = 920) -> list[str]:
 
 
 _FFMPEG_SEMAPHORE = asyncio.Semaphore(3)
+_FAILURE_COOLDOWN_SECONDS = 60.0
+_tts_cooldowns: dict[tuple[str, str], float] = {}
+_stt_keyterms_cooldown_until: float = 0.0
 
 
 async def _normalize_audio_for_sarvam(audio_bytes: bytes, filename: str) -> tuple[bytes, str, str]:
@@ -253,6 +256,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         language_hint: str = "hinglish",
         keyterms: list[str] | None = None,
     ) -> STTResult:
+        global _stt_keyterms_cooldown_until
         start = time.perf_counter()
         spec = get_language_spec(language_hint)
         headers = {"api-subscription-key": settings.sarvam_api_key.strip()}
@@ -269,7 +273,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         client = get_shared_http_client()
 
         attempts: list[dict] = []
-        if clean_terms:
+        if clean_terms and time.monotonic() >= _stt_keyterms_cooldown_until:
             with_terms = dict(base_data)
             with_terms["keyterms"] = ",".join(clean_terms)
             attempts.append(with_terms)
@@ -295,6 +299,8 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     timeout=15.0,
                 )
                 if resp.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    if "keyterms" in data:
+                        _stt_keyterms_cooldown_until = time.monotonic() + _FAILURE_COOLDOWN_SECONDS
                     logger.info(
                         "Sarvam STT attempt %d (%s) returned %d: %s — retrying fallback",
                         idx + 1,
@@ -323,6 +329,8 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
                 if exc.response.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                    if "keyterms" in data:
+                        _stt_keyterms_cooldown_until = time.monotonic() + _FAILURE_COOLDOWN_SECONDS
                     continue
                 raise
         raise last_exc or RuntimeError("Sarvam STT failed across all attempts")
@@ -357,8 +365,15 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         else:
             attempts.append((primary_model, _to_v3_speaker(voice_id), False))
 
+        now_mono = time.monotonic()
+        active_attempts = [
+            a for a in attempts if now_mono >= _tts_cooldowns.get((a[0], a[1]), 0.0)
+        ]
+        if not active_attempts:
+            active_attempts = attempts
+
         last_exc: Exception | None = None
-        for idx, (model_name, speaker_id, is_beta) in enumerate(attempts):
+        for idx, (model_name, speaker_id, is_beta) in enumerate(active_attempts):
             payload: dict = {
                 "target_language_code": target_lang,
                 "speaker": speaker_id,
@@ -379,7 +394,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     tagged_text = snippet
                 payload["text"] = tagged_text
                 payload["output_audio_codec"] = "mp3"
-                req_timeout = 45.0
+                req_timeout = 12.0
                 out_mime = "audio/mpeg"
             else:
                 payload["inputs"] = [snippet]
@@ -395,7 +410,9 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     json=payload,
                     timeout=req_timeout,
                 )
-                if resp.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(attempts):
+                if resp.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(active_attempts):
+                    if resp.status_code in (400, 404, 422):
+                        _tts_cooldowns[(model_name, speaker_id)] = time.monotonic() + _FAILURE_COOLDOWN_SECONDS
                     logger.info(
                         "Sarvam TTS %s (speaker=%s) returned %d; falling back to next model",
                         label,
@@ -427,14 +444,16 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 )
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
-                if exc.response.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(attempts):
+                if exc.response.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(active_attempts):
+                    if exc.response.status_code in (400, 404, 422):
+                        _tts_cooldowns[(model_name, speaker_id)] = time.monotonic() + _FAILURE_COOLDOWN_SECONDS
                     continue
-                if is_beta and idx + 1 < len(attempts):
+                if is_beta and idx + 1 < len(active_attempts):
                     continue
                 raise
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
                 last_exc = exc
-                if is_beta and idx + 1 < len(attempts):
+                if is_beta and idx + 1 < len(active_attempts):
                     continue
                 raise
         raise last_exc or RuntimeError("Sarvam TTS failed across all attempts")

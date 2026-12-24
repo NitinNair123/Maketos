@@ -312,8 +312,14 @@ export class ApiError extends Error {
 }
 
 export function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const signal =
+    init.signal ??
+    (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(30000)
+      : undefined);
   return fetch(input, {
     ...init,
+    signal,
     credentials: "include",
   });
 }
