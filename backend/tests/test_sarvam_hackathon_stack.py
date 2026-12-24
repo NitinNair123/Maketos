@@ -233,6 +233,7 @@ async def test_sarvam_tts_v4_falls_back_to_v3_on_400():
     with (
         patch.object(settings, "sarvam_api_key", "test-key"),
         patch.object(settings, "sarvam_tts_model", "bulbul:v4-flash"),
+        patch.object(settings, "sarvam_tts_beta_model", ""),
         patch("app.voice.sarvam_provider.get_shared_http_client", return_value=fake_client),
     ):
         res = await provider.synthesize("Namaste!", "shubh", "hi-IN", "guarded")
@@ -242,6 +243,40 @@ async def test_sarvam_tts_v4_falls_back_to_v3_on_400():
     assert calls[0]["model"] == "bulbul:v4-flash"
     assert calls[1]["model"] == "bulbul:v3"
     assert calls[1]["speaker"] == "shubh"
+
+
+@pytest.mark.asyncio
+async def test_optional_latest_tts_model_tried_first_then_falls_back():
+    provider = SarvamVoiceProvider()
+    calls: list[dict] = []
+
+    async def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append(json)
+        resp = MagicMock()
+        if json["model"] == "beta-model-placeholder":
+            resp.status_code = 400
+            return resp
+        resp.status_code = 200
+        resp.raise_for_status = MagicMock()
+        resp.json = MagicMock(return_value={"audios": ["YWJj"]})
+        return resp
+
+    fake_client = MagicMock()
+    fake_client.post = fake_post
+
+    with (
+        patch.object(settings, "sarvam_api_key", "test-key"),
+        patch.object(settings, "sarvam_tts_model", "bulbul:v4-flash"),
+        patch.object(settings, "sarvam_tts_beta_model", "beta-model-placeholder"),
+        patch("app.voice.sarvam_provider.get_shared_http_client", return_value=fake_client),
+    ):
+        res = await provider.synthesize("Namaste!", "shubh", "hi-IN", "guarded")
+
+    assert res.audio_base64 == "YWJj"
+    assert calls[0]["model"] == "beta-model-placeholder"
+    assert "text" in calls[0] and "inputs" not in calls[0]
+    assert calls[1]["model"] == "bulbul:v4-flash"
+    assert "inputs" in calls[1] and "text" not in calls[1]
 
 
 @pytest.mark.asyncio

@@ -88,6 +88,7 @@ export interface SystemStatus {
     llm: string;
     stt: string;
     tts: string;
+    tts_beta_active?: boolean;
     translate: string;
   };
   supported_languages?: SupportedLanguageOption[];

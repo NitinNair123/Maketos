@@ -459,7 +459,7 @@ export default function HomePage() {
               Powered by Sarvam AI
             </span>
             <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-zinc-300">
-              {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
+              {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts_beta_active ? "Sarvam's latest TTS model" : status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
             </span>
             <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
               11 Indian Languages

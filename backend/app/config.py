@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     sarvam_stt_model: str = "saaras:v4"
     sarvam_tts_model: str = "bulbul:v4-flash"
+    # Optional private-beta TTS model ID (kept in local .env only; empty = disabled)
+    sarvam_tts_beta_model: str = ""
     sarvam_translate_model: str = "mayura:v1"
     elevenlabs_api_key: str = ""
     elevenlabs_model_id: str = "eleven_flash_v2_5"

@@ -250,18 +250,20 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         target_lang = language_code or "hi-IN"
         client = get_shared_http_client()
 
-        attempts: list[tuple[str, str]] = []
+        attempts: list[tuple[str, str, bool]] = []
+        beta_model = (settings.sarvam_tts_beta_model or "").strip()
         primary_model = settings.sarvam_tts_model
+        if beta_model:
+            attempts.append((beta_model, _to_v4_speaker(voice_id, target_lang), True))
         if primary_model.startswith("bulbul:v4"):
-            attempts.append((primary_model, _to_v4_speaker(voice_id, target_lang)))
-            attempts.append(("bulbul:v3", _to_v3_speaker(voice_id)))
+            attempts.append((primary_model, _to_v4_speaker(voice_id, target_lang), False))
+            attempts.append(("bulbul:v3", _to_v3_speaker(voice_id), False))
         else:
-            attempts.append((primary_model, _to_v3_speaker(voice_id)))
+            attempts.append((primary_model, _to_v3_speaker(voice_id), False))
 
         last_exc: Exception | None = None
-        for idx, (model_name, speaker_id) in enumerate(attempts):
+        for idx, (model_name, speaker_id, is_beta) in enumerate(attempts):
             payload: dict = {
-                "inputs": [snippet],
                 "target_language_code": target_lang,
                 "speaker": speaker_id,
                 "pace": prosody["pace"],
@@ -272,6 +274,12 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 "enable_preprocessing": True,
                 "model": model_name,
             }
+            # Newest model generation takes a single `text` field; earlier ones take an `inputs` list
+            if is_beta:
+                payload["text"] = snippet
+            else:
+                payload["inputs"] = [snippet]
+            label = "latest-tts" if is_beta else model_name
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/text-to-speech",
@@ -279,13 +287,12 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                     json=payload,
                     timeout=15.0,
                 )
-                if resp.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                if resp.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(attempts):
                     logger.info(
-                        "Sarvam TTS %s (speaker=%s) returned %d; falling back to %s",
-                        model_name,
+                        "Sarvam TTS %s (speaker=%s) returned %d; falling back to next model",
+                        label,
                         speaker_id,
                         resp.status_code,
-                        attempts[idx + 1][0],
                     )
                     continue
                 resp.raise_for_status()
@@ -303,7 +310,14 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 )
             except httpx.HTTPStatusError as exc:
                 last_exc = exc
-                if exc.response.status_code in (400, 404, 422) and idx + 1 < len(attempts):
+                if exc.response.status_code in (400, 401, 403, 404, 422) and idx + 1 < len(attempts):
+                    continue
+                if is_beta and idx + 1 < len(attempts):
+                    continue
+                raise
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                last_exc = exc
+                if is_beta and idx + 1 < len(attempts):
                     continue
                 raise
         raise last_exc or RuntimeError("Sarvam TTS failed across all attempts")
