@@ -156,6 +156,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [selfMemoryActive, setSelfMemoryActive] = useState<boolean>(false);
 
   const [micMode, setMicMode] = useState<"ptt" | "toggle" | "auto">("toggle");
+  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("quality");
   const [autoListenActive, setAutoListenActive] = useState<boolean>(false);
   const [speculatingDraft, setSpeculatingDraft] = useState<boolean>(false);
   const [micLevel, setMicLevel] = useState<number>(0);
@@ -337,6 +338,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, [sessionId, playVoice, stopVoicePlayback]);
 
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem("pitchcraft_tts_mode");
+      if (saved === "fast" || saved === "quality") {
+        setTtsMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, liveDraft, processingTurn]);
 
@@ -392,6 +404,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         form.append("customer_interrupted_trainee", isCustCutIn ? "true" : "false");
         const forceSilent = silentDevVoice || pinnedVoice?.provider === "browser_fallback";
         form.append("silent_dev", forceSilent ? "true" : "false");
+        form.append("tts_mode", ttsMode);
         return form;
       };
 
@@ -1329,15 +1342,55 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
             </div>
 
-            {isAiSpeaking && (
-              <button
-                type="button"
-                onClick={stopVoicePlayback}
-                className="rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
-              >
-                Mute / Stop Voice
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {!silentDevVoice && pinnedVoice?.provider === "sarvam" && (
+                <div
+                  className="inline-flex rounded-xl border border-white/[0.1] bg-white/[0.04] p-0.5 text-[11px]"
+                  role="group"
+                  aria-label="Voice speed or quality"
+                >
+                  {(
+                    [
+                      { id: "quality", label: "Expressive" },
+                      { id: "fast", label: "Fast" },
+                    ] as const
+                  ).map((m) => {
+                    const active = ttsMode === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setTtsMode(m.id);
+                          try {
+                            localStorage.setItem("pitchcraft_tts_mode", m.id);
+                          } catch {
+                            // ignore storage errors
+                          }
+                        }}
+                        className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                          active
+                            ? "bg-emerald-500/20 text-emerald-200"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {isAiSpeaking && (
+                <button
+                  type="button"
+                  onClick={stopVoicePlayback}
+                  className="rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
+                >
+                  Mute / Stop Voice
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Practice Branch Banner */}

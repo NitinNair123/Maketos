@@ -115,6 +115,7 @@ class StartSessionRequest(BaseModel):
     language_style: LanguageKey = "hinglish"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    tts_mode: Literal["quality", "fast"] = "quality"
     archetype_override: str | None = None
 
 
@@ -125,6 +126,7 @@ class TranslateDebriefRequest(BaseModel):
 class StartFollowUpRequest(BaseModel):
     days_elapsed: int = Field(default=3, ge=1, le=90)
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    tts_mode: Literal["quality", "fast"] = "quality"
 
 
 class StartBranchRequest(BaseModel):
@@ -306,6 +308,7 @@ async def start_simulation_session(
         user_id=user.id,
         user_tts_char_limit=None if is_admin_user(user) else user.daily_tts_char_limit,
         allow_elevenlabs=allow_eleven,
+        tts_mode=body.tts_mode,
     )
 
     turn0 = SessionTurn(
@@ -412,6 +415,7 @@ async def process_conversation_turn(
     customer_interrupted_trainee: bool = Form(default=False),
     silent_dev: bool = Form(default=False),
     sync_rubric_for_test: bool = Form(default=False),
+    tts_mode: str = Form(default="quality"),
     audio_file: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -516,6 +520,7 @@ async def process_conversation_turn(
             user_id=current_user.id,
             user_tts_char_limit=user_tts_limit,
             allow_elevenlabs=allow_eleven,
+            tts_mode="fast" if tts_mode == "fast" else "quality",
         )
 
         rep_turn = SessionTurn(
@@ -757,6 +762,7 @@ async def process_conversation_turn_stream(
     customer_interrupted_trainee: bool = Form(default=False),
     silent_dev: bool = Form(default=False),
     sync_rubric_for_test: bool = Form(default=False),
+    tts_mode: str = Form(default="quality"),
     audio_file: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -885,8 +891,8 @@ async def process_conversation_turn_stream(
             },
         )
 
-        # 2. Stream LLM tokens (from pre-warmed slot OR live stream) + sentence-level audio chunks OUTSIDE lock!
-        chunker = SentenceChunker(clause_min_words=7)
+        # 2. Stream LLM tokens (from pre-warmed slot OR live stream) + parallel ordered TTS chunks OUTSIDE lock!
+        chunker = SentenceChunker(clause_min_words=4)
         raw_parts: list[str] = []
         sanitized_chunks: list[str] = []
         provider_used = "local_rule_fallback"
@@ -895,15 +901,11 @@ async def process_conversation_turn_stream(
         total_tts_ms = 0
         voice_provider_used = "browser_fallback"
         leak_aborted = False
+        safe_tts_mode = "fast" if tts_mode == "fast" else "quality"
+        pending_tts_tasks: list[asyncio.Task] = []
 
-        async def _emit_chunk(raw_chunk: str):
-            nonlocal chunk_index, ttfa_ms, total_tts_ms, voice_provider_used, leak_aborted
-            safe_chunk, leaked = sanitize_streamed_chunk(raw_chunk, world_state, is_first_chunk=(chunk_index == 0))
-            if not safe_chunk:
-                return None
-            if leaked:
-                leak_aborted = True
-            sanitized_chunks.append(safe_chunk)
+        async def _synth_chunk(c_idx: int, safe_chunk: str):
+            nonlocal ttfa_ms, total_tts_ms, voice_provider_used
             async with AsyncSessionLocal() as tts_db:
                 tts_res = await synthesize_pinned_customer_voice(
                     db=tts_db,
@@ -915,6 +917,7 @@ async def process_conversation_turn_stream(
                     user_id=user_id_str,
                     user_tts_char_limit=user_tts_limit,
                     allow_elevenlabs=allow_eleven,
+                    tts_mode=safe_tts_mode,
                 )
                 await tts_db.commit()
             total_tts_ms += tts_res.latency_ms
@@ -922,7 +925,7 @@ async def process_conversation_turn_stream(
             if ttfa_ms is None:
                 ttfa_ms = int((time.perf_counter() - turn_start) * 1000)
             payload = {
-                "chunk_index": chunk_index,
+                "chunk_index": c_idx,
                 "text": safe_chunk,
                 "audio_base64": tts_res.audio_base64,
                 "audio_mime_type": tts_res.mime_type,
@@ -930,8 +933,19 @@ async def process_conversation_turn_stream(
                 "voice_provider_used": tts_res.provider,
                 "tts_latency_ms": tts_res.latency_ms,
             }
-            chunk_index += 1
             return _sse_event("audio_chunk", payload)
+
+        def _schedule_chunk(raw_chunk: str) -> None:
+            nonlocal chunk_index, leak_aborted
+            safe_chunk, leaked = sanitize_streamed_chunk(raw_chunk, world_state, is_first_chunk=(chunk_index == 0))
+            if not safe_chunk:
+                return
+            if leaked:
+                leak_aborted = True
+            sanitized_chunks.append(safe_chunk)
+            c_idx = chunk_index
+            chunk_index += 1
+            pending_tts_tasks.append(asyncio.create_task(_synth_chunk(c_idx, safe_chunk)))
 
         llm_start = time.perf_counter()
         token_stream = (
@@ -944,26 +958,37 @@ async def process_conversation_turn_stream(
                 temperature=0.78,
             )
         )
-        async for delta, prov in token_stream:
-            provider_used = prov
-            if leak_aborted:
-                break
-            raw_parts.append(delta)
-            yield _sse_event("text_delta", {"delta": delta})
-
-            for flushed in chunker.feed(delta):
-                evt = await _emit_chunk(flushed)
-                if evt:
-                    yield evt
+        try:
+            async for delta, prov in token_stream:
+                provider_used = prov
                 if leak_aborted:
                     break
+                raw_parts.append(delta)
+                yield _sse_event("text_delta", {"delta": delta})
 
-        if not leak_aborted:
-            trailing = chunker.flush()
-            if trailing:
-                evt = await _emit_chunk(trailing)
+                for flushed in chunker.feed(delta):
+                    _schedule_chunk(flushed)
+                    if leak_aborted:
+                        break
+
+                while pending_tts_tasks and pending_tts_tasks[0].done():
+                    evt = await pending_tts_tasks.pop(0)
+                    if evt:
+                        yield evt
+
+            if not leak_aborted:
+                trailing = chunker.flush()
+                if trailing:
+                    _schedule_chunk(trailing)
+
+            while pending_tts_tasks:
+                evt = await pending_tts_tasks.pop(0)
                 if evt:
                     yield evt
+        finally:
+            for t in pending_tts_tasks:
+                if not t.done():
+                    t.cancel()
 
         llm_ms = int((time.perf_counter() - llm_start) * 1000)
 
@@ -974,9 +999,11 @@ async def process_conversation_turn_stream(
             final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
         else:
             final_reply = _clean_spoken_reply("".join(raw_parts), world_state)
-            evt = await _emit_chunk(final_reply)
-            if evt:
-                yield evt
+            _schedule_chunk(final_reply)
+            while pending_tts_tasks:
+                evt = await pending_tts_tasks.pop(0)
+                if evt:
+                    yield evt
 
         _record_spoken_budget_claim(world_state, final_reply)
         if ttfa_ms is None:
@@ -1385,6 +1412,7 @@ async def start_followup_session(
             user_id=current_user.id,
             user_tts_char_limit=user_tts_limit,
             allow_elevenlabs=allow_eleven,
+            tts_mode=body.tts_mode,
         )
 
         turn0 = SessionTurn(

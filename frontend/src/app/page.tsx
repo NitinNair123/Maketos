@@ -56,6 +56,7 @@ export default function HomePage() {
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
+  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("quality");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [savingConsent, setSavingConsent] = useState(false);
@@ -129,6 +130,26 @@ export default function HomePage() {
     void loadBootstrap();
   }, [loadBootstrap]);
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("pitchcraft_tts_mode");
+      if (saved === "fast" || saved === "quality") {
+        setTtsMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const updateTtsMode = useCallback((mode: "quality" | "fast") => {
+    setTtsMode(mode);
+    try {
+      localStorage.setItem("pitchcraft_tts_mode", mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const selectedProduct = products.find((p) => p.id === selectedProductId);
 
   async function launchCallConfirmed(opts?: { archetypeOverride?: string | null; difficultyOverride?: "easy" | "medium" | "hard" }) {
@@ -146,6 +167,7 @@ export default function HomePage() {
           language_style: languageStyle,
           lead_info_level: leadInfoLevel,
           voice_strategy: voiceStrategy,
+          tts_mode: ttsMode,
           archetype_override: opts?.archetypeOverride ?? recommendedArchetype ?? undefined,
         }),
       });
@@ -942,6 +964,37 @@ export default function HomePage() {
                     );
                   })}
                 </div>
+                {voiceStrategy !== "silent_dev" && voiceStrategy !== "elevenlabs" && (
+                  <div className="mt-2.5">
+                    <span className="mb-1.5 block text-[11px] font-medium text-zinc-400">
+                      Voice Speed / Quality
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: "quality" as const, label: "Expressive", sub: "Sarvam's latest TTS model" },
+                        { id: "fast" as const, label: "Fast", sub: "Bulbul v4-flash · lower latency" },
+                      ].map((m) => {
+                        const active = ttsMode === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => updateTtsMode(m.id)}
+                            className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                              active
+                                ? "border-emerald-500/50 bg-emerald-500/12 text-white"
+                                : "border-white/[0.07] bg-[#0a0b10]/70 text-zinc-400 hover:border-white/[0.14] hover:text-zinc-200"
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{m.label}</div>
+                            <div className="text-[10px] text-zinc-400">{m.sub}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Primary Dial CTA */}

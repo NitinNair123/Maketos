@@ -140,6 +140,7 @@ async def synthesize_pinned_customer_voice(
     user_id: str | None = None,
     user_tts_char_limit: int | None = None,
     allow_elevenlabs: bool = True,
+    tts_mode: str = "quality",
 ) -> TTSResult:
     """Strictly uses the customer's pinned voice unless silent_dev is toggled or free-credit/user cap is reached."""
     if silent_dev_override or pinned_voice.provider == "browser_fallback":
@@ -155,7 +156,9 @@ async def synthesize_pinned_customer_voice(
         used = await get_provider_used_chars(db, "sarvam")
         if used + len(text) <= settings.sarvam_char_budget_limit:
             try:
-                res = await sarvam_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
+                res = await sarvam_provider.synthesize(
+                    text, pinned_voice.voice_id, pinned_voice.language_code, emotion, tts_mode=tts_mode
+                )
                 await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
             except Exception as exc:

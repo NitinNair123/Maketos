@@ -297,6 +297,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         voice_id: str,
         language_code: str = "hi-IN",
         emotion: str = "guarded",
+        tts_mode: str = "quality",
     ) -> TTSResult:
         start = time.perf_counter()
         prosody = emotion_to_bulbul_prosody(emotion)
@@ -312,7 +313,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         attempts: list[tuple[str, str, bool]] = []
         beta_model = (settings.sarvam_tts_beta_model or "").strip()
         primary_model = settings.sarvam_tts_model
-        if beta_model:
+        if beta_model and (tts_mode or "quality").strip().lower() != "fast":
             attempts.append((beta_model, _to_v4_speaker(voice_id, target_lang), True))
         if primary_model.startswith("bulbul:v4"):
             attempts.append((primary_model, _to_v4_speaker(voice_id, target_lang), False))
