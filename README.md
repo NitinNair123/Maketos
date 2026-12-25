@@ -53,7 +53,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 | **Clear README** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, and local quick-start commands. |
 | **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **In-Call RAG document sharing & vocal claim verification** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, **68 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 100-credit auto-lock). |
 
-*(Progress tier, daily commit streak, social posts, demo video upload, and product feedback form are tracked directly on the Sarvam hackathon portal.)*
+
 
 ---
 
