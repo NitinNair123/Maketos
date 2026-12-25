@@ -3,7 +3,7 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-9_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-103%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-104%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -28,6 +28,7 @@
 ## What's New — Shipped Updates
 
 ### Dec 26, 2026 — Day 2 Shipped Updates
+- **Core Sarvam Voice Agents (Samvaad) Handoff & Spoken Coach Briefing:** Promoted Samvaad into a core product loop across both **Studio** and **Debrief** — every completed call debrief now generates a deterministic **`voice_agent_handoff`** (`coach_script`, `focus_skill`, `drill_title`, `webhook_tools`), `POST /api/voice-agents/webhook` now serves **`get_latest_debrief`** alongside `get_recommended_drill` and `list_playbooks`, and the new **`POST /api/voice-agents/coach-briefing`** powers 1-click **Voice Coach Briefing** on Studio and **Play Spoken Coach Debrief** on `/debrief/[sessionId]` (zero paid credits in Browser/Silent mode; **`104` passing pytest tests**).
 - **9th Sarvam AI Product — Sarvam Voice Agents (Samvaad):** Added HMAC-verified webhook tools & lifecycle hooks ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py), [`voice_agents.py`](backend/app/api/voice_agents.py): `/api/voice-agents/blueprint`, `/api/voice-agents/webhook`, `/api/voice-agents/dispatch`), live **Coach Webhook** tester & **Copy Agent Blueprint** controls on `/debrief/[sessionId]`, **`Sarvam AI Stack · 9 Active`** strip with `voice_agent_events` telemetry on Studio, and **`103` passing pytest tests**.
 - **8th Sarvam AI Product — Sarvam Dictate (`POST /v2/dictate`):** Added **Voice-Dictated Post-Call CRM Notes** on `/debrief/[sessionId]` ([`dictate_engine.py`](backend/app/engines/dictate_engine.py), `POST /api/sessions/{id}/debrief/dictate`), turning short spoken reflections into clean, filler-free CRM notes across `auto` + 10 Indian languages + Hinglish/English with raw-vs-formatted diff, copy button, live `dictate_requests` telemetry on Studio (**8 Active**), and **`100` passing pytest tests**.
 - **9 → 10 Official Indian Languages (+ Hinglish & English = 12 Modes):** **9 official Indian languages** were supported earlier (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`), and **10 official Indian languages** are supported **now** after adding **Odia (`od-IN` · ଓଡ଼ିଆ)** end-to-end across STT (`saaras:v4`), LLM (`sarvam-105b-conversations`), TTS (`bulbul`), Mayura translation (`mayura:v1`), and the visible 4×3 Studio language grid.

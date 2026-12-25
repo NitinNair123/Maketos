@@ -119,6 +119,27 @@ export interface SarvamStackBadge {
   active: boolean;
 }
 
+export interface VoiceAgentHandoff {
+  session_id: string;
+  language_code: string;
+  coach_script: string;
+  focus_skill: string;
+  drill_title: string;
+  webhook_tools: string[];
+  agent_ready: boolean;
+}
+
+export interface CoachBriefingResponse {
+  coach_script: string;
+  recommended_drill?: SkillSummary["recommended_next_drill"];
+  session_id?: string | null;
+  audio_base64?: string | null;
+  audio_mime_type?: string;
+  use_browser_speech_fallback: boolean;
+  provider: string;
+  webhook_url: string;
+}
+
 export interface SkillMetric {
   key: string;
   label: string;
@@ -843,7 +864,7 @@ export async function fetchSamvaadBlueprint(languageCode: string = "hi-IN"): Pro
 }
 
 export async function testSamvaadCoachTool(
-  tool: "get_recommended_drill" | "list_playbooks" | "on_start" = "get_recommended_drill"
+  tool: "get_latest_debrief" | "get_recommended_drill" | "list_playbooks" | "on_start" = "get_recommended_drill"
 ): Promise<{ ok: boolean; action: string; speech_summary?: string; speech_prompt?: string }> {
   const res = await apiFetch(`${API_BASE}/api/voice-agents/webhook`, {
     method: "POST",
@@ -851,5 +872,25 @@ export async function testSamvaadCoachTool(
     body: JSON.stringify({ tool }),
   });
   if (!res.ok) await throwApiError(res, "Samvaad webhook call failed");
+  return res.json();
+}
+
+export async function requestVoiceCoachBriefing(opts: {
+  language_code?: string;
+  silent_dev?: boolean;
+  session_id?: string | null;
+  tts_mode?: "quality" | "fast";
+}): Promise<CoachBriefingResponse> {
+  const res = await apiFetch(`${API_BASE}/api/voice-agents/coach-briefing`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      language_code: opts.language_code ?? "hinglish",
+      silent_dev: opts.silent_dev ?? false,
+      session_id: opts.session_id ?? null,
+      tts_mode: opts.tts_mode ?? "fast",
+    }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to generate voice coach briefing");
   return res.json();
 }

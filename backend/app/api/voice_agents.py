@@ -14,13 +14,15 @@ from app.auth import get_current_user, is_admin_user
 from app.config import settings
 from app.database import get_db
 from app.engines.samvaad_agent import (
+    build_coach_briefing_script,
     build_samvaad_agent_blueprint,
     dispatch_samvaad_agent_session,
     verify_samvaad_signature,
 )
 from app.engines.skill_progression import compute_skill_summary
-from app.models.entities import CoachingDebrief, Product, SimulationSession, User
-from app.voice.router import log_credit_usage
+from app.models.domain import PinnedVoiceProfile
+from app.models.entities import CoachingDebrief, Customer, Product, SimulationSession, User
+from app.voice.router import log_credit_usage, synthesize_pinned_customer_voice
 
 router = APIRouter(prefix="/api/voice-agents", tags=["voice-agents"])
 
@@ -29,6 +31,61 @@ class DispatchAgentRequest(BaseModel):
     target: str = Field(default="web_coach", min_length=1, max_length=120)
     agent_id: str | None = Field(default=None, max_length=120)
     language_code: str = Field(default="hi-IN", max_length=16)
+
+
+class CoachBriefingRequest(BaseModel):
+    language_code: str = Field(default="hinglish", max_length=24)
+    silent_dev: bool = Field(default=False)
+    session_id: str | None = Field(default=None, max_length=120)
+    tts_mode: str = Field(default="fast", max_length=16)
+
+
+_LANG_TO_BCP47 = {
+    "hinglish": "hi-IN",
+    "hindi": "hi-IN",
+    "english": "en-IN",
+    "tamil": "ta-IN",
+    "telugu": "te-IN",
+    "kannada": "kn-IN",
+    "bengali": "bn-IN",
+    "marathi": "mr-IN",
+    "gujarati": "gu-IN",
+    "malayalam": "ml-IN",
+    "punjabi": "pa-IN",
+    "odia": "od-IN",
+}
+
+
+def _resolve_bcp47(lang: str) -> str:
+    clean = (lang or "").strip()
+    if "-" in clean and len(clean) >= 4:
+        return clean
+    return _LANG_TO_BCP47.get(clean.lower(), "hi-IN")
+
+
+async def _load_debrief_context(
+    db: AsyncSession,
+    user_id: str | None = None,
+    session_id: str | None = None,
+) -> tuple[dict | None, str | None, str | None]:
+    stmt = (
+        select(CoachingDebrief, SimulationSession, Customer)
+        .join(SimulationSession, CoachingDebrief.session_id == SimulationSession.id)
+        .outerjoin(Customer, SimulationSession.customer_id == Customer.id)
+    )
+    if session_id:
+        stmt = stmt.where(CoachingDebrief.session_id == session_id)
+    if user_id:
+        stmt = stmt.where(SimulationSession.user_id == user_id)
+    stmt = stmt.order_by(CoachingDebrief.created_at.desc()).limit(1)
+    row = (await db.execute(stmt)).first()
+    if not row:
+        return None, None, None
+    debrief_row, sim_row, cust_row = row
+    prospect_name = None
+    if cust_row and isinstance(cust_row.world_state_json, dict):
+        prospect_name = ((cust_row.world_state_json.get("identity") or {}).get("full_name")) or None
+    return debrief_row.report_json, sim_row.id, prospect_name
 
 
 def _public_webhook_url(request: Request) -> str:
@@ -151,6 +208,32 @@ async def samvaad_webhook(
             "playbooks": playbooks,
             "speech_summary": f"Available playbooks include: {names}.",
         }
+    if action == "get_latest_debrief":
+        report_json, latest_sid, prospect_name = await _load_debrief_context(db)
+        if not report_json:
+            return {
+                "ok": True,
+                "action": "get_latest_debrief",
+                "has_debrief": False,
+                "speech_summary": "No completed call debrief found yet. Run a practice call in PitchCraft first.",
+            }
+        sc = report_json.get("methodology_scorecard") or {}
+        mistakes = report_json.get("mistakes_and_missed_opportunities") or []
+        top_mistake = ""
+        if mistakes and isinstance(mistakes[0], dict):
+            top_mistake = str(mistakes[0].get("what_went_wrong") or mistakes[0].get("insight") or "")
+        speech = build_coach_briefing_script(latest_debrief=report_json, prospect_name=prospect_name)
+        return {
+            "ok": True,
+            "action": "get_latest_debrief",
+            "has_debrief": True,
+            "session_id": latest_sid,
+            "outcome": report_json.get("outcome"),
+            "overall_score": sc.get("overall_score"),
+            "grade": sc.get("grade"),
+            "top_mistake": top_mistake,
+            "speech_summary": speech,
+        }
 
     # Default: get_recommended_drill
     skill_summary = await _load_latest_skill_summary(db, None)
@@ -196,3 +279,69 @@ async def dispatch_voice_agent(
     )
     await db.commit()
     return res
+
+
+@router.post("/coach-briefing")
+async def generate_voice_coach_briefing(
+    request: Request,
+    body: CoachBriefingRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Generate a live spoken AI Voice Coach briefing (Samvaad handoff) for Studio or Debrief."""
+    skill_summary = await _load_latest_skill_summary(db, current_user)
+    latest_debrief, debrief_sid, prospect_name = await _load_debrief_context(
+        db,
+        user_id=current_user.id if not is_admin_user(current_user) else None,
+        session_id=body.session_id,
+    )
+    # Only include debrief context when explicitly requested or when no drill summary exists
+    use_debrief = latest_debrief if body.session_id else None
+    coach_script = build_coach_briefing_script(
+        skill_summary=skill_summary,
+        latest_debrief=use_debrief,
+        prospect_name=prospect_name if use_debrief else None,
+    )
+    bcp47 = _resolve_bcp47(body.language_code)
+    use_silent = body.silent_dev or (not is_admin_user(current_user) and not settings.limited_allow_voice_api)
+    use_provider = "browser_fallback" if use_silent or not settings.sarvam_api_key.strip() else "sarvam"
+    pinned_coach = PinnedVoiceProfile(
+        provider=use_provider,  # type: ignore[arg-type]
+        voice_id="aparna_en_companion" if bcp47 == "en-IN" else "simran_hi_assistant",
+        voice_label="Samvaad AI Coach",
+        gender="female",
+        language_code=bcp47,
+    )
+    user_tts_limit = None if is_admin_user(current_user) else current_user.daily_tts_char_limit
+    tts_res = await synthesize_pinned_customer_voice(
+        db=db,
+        text=coach_script,
+        pinned_voice=pinned_coach,
+        emotion="encouraging",
+        session_id=debrief_sid if use_debrief else None,
+        silent_dev_override=use_silent,
+        user_id=current_user.id,
+        user_tts_char_limit=user_tts_limit,
+        allow_elevenlabs=False,
+        tts_mode="fast" if body.tts_mode != "quality" else "quality",
+        allow_sound_tags=False,
+    )
+    await log_credit_usage(
+        db=db,
+        provider="sarvam",
+        unit_type="voice_agent_events",
+        units_used=1,
+        session_id=debrief_sid if use_debrief else None,
+        user_id=current_user.id,
+    )
+    await db.commit()
+    return {
+        "coach_script": coach_script,
+        "recommended_drill": skill_summary.get("recommended_next_drill") or skill_summary.get("recommended_drill"),
+        "session_id": debrief_sid if use_debrief else None,
+        "audio_base64": tts_res.audio_base64,
+        "audio_mime_type": tts_res.mime_type,
+        "use_browser_speech_fallback": tts_res.use_browser_speech_fallback,
+        "provider": "browser_fallback" if tts_res.use_browser_speech_fallback else "sarvam",
+        "webhook_url": _public_webhook_url(request),
+    }

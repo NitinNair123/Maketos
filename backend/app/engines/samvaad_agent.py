@@ -78,6 +78,14 @@ def build_samvaad_agent_blueprint(
         },
         "api_tools": [
             {
+                "name": "get_latest_debrief",
+                "description": "Fetch the sales rep's most recent post-call debrief summary, score, grade, and top coaching fix.",
+                "url": webhook_url,
+                "method": "POST",
+                "trigger": "ai_decides",
+                "payload_example": {"tool": "get_latest_debrief"},
+            },
+            {
                 "name": "get_recommended_drill",
                 "description": "Fetch the sales rep's weakest skill and next recommended practice drill from PitchCraft.",
                 "url": webhook_url,
@@ -96,6 +104,67 @@ def build_samvaad_agent_blueprint(
         ],
         "agent_id_configured": bool((settings.sarvam_voice_agent_id or "").strip()),
         "webhook_secret_configured": bool((settings.sarvam_voice_agent_webhook_secret or "").strip()),
+    }
+
+
+def build_coach_briefing_script(
+    skill_summary: dict | None = None,
+    latest_debrief: dict | None = None,
+    prospect_name: str | None = None,
+) -> str:
+    """Build a crisp 1-2 sentence spoken briefing for the Samvaad AI Voice Coach."""
+    summary = skill_summary or {}
+    rec = summary.get("recommended_next_drill") or summary.get("recommended_drill") or {}
+    skill_label = rec.get("skill_label") or "Discovery & Listening"
+    drill_title = rec.get("title") or "Quality Skeptic Discovery Drill"
+    goal_tip = rec.get("goal_tip") or "Uncover the buyer's real pain point before quoting price."
+
+    if latest_debrief:
+        sc = latest_debrief.get("methodology_scorecard") or {}
+        score = sc.get("overall_score")
+        grade = sc.get("grade")
+        outcome = str(latest_debrief.get("outcome") or "completed").replace("_", " ")
+        mistakes = latest_debrief.get("mistakes_and_missed_opportunities") or []
+        top_fix = ""
+        if mistakes and isinstance(mistakes[0], dict):
+            top_fix = str(mistakes[0].get("what_went_wrong") or mistakes[0].get("insight") or "").strip()
+        if len(top_fix) > 110:
+            top_fix = top_fix[:107].rsplit(" ", 1)[0] + "..."
+        who = prospect_name.split()[0] if prospect_name else "your prospect"
+        score_part = f" at {score}/100 (Grade {grade})" if score is not None and grade else ""
+        fix_part = f" Key fix: {top_fix}" if top_fix else f" Next, practice {drill_title}."
+        return f"On your call with {who}, you finished {outcome}{score_part}.{fix_part}"
+
+    return (
+        f"Your current focus skill is {skill_label}. "
+        f"Try the {drill_title} next — {goal_tip}"
+    )
+
+
+def build_post_call_voice_agent_handoff(
+    report: dict,
+    session_id: str,
+    prospect_name: str,
+    language_code: str = "hi-IN",
+) -> dict:
+    """Build the core post-call handoff payload linking every debrief directly to Sarvam Voice Agents (Samvaad)."""
+    followup = report.get("followup_artifacts") or {}
+    rec = followup.get("recommended_drill") or {}
+    focus_skill = str(rec.get("skill_label") or "Discovery & Listening")
+    drill_title = str(rec.get("title") or "Quality Skeptic Discovery Drill")
+    coach_script = build_coach_briefing_script(
+        skill_summary={"recommended_next_drill": rec},
+        latest_debrief=report,
+        prospect_name=prospect_name,
+    )
+    return {
+        "session_id": session_id,
+        "language_code": language_code,
+        "coach_script": coach_script,
+        "focus_skill": focus_skill,
+        "drill_title": drill_title,
+        "webhook_tools": ["get_latest_debrief", "get_recommended_drill", "list_playbooks"],
+        "agent_ready": bool((settings.sarvam_voice_agent_id or "").strip()),
     }
 
 

@@ -14,6 +14,7 @@ import {
   SarvamStackBadge,
   SessionStateResponse,
   TranslatedDebriefResponse,
+  VoiceAgentHandoff,
   apiFetch,
   createBranchSession,
   createFollowUpSession,
@@ -23,6 +24,7 @@ import {
   fetchDebriefReport,
   fetchSamvaadBlueprint,
   fetchSessionState,
+  requestVoiceCoachBriefing,
   testSamvaadCoachTool,
   translateDebrief,
 } from "@/lib/api";
@@ -69,6 +71,7 @@ interface DebriefData {
   methodology_scorecard?: MethodologyScorecard;
   followup_artifacts?: FollowUpArtifacts;
   sarvam_stack_used?: SarvamStackBadge[];
+  voice_agent_handoff?: VoiceAgentHandoff;
   dictated_notes?: DictatedNote[];
   behind_the_curtain: {
     customer_archetype_revealed: string;
@@ -302,10 +305,47 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
   const noteRecorderRef = useRef<MediaRecorder | null>(null);
 
+  async function handlePlaySpokenCoachDebrief() {
+    setSamvaadLoading(true);
+    try {
+      const lang = sessionDetails?.pinned_voice?.language_code || "hi-IN";
+      const res = await requestVoiceCoachBriefing({
+        language_code: lang,
+        silent_dev: sessionDetails?.pinned_voice?.provider === "browser_fallback",
+        session_id: sessionId,
+        tts_mode: "fast",
+      });
+      setSamvaadSummary(res.coach_script);
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              sarvam_stack_used: (prev.sarvam_stack_used || []).map((b) =>
+                b.key === "voice_agents" ? { ...b, active: true } : b
+              ),
+            }
+          : prev
+      );
+      if (res.audio_base64 && !res.use_browser_speech_fallback) {
+        const audio = new Audio(`data:${res.audio_mime_type || "audio/wav"};base64,${res.audio_base64}`);
+        await audio.play().catch(() => {});
+      } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(res.coach_script);
+        utter.lang = lang;
+        window.speechSynthesis.speak(utter);
+      }
+    } catch (err) {
+      setSamvaadSummary(err instanceof Error ? err.message : "Could not play spoken coach debrief");
+    } finally {
+      setSamvaadLoading(false);
+    }
+  }
+
   async function handleTestSamvaadTool() {
     setSamvaadLoading(true);
     try {
-      const res = await testSamvaadCoachTool("get_recommended_drill");
+      const res = await testSamvaadCoachTool("get_latest_debrief");
       setSamvaadSummary(res.speech_summary || res.speech_prompt || "Coach webhook responded OK.");
       setReport((prev) =>
         prev
@@ -1062,6 +1102,14 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               <button
                 type="button"
                 disabled={samvaadLoading}
+                onClick={() => void handlePlaySpokenCoachDebrief()}
+                className="rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
+              >
+                {samvaadLoading ? "Speaking..." : "Play Spoken Coach Debrief"}
+              </button>
+              <button
+                type="button"
+                disabled={samvaadLoading}
                 onClick={() => void handleTestSamvaadTool()}
                 className="rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/30 disabled:opacity-40"
               >
@@ -1077,9 +1125,9 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               </button>
             </div>
           </div>
-          {samvaadSummary && (
+          {(samvaadSummary || report.voice_agent_handoff?.coach_script) && (
             <p className="mt-3 rounded-xl border border-indigo-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-indigo-100">
-              {samvaadSummary}
+              {samvaadSummary || report.voice_agent_handoff?.coach_script}
             </p>
           )}
         </section>

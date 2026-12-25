@@ -18,6 +18,7 @@ import {
   generateOnboardingQuestions,
   logoutUser,
   parseProductDocument,
+  requestVoiceCoachBriefing,
   updateConsent,
 } from "@/lib/api";
 
@@ -72,6 +73,8 @@ export default function HomePage() {
   const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
+  const [coachBriefingLoading, setCoachBriefingLoading] = useState(false);
+  const [coachBriefingScript, setCoachBriefingScript] = useState<string | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -472,6 +475,46 @@ export default function HomePage() {
     ? Math.max(0, status.credits_meter.sarvam_chars_limit - status.credits_meter.sarvam_chars_used)
     : null;
 
+  async function handlePlayCoachBriefing() {
+    setCoachBriefingLoading(true);
+    try {
+      const res = await requestVoiceCoachBriefing({
+        language_code: languageStyle,
+        silent_dev: voiceStrategy === "silent_dev",
+        tts_mode: ttsMode,
+      });
+      setCoachBriefingScript(res.coach_script);
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              sarvam_telemetry: prev.sarvam_telemetry
+                ? {
+                    ...prev.sarvam_telemetry,
+                    voice_agent_events: (prev.sarvam_telemetry.voice_agent_events || 0) + 1,
+                  }
+                : prev.sarvam_telemetry,
+            }
+          : prev
+      );
+      if (res.audio_base64 && !res.use_browser_speech_fallback) {
+        const audio = new Audio(`data:${res.audio_mime_type || "audio/wav"};base64,${res.audio_base64}`);
+        await audio.play().catch(() => {});
+      } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(res.coach_script);
+        utter.lang = languageStyle === "english" ? "en-IN" : "hi-IN";
+        window.speechSynthesis.speak(utter);
+      }
+    } catch (err) {
+      setCoachBriefingScript(
+        err instanceof Error ? err.message : "Could not play voice coach briefing."
+      );
+    } finally {
+      setCoachBriefingLoading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen">
       {/* Top Studio Navbar */}
@@ -623,24 +666,42 @@ export default function HomePage() {
                   {status.skill_summary.recommended_next_drill.goal_tip}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={launching || !selectedProductId}
-                onClick={() => {
-                  const drill = status.skill_summary!.recommended_next_drill;
-                  setDifficulty(drill.difficulty);
-                  setSelectedArchetype(drill.archetype_override);
-                  setRecommendedArchetype(drill.archetype_override);
-                  handleStartClick({
-                    archetypeOverride: drill.archetype_override,
-                    difficultyOverride: drill.difficulty,
-                  });
-                }}
-                className="shrink-0 rounded-xl border border-violet-500/40 bg-violet-500/15 px-3.5 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-40"
-              >
-                Practice Recommended Drill →
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={coachBriefingLoading}
+                  onClick={() => void handlePlayCoachBriefing()}
+                  className="shrink-0 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3 py-2 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-40"
+                >
+                  {coachBriefingLoading ? "Briefing..." : "Voice Coach Briefing"}
+                </button>
+                <button
+                  type="button"
+                  disabled={launching || !selectedProductId}
+                  onClick={() => {
+                    const drill = status.skill_summary!.recommended_next_drill;
+                    setDifficulty(drill.difficulty);
+                    setSelectedArchetype(drill.archetype_override);
+                    setRecommendedArchetype(drill.archetype_override);
+                    handleStartClick({
+                      archetypeOverride: drill.archetype_override,
+                      difficultyOverride: drill.difficulty,
+                    });
+                  }}
+                  className="shrink-0 rounded-xl border border-violet-500/40 bg-violet-500/15 px-3.5 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-40"
+                >
+                  Practice Recommended Drill →
+                </button>
+              </div>
             </div>
+            {coachBriefingScript && (
+              <div className="mt-3 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.08] px-3.5 py-2.5 text-xs text-indigo-100">
+                <span className="mr-2 rounded bg-indigo-500/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
+                  Samvaad Coach
+                </span>
+                {coachBriefingScript}
+              </div>
+            )}
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {status.skill_summary.skills.map((sk) => (
                 <div key={sk.key} className="rounded-xl border border-white/[0.06] bg-[#0a0b10]/80 p-2.5">

@@ -4,6 +4,7 @@ import json
 import re
 from app.config import settings
 from app.engines.llm_client import llm_router
+from app.engines.samvaad_agent import build_post_call_voice_agent_handoff
 from app.engines.skill_progression import build_followup_artifacts, build_methodology_scorecard
 from app.models.domain import CustomerWorldState
 from app.models.entities import SessionTurn
@@ -541,7 +542,8 @@ async def generate_coaching_debrief(
     rep_turns = [t for t in turns if t.speaker == "trainee"]
 
     if not rep_turns:
-        return {
+        session_id = str(turns[0].session_id) if turns else ""
+        result = {
             "outcome": final_state.psych.deal_outcome,
             "coaching_flags": final_state.coaching_flags,
             **fallback_sections,
@@ -556,6 +558,13 @@ async def generate_coaching_debrief(
                 ledger_unit_providers=ledger_unit_providers,
             ),
         }
+        result["voice_agent_handoff"] = build_post_call_voice_agent_handoff(
+            result,
+            session_id=session_id,
+            prospect_name=final_state.identity.full_name,
+            language_code=final_state.pinned_voice.language_code,
+        )
+        return result
 
     transcript_lines = [
         f"[Turn {t.turn_index} | {t.speaker.upper()}]: {t.transcript.replace('</call_transcript>', '')}"
@@ -593,7 +602,8 @@ async def generate_coaching_debrief(
         except Exception:
             sections = fallback_sections
 
-    return {
+    session_id = str(turns[0].session_id) if turns else ""
+    result = {
         "outcome": final_state.psych.deal_outcome,
         "coaching_flags": final_state.coaching_flags,
         **sections,
@@ -608,3 +618,10 @@ async def generate_coaching_debrief(
             ledger_unit_providers=ledger_unit_providers,
         ),
     }
+    result["voice_agent_handoff"] = build_post_call_voice_agent_handoff(
+        result,
+        session_id=session_id,
+        prospect_name=final_state.identity.full_name,
+        language_code=final_state.pinned_voice.language_code,
+    )
+    return result

@@ -39,7 +39,11 @@ async def test_samvaad_blueprint_webhook_and_system_status():
         assert bp_res.status_code == 200
         bp = bp_res.json()["blueprint"]
         assert bp["platform"] == "sarvam_voice_agents"
-        assert {t["name"] for t in bp["api_tools"]} == {"get_recommended_drill", "list_playbooks"}
+        assert {t["name"] for t in bp["api_tools"]} == {
+            "get_latest_debrief",
+            "get_recommended_drill",
+            "list_playbooks",
+        }
 
         # Webhook HMAC check
         raw = json.dumps({"tool": "get_recommended_drill"}).encode("utf-8")
@@ -102,3 +106,69 @@ async def test_samvaad_dispatch_blueprint_ready_and_mocked():
             assert r2.status_code == 200
             assert r2.json()["status"] == "dispatched"
             assert r2.json()["agent_id"] == "ag_123"
+
+
+@pytest.mark.asyncio
+async def test_samvaad_core_handoff_latest_debrief_and_coach_briefing():
+    reset_samvaad_cooldown()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
+
+        # Create & end a quick silent_dev session to produce a real debrief + voice_agent_handoff
+        products = (await client.get("/api/products")).json()
+        assert products
+        sess_res = await client.post(
+            "/api/sessions",
+            json={
+                "product_id": products[0]["id"],
+                "language_style": "hinglish",
+                "difficulty": "medium",
+                "voice_strategy": "silent_dev",
+            },
+        )
+        assert sess_res.status_code == 200
+        sid = sess_res.json()["session_id"]
+
+        end_res = await client.post(f"/api/sessions/{sid}/end")
+        assert end_res.status_code == 200
+        debrief = end_res.json()
+        assert "voice_agent_handoff" in debrief
+        handoff = debrief["voice_agent_handoff"]
+        assert handoff["coach_script"]
+        assert set(handoff["webhook_tools"]) == {
+            "get_latest_debrief",
+            "get_recommended_drill",
+            "list_playbooks",
+        }
+
+        # Webhook get_latest_debrief returns real debrief data
+        wh_res = await client.post("/api/voice-agents/webhook", json={"tool": "get_latest_debrief"})
+        assert wh_res.status_code == 200
+        wh = wh_res.json()
+        assert wh["action"] == "get_latest_debrief"
+        assert wh["has_debrief"] is True
+        assert wh["speech_summary"]
+
+        # Studio coach-briefing (silent_dev=True -> 0 paid voice credits)
+        brief_res = await client.post(
+            "/api/voice-agents/coach-briefing",
+            json={"language_code": "hinglish", "silent_dev": True},
+        )
+        assert brief_res.status_code == 200
+        brief = brief_res.json()
+        assert brief["coach_script"]
+        assert brief["recommended_drill"]
+        assert brief["use_browser_speech_fallback"] is True
+
+        # Debrief-scoped coach-briefing
+        brief_debrief = await client.post(
+            "/api/voice-agents/coach-briefing",
+            json={"language_code": "hi-IN", "silent_dev": True, "session_id": sid},
+        )
+        assert brief_debrief.status_code == 200
+        assert brief_debrief.json()["session_id"] == sid
+        assert brief_debrief.json()["use_browser_speech_fallback"] is True
+
+        status = (await client.get("/api/system/status")).json()
+        assert status["sarvam_telemetry"]["voice_agent_events"] >= 3
