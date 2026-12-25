@@ -8,6 +8,7 @@ from app.api.auth import admin_router, auth_router
 from app.api.products import ensure_flagship_playbook_seeded, router as products_router
 from app.api.sessions import router as sessions_router, shutdown_session_runtime
 from app.api.system import router as system_router
+from app.api.voice_agents import router as voice_agents_router
 from app.auth import ensure_default_accounts_seeded
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
@@ -55,6 +56,7 @@ app.include_router(admin_router)
 app.include_router(system_router)
 app.include_router(products_router)
 app.include_router(sessions_router)
+app.include_router(voice_agents_router)
 
 
 @app.get("/health")

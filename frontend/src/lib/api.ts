@@ -98,6 +98,7 @@ export interface SarvamTelemetry {
   translate_requests: number;
   doc_ai_pages: number;
   dictate_requests?: number;
+  voice_agent_events?: number;
 }
 
 export interface DictatedNote {
@@ -236,6 +237,7 @@ export interface SystemStatus {
     translate: string;
     doc_ai?: string;
     dictate?: string;
+    voice_agents?: string;
   };
   supported_languages?: SupportedLanguageOption[];
   archetypes?: ArchetypeOption[];
@@ -825,5 +827,29 @@ export async function dictateDebriefNote(
     body: form,
   });
   if (!res.ok) await throwApiError(res, "Voice dictation failed");
+  return res.json();
+}
+
+export async function fetchSamvaadBlueprint(languageCode: string = "hi-IN"): Promise<{
+  webhook_url: string;
+  playbooks_count: number;
+  blueprint: Record<string, unknown>;
+}> {
+  const res = await apiFetch(
+    `${API_BASE}/api/voice-agents/blueprint?language_code=${encodeURIComponent(languageCode)}`
+  );
+  if (!res.ok) await throwApiError(res, "Failed to load Samvaad blueprint");
+  return res.json();
+}
+
+export async function testSamvaadCoachTool(
+  tool: "get_recommended_drill" | "list_playbooks" | "on_start" = "get_recommended_drill"
+): Promise<{ ok: boolean; action: string; speech_summary?: string; speech_prompt?: string }> {
+  const res = await apiFetch(`${API_BASE}/api/voice-agents/webhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tool }),
+  });
+  if (!res.ok) await throwApiError(res, "Samvaad webhook call failed");
   return res.json();
 }

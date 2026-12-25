@@ -21,7 +21,9 @@ import {
   dictateDebriefNote,
   extractApiError,
   fetchDebriefReport,
+  fetchSamvaadBlueprint,
   fetchSessionState,
+  testSamvaadCoachTool,
   translateDebrief,
 } from "@/lib/api";
 
@@ -295,7 +297,46 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [dictateError, setDictateError] = useState<string | null>(null);
   const [showRawDictationId, setShowRawDictationId] = useState<string | null>(null);
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [samvaadLoading, setSamvaadLoading] = useState<boolean>(false);
+  const [samvaadSummary, setSamvaadSummary] = useState<string | null>(null);
+  const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
   const noteRecorderRef = useRef<MediaRecorder | null>(null);
+
+  async function handleTestSamvaadTool() {
+    setSamvaadLoading(true);
+    try {
+      const res = await testSamvaadCoachTool("get_recommended_drill");
+      setSamvaadSummary(res.speech_summary || res.speech_prompt || "Coach webhook responded OK.");
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              sarvam_stack_used: (prev.sarvam_stack_used || []).map((b) =>
+                b.key === "voice_agents" ? { ...b, active: true } : b
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setSamvaadSummary(err instanceof Error ? err.message : "Could not call Samvaad webhook");
+    } finally {
+      setSamvaadLoading(false);
+    }
+  }
+
+  async function handleCopySamvaadBlueprint() {
+    setSamvaadLoading(true);
+    try {
+      const bp = await fetchSamvaadBlueprint("hi-IN");
+      await navigator.clipboard.writeText(JSON.stringify(bp.blueprint, null, 2));
+      setSamvaadCopied(true);
+      setTimeout(() => setSamvaadCopied(false), 1800);
+    } catch (err) {
+      setSamvaadSummary(err instanceof Error ? err.message : "Could not fetch Samvaad blueprint");
+    } finally {
+      setSamvaadLoading(false);
+    }
+  }
   const noteChunksRef = useRef<Blob[]>([]);
   const actionLockRef = useRef<boolean>(false);
 
@@ -1000,6 +1041,46 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 </div>
               ))}
             </div>
+          )}
+        </section>
+
+        {/* Sarvam Voice Agents (Samvaad) — Coach Webhook & Blueprint */}
+        <section className="animate-fade-up rounded-3xl border border-indigo-500/25 bg-gradient-to-br from-[#121322]/90 to-[#11121a]/90 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Sarvam Voice Agents (Samvaad){" "}
+                <span className="ml-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
+                  Coach Webhook
+                </span>
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                HMAC-verified API tools (<span className="font-mono text-zinc-300">/api/voice-agents/webhook</span>) &amp; ready-to-import Samvaad blueprint for inbound/outbound coach warm-up calls.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={samvaadLoading}
+                onClick={() => void handleTestSamvaadTool()}
+                className="rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/30 disabled:opacity-40"
+              >
+                {samvaadLoading ? "Calling..." : "Test Coach Webhook"}
+              </button>
+              <button
+                type="button"
+                disabled={samvaadLoading}
+                onClick={() => void handleCopySamvaadBlueprint()}
+                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
+              >
+                {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
+              </button>
+            </div>
+          </div>
+          {samvaadSummary && (
+            <p className="mt-3 rounded-xl border border-indigo-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-indigo-100">
+              {samvaadSummary}
+            </p>
           )}
         </section>
 

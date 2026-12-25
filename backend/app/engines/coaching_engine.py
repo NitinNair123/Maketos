@@ -505,6 +505,9 @@ def _compute_sarvam_stack_used(
     dictate_active = any(
         p == "sarvam" and u == "dictate_requests" and n > 0 for p, u, n in ledger
     )
+    voice_agents_active = bool((settings.sarvam_voice_agent_id or "").strip()) or any(
+        p == "sarvam" and u == "voice_agent_events" and n > 0 for p, u, n in ledger
+    )
 
     return [
         {"product": "Sarvam 105B Conversations", "key": "llm", "active": bool(llm_active)},
@@ -515,6 +518,7 @@ def _compute_sarvam_stack_used(
         {"product": "Mayura v1 Translate", "key": "translate", "active": bool(translate_active)},
         {"product": "Document AI (doc-ai/v1)", "key": "doc_ai", "active": bool(doc_ai_active)},
         {"product": "Sarvam Dictate (v2/dictate)", "key": "dictate", "active": bool(dictate_active)},
+        {"product": "Sarvam Voice Agents (Samvaad)", "key": "voice_agents", "active": bool(voice_agents_active)},
     ]
 
 

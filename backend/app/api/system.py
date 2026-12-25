@@ -86,6 +86,7 @@ async def get_system_and_credit_status(
         "translate_requests": telem_map.get(("sarvam", "translate_requests"), (0, 0))[0],
         "doc_ai_pages": telem_map.get(("sarvam", "doc_ai_pages"), (0, 0))[0],
         "dictate_requests": telem_map.get(("sarvam", "dictate_requests"), (0, 0))[0],
+        "voice_agent_events": telem_map.get(("sarvam", "voice_agent_events"), (0, 0))[0],
     }
 
     archetypes = [
@@ -144,6 +145,7 @@ async def get_system_and_credit_status(
             "translate": settings.sarvam_translate_model,
             "doc_ai": "doc-ai/v1",
             "dictate": settings.sarvam_dictate_model,
+            "voice_agents": settings.sarvam_voice_agent_id.strip() or "samvaad-webhook-v1",
         },
         "supported_languages": list_supported_languages_public(),
         "archetypes": archetypes,

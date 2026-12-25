@@ -1,0 +1,158 @@
+"""Sarvam Voice Agents (Samvaad) Integration Engine.
+
+Provides:
+- HMAC-SHA256 webhook signature verification for Samvaad API tools & lifecycle hooks.
+- Ready-to-import Samvaad agent blueprint generation (instructions, greeting, voices, webhook tools).
+- Outbound / custom Samvaad agent session dispatch with 60s failure cooldown.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import time
+
+from app.config import settings
+from app.http_pool import get_shared_http_client
+
+logger = logging.getLogger(__name__)
+
+_COOLDOWN_S = 60.0
+_cooldown_until: float = 0.0
+
+
+def reset_samvaad_cooldown() -> None:
+    global _cooldown_until
+    _cooldown_until = 0.0
+
+
+def verify_samvaad_signature(raw_body: bytes, signature_header: str | None) -> bool:
+    """Verify HMAC-SHA256 webhook signature when SARVAM_VOICE_AGENT_WEBHOOK_SECRET is configured."""
+    secret = (settings.sarvam_voice_agent_webhook_secret or "").strip()
+    if not secret:
+        return True
+    if not signature_header:
+        return False
+    provided = signature_header.strip()
+    if provided.lower().startswith("sha256="):
+        provided = provided[7:].strip()
+    expected = hmac.new(secret.encode("utf-8"), raw_body or b"", hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.lower(), provided.lower())
+
+
+def build_samvaad_agent_blueprint(
+    webhook_url: str,
+    skill_summary: dict | None = None,
+    playbooks: list[dict] | None = None,
+    language_code: str = "hi-IN",
+) -> dict:
+    """Build a ready-to-import Sarvam Voice Agent (Samvaad) blueprint linked to PitchCraft's webhook tools."""
+    summary = skill_summary or {}
+    rec = summary.get("recommended_drill") or {}
+    weakest_label = rec.get("skill_label") or "Discovery & Listening"
+    playbook_names = [p.get("name", "") for p in (playbooks or [])[:5] if p.get("name")]
+    pb_text = ", ".join(playbook_names) if playbook_names else "RankBoost Live, FlowSync Ops CRM, ShieldPay Smart POS"
+
+    return {
+        "name": "PitchCraft Coach Agent (Samvaad)",
+        "platform": "sarvam_voice_agents",
+        "language_code": language_code,
+        "stt_model": settings.sarvam_stt_model,
+        "tts_model": settings.sarvam_tts_model,
+        "llm_model": settings.sarvam_llm_model,
+        "greeting": (
+            "Namaste! Main PitchCraft Coach bol raha hoon. "
+            "Aapki pichhli sales call dekh kar bataun ki aaj kaunsa skill practice karna hai?"
+        ),
+        "instructions": (
+            "You are the PitchCraft Voice Coach on Sarvam Voice Agents (Samvaad). "
+            "You warm up Indian sales reps over a short phone/web call in Hinglish, English, or regional languages. "
+            f"Their current focus skill is {weakest_label}. Available playbooks: {pb_text}. "
+            "Always call the `get_recommended_drill` tool before recommending a drill, and `list_playbooks` if they ask what products exist. "
+            "Keep replies crisp (1-2 spoken sentences) and encouraging."
+        ),
+        "lifecycle_hooks": {
+            "on_start": {"url": webhook_url, "method": "POST", "body": {"event": "on_start"}},
+            "on_end": {"url": webhook_url, "method": "POST", "body": {"event": "on_end"}},
+        },
+        "api_tools": [
+            {
+                "name": "get_recommended_drill",
+                "description": "Fetch the sales rep's weakest skill and next recommended practice drill from PitchCraft.",
+                "url": webhook_url,
+                "method": "POST",
+                "trigger": "ai_decides",
+                "payload_example": {"tool": "get_recommended_drill"},
+            },
+            {
+                "name": "list_playbooks",
+                "description": "List available product sales playbooks inside PitchCraft.",
+                "url": webhook_url,
+                "method": "POST",
+                "trigger": "ai_decides",
+                "payload_example": {"tool": "list_playbooks"},
+            },
+        ],
+        "agent_id_configured": bool((settings.sarvam_voice_agent_id or "").strip()),
+        "webhook_secret_configured": bool((settings.sarvam_voice_agent_webhook_secret or "").strip()),
+    }
+
+
+async def dispatch_samvaad_agent_session(
+    agent_id: str | None,
+    target_ref: str,
+    metadata: dict | None = None,
+) -> dict:
+    """Trigger a live Samvaad Voice Agent session when agent_id & API key are configured."""
+    global _cooldown_until
+    resolved_id = (agent_id or settings.sarvam_voice_agent_id or "").strip()
+    api_key = (settings.sarvam_api_key or "").strip()
+    if not resolved_id or not api_key:
+        return {
+            "status": "blueprint_ready",
+            "provider": "samvaad_blueprint",
+            "agent_id": resolved_id or None,
+            "message": "Set SARVAM_VOICE_AGENT_ID in .env after creating the agent at apps.sarvam.ai to launch outbound calls.",
+        }
+    if time.monotonic() < _cooldown_until:
+        return {
+            "status": "cooldown",
+            "provider": "samvaad_blueprint",
+            "agent_id": resolved_id,
+            "message": "Samvaad API temporarily in cooldown; try again shortly.",
+        }
+
+    url = f"{settings.sarvam_voice_agent_base_url.rstrip('/')}/agents/{resolved_id}/sessions"
+    try:
+        client = get_shared_http_client()
+        resp = await client.post(
+            url,
+            headers={"api-subscription-key": api_key, "Content-Type": "application/json"},
+            json={"target": target_ref, "metadata": metadata or {}},
+            timeout=15.0,
+        )
+        if resp.status_code in (401, 403, 429):
+            _cooldown_until = time.monotonic() + _COOLDOWN_S
+            logger.warning("Samvaad dispatch returned HTTP %s; entering 60s cooldown", resp.status_code)
+            return {
+                "status": "provider_error",
+                "http_status": resp.status_code,
+                "provider": "samvaad_voice_agents",
+                "agent_id": resolved_id,
+            }
+        resp.raise_for_status()
+        return {
+            "status": "dispatched",
+            "provider": "samvaad_voice_agents",
+            "agent_id": resolved_id,
+            "data": resp.json(),
+        }
+    except Exception as exc:
+        logger.warning("Samvaad dispatch failed: %s", exc)
+        return {
+            "status": "provider_error",
+            "provider": "samvaad_voice_agents",
+            "agent_id": resolved_id,
+            "message": str(exc)[:180],
+        }
