@@ -511,9 +511,19 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
   if (loading || !report) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center gap-3 p-12 text-center">
-        <span className="h-6 w-6 animate-spin rounded-full border-2 border-violet-500/30 border-t-violet-400" />
-        <p className="text-sm text-zinc-400">Analyzing conversation against hidden customer psychology...</p>
+      <main className="mx-auto max-w-5xl space-y-6 px-5 pt-10 pb-16" aria-busy="true" aria-label="Loading coaching debrief">
+        <div className="flex items-center justify-between">
+          <div className="h-5 w-44 animate-pulse rounded-lg bg-white/[0.08]" />
+          <div className="h-9 w-32 animate-pulse rounded-xl bg-white/[0.08]" />
+        </div>
+        <div className="h-28 animate-pulse rounded-3xl border border-white/[0.06] bg-white/[0.04]" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.04]" />
+          ))}
+        </div>
+        <div className="h-56 animate-pulse rounded-3xl border border-white/[0.06] bg-white/[0.04]" />
+        <p className="text-center text-xs text-zinc-500">Analyzing conversation against hidden customer psychology...</p>
       </main>
     );
   }

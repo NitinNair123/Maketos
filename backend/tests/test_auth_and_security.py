@@ -23,7 +23,7 @@ from tests.auth_helpers import ensure_seeded_accounts, login_as_admin, login_as_
 def test_password_hashing_and_constant_time_verify():
     pw = "SuperStrong!Pass99"
     hashed = hash_password(pw)
-    assert hashed.startswith("pbkdf2_sha256$")
+    assert hashed.startswith("$argon2id$")
     assert verify_password(pw, hashed) is True
     assert verify_password("wrong", hashed) is False
     assert verify_password("", hashed) is False
