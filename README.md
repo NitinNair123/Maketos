@@ -67,6 +67,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
    - Try slashing price immediately (e.g., *"Take it for ₹15,000 today"*) — watch trust drop and the close gate stay locked.
    - Try interrupting mid-sentence — polite clarifications stay calm, abrupt cuts lower patience.
    - Observe SSE token streaming with speculative micro-pause pre-warming (`TTFA ~130–260ms` in live browser QA).
+   - Expand **Share Doc (RAG)** in the sidebar, upload a brochure/pricing sheet (`.pdf` or `.txt`), speak a matching or contradictory claim aloud, and watch the live **`Doc Verified ✓`** / **`Doc Mismatch ⚠`** check.
 5. Click **End Call** to open the **4-Part Behind-the-Curtain Debrief (`/debrief/[sessionId]`)**:
    - Inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, and the *Claim vs. Hidden Reality* diff table + psychology trajectory chart.
    - Translate the coaching report in 1 click across **9 Indian languages** via **Sarvam Mayura v1** (cached per language after the first click).
@@ -202,5 +203,5 @@ npm run typecheck
 ---
 
 ## Roadmap & License
-- Shipped & upcoming milestones (Auth shipped; In-call RAG document sharing and UI refresh next): see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Shipped & upcoming milestones (Auth & In-call RAG shipped; UI refresh next): see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Licensed under the [MIT License](LICENSE).

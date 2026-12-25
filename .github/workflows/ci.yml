@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   backend-tests:
     name: Backend Tests & Calibration Guardrails
@@ -14,8 +17,14 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Check out repository (SHA-256 safe)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          rm -rf .git
+          REF="${{ github.head_ref || github.ref_name }}"
+          git clone --depth 1 --branch "$REF" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+          git checkout "${{ github.sha }}" 2>/dev/null || true
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -45,8 +54,14 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - name: Check out repository (SHA-256 safe)
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: |
+          rm -rf .git
+          REF="${{ github.head_ref || github.ref_name }}"
+          git clone --depth 1 --branch "$REF" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+          git checkout "${{ github.sha }}" 2>/dev/null || true
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
