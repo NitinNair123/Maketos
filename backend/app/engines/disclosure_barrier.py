@@ -210,7 +210,8 @@ def compile_disclosure_policy(
         closing_perm = (
             f"STRICT SYSTEM RULE: You are FORBIDDEN from agreeing to buy, confirming enrollment/order, "
             f"or asking for a payment link on this turn because {reason_clause}. "
-            "Push back naturally, stay true to your speaking style, ask a pointed question, or ask for time."
+            "Stay true to your speaking style: if they pitch or try to close, push back naturally, ask a pointed question, or ask for time; "
+            "if they are making brief small talk or answering a question, respond naturally like a real human and steer back to the call."
         )
     else:
         closing_perm = (

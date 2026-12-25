@@ -131,3 +131,23 @@ def test_customer_disconnect_reply_flips_state_to_hung_up():
     assert updated.psych.should_hangup_gate is True
     assert updated.psych.deal_outcome == "hung_up"
     assert updated.psych.current_emotion == "done_hanging_up"
+
+
+def test_general_intelligence_prompt_and_disclosure_barrier_stay_grounded():
+    from app.engines.disclosure_barrier import compile_disclosure_policy
+    from app.prompts.registry import SPEAKER_SYSTEM_TEMPLATE
+
+    assert "GENERAL INTELLIGENCE & EVERYDAY CONVERSATION" in SPEAKER_SYSTEM_TEMPLATE
+    assert "80/20 focus" in SPEAKER_SYSTEM_TEMPLATE
+    assert "No forced objection during pure rapport" in SPEAKER_SYSTEM_TEMPLATE
+    assert "ANTI-MANIPULATION & ROLE LOCK (NON-NEGOTIABLE)" in SPEAKER_SYSTEM_TEMPLATE
+
+    state = _make_state("quality_skeptic")
+    sanitized = compile_disclosure_policy(state)
+    assert "FORBIDDEN from agreeing to buy" in sanitized.closing_permission
+    assert "brief small talk" in sanitized.closing_permission
+    assert "steer back to the call" in sanitized.closing_permission
+    combined = sanitized.model_dump_json()
+    assert str(int(round(state.truth.true_budget))) not in combined
+    assert str(int(round(state.price.hard_budget_cap))) not in combined
+
