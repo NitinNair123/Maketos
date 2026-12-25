@@ -170,12 +170,14 @@ async def extract_product_fields_from_document(doc_text: str, filename: str) -> 
         "main_competitor_name (str), main_competitor_price (number or null). "
         "Do not invent facts not present in the document; use null for missing competitor price."
     )
+    tf_model = settings.sarvam_token_factory_model.strip() if settings.sarvam_api_key.strip() else None
     raw, provider, _ = await llm_router.generate(
         system_prompt=sys_prompt,
         messages=[{"role": "user", "content": snippet}],
         json_mode=True,
         max_tokens=360,
         temperature=0.1,
+        model_override=tf_model,
     )
     if provider == "local_rule_fallback":
         return base, provider

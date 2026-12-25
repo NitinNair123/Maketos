@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # LLM Keys & Routing (Sarvam 105B Primary for Hackathon + Groq/Gemini Fallback)
     llm_primary_provider: str = "sarvam"  # sarvam | groq | gemini
     sarvam_llm_model: str = "sarvam-105b-conversations"
+    sarvam_token_factory_model: str = "glm5.3-flash"
     sarvam_prism_model: str = "sarvam-prism"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"

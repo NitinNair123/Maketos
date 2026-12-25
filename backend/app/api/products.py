@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import enforce_custom_product_quota, get_current_user, is_admin_user
+from app.config import settings
 from app.database import get_db
 from app.engines.document_ai import extract_product_fields_from_document, parse_document_with_sarvam
 from app.engines.llm_client import llm_router
@@ -212,12 +213,14 @@ async def generate_product_onboarding_questions(
         f"Description: {clean_desc}"
     )
 
+    tf_model = settings.sarvam_token_factory_model.strip() if settings.sarvam_api_key.strip() else None
     raw, provider, _ = await llm_router.generate(
         system_prompt=sys_prompt,
         messages=[{"role": "user", "content": user_msg}],
         json_mode=True,
         max_tokens=520,
         temperature=0.35,
+        model_override=tf_model,
     )
     if provider != "local_rule_fallback":
         await log_credit_usage(db, provider, "turns", 1, user_id=current_user.id)

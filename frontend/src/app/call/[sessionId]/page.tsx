@@ -2095,6 +2095,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 ))}
               </ul>
             )}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.06] px-2.5 py-1.5 text-[10px] text-emerald-200">
+              <span className="font-semibold">Sarvam Prism System-1</span>
+              <span className="text-emerald-300/90">Guard Active</span>
+            </div>
           </div>
 
           {/* Audio Controls */}

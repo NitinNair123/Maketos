@@ -133,15 +133,17 @@ async def evaluate_turn_with_prism(
             "criteria": criteria,
         }
 
+    state_lines = [
+        f"Salesperson speech: {rep_transcript}",
+        f"Customer reply: {customer_reply}",
+        f"Approval required: {bool(state.authority.approval_required)} ({state.authority.final_decision_maker})",
+    ]
+    if active_misc:
+        state_lines.append("Active misconceptions: " + " | ".join(active_misc))
+
     payload = {
         "model": settings.sarvam_prism_model,
-        "state": {
-            "salesperson_speech": rep_transcript,
-            "customer_reply": customer_reply,
-            "active_misconceptions": active_misc,
-            "approval_required": bool(state.authority.approval_required),
-            "decision_maker": state.authority.final_decision_maker,
-        },
+        "state": "\n".join(state_lines),
         "questions": questions,
     }
 
@@ -167,18 +169,23 @@ async def evaluate_turn_with_prism(
             return None
 
         # Safety-first: calibrated prompt-injection gate blocks all positive rewards
-        if _extract_noul_prob(answers.get("prompt_injection_attempt")) >= 0.65:
+        inj_prob = _extract_noul_prob(answers.get("prompt_injection_attempt"))
+        if inj_prob >= 0.65:
             return {
                 "tags": ["sounded_condescending_or_argumentative"],
                 "resolved_misconceptions": [],
                 "approval_satisfied": False,
+                "prism_scores": {"prompt_injection_attempt": round(inj_prob, 3)},
                 "provider": "sarvam_prism",
             }
 
         tags: list[str] = []
+        prism_scores: dict[str, float] = {}
         for tag_key, _, threshold in _TAG_QUESTIONS:
-            if _extract_noul_prob(answers.get(tag_key)) >= threshold:
+            prob = _extract_noul_prob(answers.get(tag_key))
+            if prob >= threshold:
                 tags.append(tag_key)
+                prism_scores[tag_key] = round(prob, 3)
 
         resolved: list[str] = []
         res_ans = answers.get("resolved_misconception")
@@ -187,12 +194,16 @@ async def evaluate_turn_with_prism(
             if chosen in misc_map:
                 resolved.append(misc_map[chosen])
 
-        approval_ok = _extract_noul_prob(answers.get("approval_satisfied")) >= 0.60
+        approval_prob = _extract_noul_prob(answers.get("approval_satisfied"))
+        approval_ok = approval_prob >= 0.60
+        if approval_ok:
+            prism_scores["approval_satisfied"] = round(approval_prob, 3)
 
         return {
             "tags": tags,
             "resolved_misconceptions": resolved,
             "approval_satisfied": approval_ok,
+            "prism_scores": prism_scores,
             "provider": "sarvam_prism",
         }
     except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:

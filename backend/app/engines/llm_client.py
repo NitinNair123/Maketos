@@ -75,7 +75,7 @@ class LLMRouter:
                         json_mode=json_mode,
                         max_tokens=max_tokens,
                         temperature=temperature,
-                        model_override=None,
+                        model_override=model_override,
                     )
                     if json_mode:
                         text = self._strip_json_fences(text)

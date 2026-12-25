@@ -124,7 +124,8 @@ export default function HomePage() {
     setLoadingInitial(true);
     setErrorMsg(null);
     try {
-      const [sys, prods] = await Promise.all([fetchSystemStatus(), fetchProducts()]);
+      const sys = await fetchSystemStatus();
+      const prods = await fetchProducts();
       setStatus(sys);
       setProducts(prods);
       setSelectedProductId((prev) => (prev && prods.some((p) => p.id === prev) ? prev : prods[0]?.id || ""));
@@ -1050,6 +1051,32 @@ export default function HomePage() {
             </div>
           </section>
         </div>
+
+        {/* Live 7-Product Sarvam AI Stack Strip */}
+        <section
+          aria-label="Active Sarvam AI products"
+          className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.07] bg-[#12131c]/80 px-4 py-3 text-[11px]"
+        >
+          <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
+            Sarvam AI Stack · 7 Active
+          </span>
+          {[
+            "105B Conversations",
+            "Token Factory (glm5.3-flash)",
+            "Prism System-1",
+            "Saaras v4 STT",
+            "Bulbul TTS",
+            "Mayura v1 Translate",
+            "Document AI",
+          ].map((item) => (
+            <span
+              key={item}
+              className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
+            >
+              {item}
+            </span>
+          ))}
+        </section>
       </main>
 
       {/* Modal 1: Add Custom Product (Quick Form + AI Guided 3-4 Qs) */}

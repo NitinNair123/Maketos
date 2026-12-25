@@ -2,6 +2,7 @@
 
 import json
 import re
+from app.config import settings
 from app.engines.llm_client import llm_router
 from app.models.domain import CustomerWorldState
 from app.models.entities import SessionTurn
@@ -469,12 +470,14 @@ async def generate_coaching_debrief(
         f"<call_transcript>\n" + "\n".join(transcript_lines) + "\n</call_transcript>"
     )
 
+    tf_model = settings.sarvam_token_factory_model.strip() if settings.sarvam_api_key.strip() else None
     raw, provider, _ = await llm_router.generate(
         system_prompt=COACHING_DEBRIEF_SYSTEM_TEMPLATE,
         messages=[{"role": "user", "content": llm_context}],
         json_mode=True,
         max_tokens=1100,
         temperature=0.2,
+        model_override=tf_model,
     )
     if provider_out is not None:
         provider_out.append(provider)
