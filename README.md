@@ -8,7 +8,7 @@
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 > **Sarvam AI Year-End Hackathon · Resolution 04: "Learn a New Skill"**  
-> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
+> Practice real-world sales, objection handling, and negotiation across **10 official Indian languages + Hinglish & English (12 modes)** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
 
 ---
 
@@ -17,7 +17,7 @@
 - **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
 - **Demo Video:** https://drive.google.com/file/d/19vq05didBexyYuMUiSWXIDxFCZ9BleDb/view?usp=sharing
 - **Health / Readiness:** https://pitchcraft.rezyona.cv/health/ready
-- **Guest Account (Limited, Quota-Protected):**
+- **1-Click Guest Access:** Click **"Try Demo Account (1-Click Guest)"** on `/login` — or sign in manually with:
   - **Username:** `demo`
   - **Password:** `Demo-PIXKhckN14ullT3T`
   - **Enforced Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max · `100`-credit Sarvam auto-lock safety cap.
@@ -27,10 +27,10 @@
 
 ## Visual Tour
 
-### 1. Studio — 10 Indian Languages + English, 5-Skill Mastery & Playbook Setup
-All **10 Indian languages + English** are visibly selectable right on the Studio dashboard, alongside the **5-Skill Sales Mastery Matrix**, **Expressive / Fast** TTS mode toggle, and **Sarvam Document AI** brochure uploader inside *Add Your Product*.
+### 1. Studio — 10 Official Indian Languages + Hinglish & English, 5-Skill Mastery & Playbook Setup
+All **10 official Indian languages** (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, `Odia`) plus **Hinglish** and **English (India)** are visibly selectable right on the Studio dashboard, alongside the **5-Skill Sales Mastery Matrix**, **Expressive / Fast** TTS mode toggle, and **Sarvam Document AI** brochure uploader inside *Add Your Product*.
 
-![PitchCraft Studio Dashboard with 11 Visible Languages](docs/screenshots/studio-languages.png)
+![PitchCraft Studio Dashboard with All Languages](docs/screenshots/studio-languages.png)
 
 ### 2. Live Call Stage — Autonomous Buyer, Coach Whisper & Two-Way Barge-In
 Real-time SSE streaming with speculative micro-pause pre-warming (`TTFA ~130–260ms`), qualitative **Coach Whisper**, CRM Lead Info rail with **Self-Memory Active**, and live 12-state mood tracking.
@@ -61,8 +61,8 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 
 ## 2-Minute Judge Walkthrough
 
-1. Sign in at **https://pitchcraft.rezyona.cv/login** using `demo` / `Demo-PIXKhckN14ullT3T`.
-2. On **Studio (`/`)**, inspect the **5-Skill Mastery Matrix**, pick a language (e.g., **Hinglish**, **Hindi**, **Tamil**, or **English**), toggle **Expressive** vs **Fast** TTS mode, and choose the built-in **RankBoost Live (₹25,000)** playbook (or create a custom product).
+1. Go to **https://pitchcraft.rezyona.cv/login** and click **"Try Demo Account (1-Click Guest)"** (or enter `demo` / `Demo-PIXKhckN14ullT3T`).
+2. On **Studio (`/`)**, inspect the **5-Skill Mastery Matrix**, pick a language (e.g., **Hinglish**, **Hindi**, **Tamil**, **Odia**, or **English**), toggle **Expressive** vs **Fast** TTS mode, and choose the built-in **RankBoost Live (₹25,000)** playbook (or create a custom product).
 3. Click **Start Voice Call** (select **Browser 0 API credits** for instant free testing, or **Sarvam AI** for live voice within the guest quota).
 4. During the **Live Call (`/call/[sessionId]`)**:
    - Notice the buyer starts guarded with a pinned voice, hidden budget, and live **Coach Whisper**.
@@ -72,7 +72,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
    - Expand **Share Doc (RAG)** in the sidebar, upload a brochure/pricing sheet (`.pdf` or `.txt`), speak a matching or contradictory claim aloud, and watch the live **`Doc Verified ✓`** / **`Doc Mismatch ⚠`** check.
 5. Click **End Call** to open the **4-Part Behind-the-Curtain Debrief (`/debrief/[sessionId]`)**:
    - Inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, and the *Claim vs. Hidden Reality* diff table + psychology trajectory chart.
-   - Translate the coaching report in 1 click across **9 Indian languages** via **Sarvam Mayura v1** (cached per language after the first click).
+   - Translate the coaching report in 1 click across **10 official Indian languages** (including Odia) via **Sarvam Mayura v1** (cached per language after the first click).
    - Test **Retry from any turn** (isolated practice branch) or **Follow-Up Call (3 Days Later)** (cross-call memory).
    - Click **Delete Session → Delete Permanently** to verify 1-click DPDP purge (`404`).
 
@@ -91,9 +91,9 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 | **Conversational Brain (LLM)** | `sarvam-105b-conversations` | Primary real-time prospect dialogue with SSE token streaming and Groq/Gemini/offline fallback |
 | **Inference Stack (Token Factory)** | `POST /v2/chat/completions` | High-throughput India-hosted inference with `x-session-affinity` prompt KV caching |
 | **System-1 Evaluator (Sarvam Prism)** | `sarvam-prism` (`POST /v2/systemone`) | Calibrated `noul`/`choice` probabilities for turn-by-turn sales rubric scoring, objection resolution, stakeholder alignment & prompt-injection defense ([`prism_evaluator.py`](backend/app/engines/prism_evaluator.py)) |
-| **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 11 Indian languages with `ffmpeg` 16 kHz mono WAV normalization and dynamic `keyterms` |
+| **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 12 language modes (10 official Indian + Hinglish & English) with `ffmpeg` 16 kHz mono WAV normalization and dynamic `keyterms` |
 | **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`), parallel ordered FIFO audio chunking, and 60s failure cooldowns |
-| **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages, cached per session/language |
+| **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 10 official Indian languages, cached per session/language |
 | **Document AI** | `doc-ai/v1` (`POST /doc-ai/v1/job/parse`) | Parse uploaded PDF brochures, images, or pricing sheets into structured Markdown to auto-fill custom product playbooks ([`document_ai.py`](backend/app/engines/document_ai.py)) |
 
 > **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call.
@@ -134,7 +134,7 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 
 ```mermaid
 flowchart LR
-    Mic["Trainee Mic (Tap / Hold / Auto)<br/>11 Indian Languages + Hinglish"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>ffmpeg 16kHz WAV + codemix"]
+    Mic["Trainee Mic (Tap / Hold / Auto)<br/>10 Indian Langs + Hinglish & English"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>ffmpeg 16kHz WAV + codemix"]
     STT -->|"transcript"| Gate["Sync Offer Parser & Gates (<5ms)<br/>+ ConvictionFlags & Mood Gradient"]
     Gate -->|"sanitized prompt +<br/>x-session-affinity"| LLM["Sarvam 105B Conversations<br/>SSE Streaming + Speculation"]
     LLM -->|"sentence chunks"| TTS["Sarvam Bulbul TTS<br/>(Latest TTS / v4-flash / v3)<br/>FIFO Pipelining + Prosody"]
@@ -155,7 +155,7 @@ Copy `.env.example` to `.env` at the repo root and add your keys:
 ```powershell
 Copy-Item .env.example .env
 ```
-- `SARVAM_API_KEY` — Enables `sarvam-105b-conversations`, `saaras:v4`, `bulbul:v4-flash`, and `mayura:v1`.
+- `SARVAM_API_KEY` — Enables all 7 Sarvam products (`sarvam-105b-conversations`, Token Factory `v2/chat/completions`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, and Document AI `doc-ai/v1`).
 - Optional: `GEMINI_API_KEY` / `GROQ_API_KEY` (LLM fallback), `ELEVENLABS_API_KEY` (optional voice fallback).
 - *(Works out of the box with 0-credit Browser Voice & deterministic fallback even without API keys.)*
 
