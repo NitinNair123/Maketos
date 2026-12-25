@@ -8,6 +8,7 @@ from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
 from app.engines.pricing_decision import evaluate_pricing_and_gates
+from app.engines.prism_evaluator import evaluate_turn_with_prism
 from app.engines.rubric_scorer import apply_bounded_rubric_update, heuristic_rubric_fallback
 from app.models.domain import CustomerWorldState
 from app.prompts.registry import RUBRIC_JUDGE_SYSTEM_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
@@ -388,6 +389,19 @@ async def evaluate_rubric_delta(
             approval_satisfied=False,
             new_self_fact=None,
         )
+
+    # Fast System-1 evaluation via Sarvam Prism (POST /v2/systemone) when configured
+    if settings.sarvam_api_key.strip():
+        prism_res = await evaluate_turn_with_prism(state, rep_transcript, customer_reply)
+        if prism_res is not None:
+            return RubricDeltaResult(
+                tags=prism_res["tags"],
+                resolved_misconceptions=prism_res["resolved_misconceptions"],
+                new_customer_claim=None,
+                approval_satisfied=bool(prism_res["approval_satisfied"]),
+                new_self_fact=None,
+                provider="sarvam_prism",
+            )
 
     safe_rep = rep_transcript.replace("</salesperson_speech>", "")
     safe_cust = customer_reply.replace("</customer_reply>", "")

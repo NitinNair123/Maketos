@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     # LLM Keys & Routing (Sarvam 105B Primary for Hackathon + Groq/Gemini Fallback)
     llm_primary_provider: str = "sarvam"  # sarvam | groq | gemini
     sarvam_llm_model: str = "sarvam-105b-conversations"
+    sarvam_prism_model: str = "sarvam-prism"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     gemini_rubric_model: str = ""  # Optional lighter/faster model for async rubric judge; defaults to gemini_model

@@ -1,9 +1,9 @@
 # PitchCraft — Voice-First AI Sales & Negotiation Coach
 
-![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-105B_%7C_Saaras_v4_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI-6366f1)
+![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-7_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-68%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-73%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -47,11 +47,11 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 
 | Category | Rule | Points | Evidence / Proof |
 | :--- | :--- | :---: | :--- |
-| **Sarvam Products (5 integrated)** | `10` × first 3, `+5` each extra | **40** | `sarvam-105b-conversations` (LLM), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), **`doc-ai/v1` (Document AI)** — all wired in backend & UI ([`system.py`](backend/app/api/system.py), [`products.py`](backend/app/api/products.py), [`sarvam_provider.py`](backend/app/voice/sarvam_provider.py), [`document_ai.py`](backend/app/engines/document_ai.py)). |
+| **Sarvam Products (7 integrated)** | `10` × first 3, `+5` each extra | **50** | `sarvam-105b-conversations` (LLM), **`Token Factory`** (`v2/chat/completions` + KV caching), **`sarvam-prism`** (`POST /v2/systemone` System-1 evaluator & injection guard), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), `doc-ai/v1` (Document AI) — all wired in backend & UI ([`system.py`](backend/app/api/system.py), [`prism_evaluator.py`](backend/app/engines/prism_evaluator.py), [`document_ai.py`](backend/app/engines/document_ai.py), [`sarvam_provider.py`](backend/app/voice/sarvam_provider.py)). |
 | **Indian Languages** | `2` each, up to `10` languages | **20** | **10 Indian languages + English** visibly displayed & functional end-to-end (`Hinglish`, `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi` + `English`) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
 | **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with readiness probe at `/health/ready` (`database: "ok"`) and public `demo` guest account. |
 | **Clear README** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, and local quick-start commands. |
-| **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **In-Call RAG document sharing & vocal claim verification** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, **68 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 100-credit auto-lock). |
+| **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **Sarvam Prism System-1 evaluation & injection defense**, **In-Call RAG document sharing & vocal claim verification** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, **73 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 1-click demo login, 100-credit auto-lock). |
 
 
 
@@ -86,7 +86,9 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 
 | Layer | Sarvam Model / API | How PitchCraft Uses It |
 | :--- | :--- | :--- |
-| **Conversational Brain (LLM)** | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Primary real-time prospect dialogue with SSE token streaming, `x-session-affinity` prompt caching, and Groq/Gemini/offline fallback |
+| **Conversational Brain (LLM)** | `sarvam-105b-conversations` | Primary real-time prospect dialogue with SSE token streaming and Groq/Gemini/offline fallback |
+| **Inference Stack (Token Factory)** | `POST /v2/chat/completions` | High-throughput India-hosted inference with `x-session-affinity` prompt KV caching |
+| **System-1 Evaluator (Sarvam Prism)** | `sarvam-prism` (`POST /v2/systemone`) | Calibrated `noul`/`choice` probabilities for turn-by-turn sales rubric scoring, objection resolution, stakeholder alignment & prompt-injection defense ([`prism_evaluator.py`](backend/app/engines/prism_evaluator.py)) |
 | **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 11 Indian languages with `ffmpeg` 16 kHz mono WAV normalization and dynamic `keyterms` |
 | **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`), parallel ordered FIFO audio chunking, and 60s failure cooldowns |
 | **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages, cached per session/language |
@@ -139,6 +141,7 @@ flowchart LR
     Debrief -->|"cached translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
     Doc["PDF Brochure / Pricing Sheet"] -->|"parse job"| DocAI["Sarvam Document AI<br/>doc-ai/v1"]
     DocAI -->|"verified facts"| Gate
+    Gate -.->|"async eval + safety"| Prism["Sarvam Prism<br/>POST /v2/systemone"]
 ```
 
 ---
@@ -177,7 +180,7 @@ Open **http://localhost:3000** in Chrome or Edge.
 Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
 ```powershell
-# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, In-Call RAG, calibration & Sarvam stack suite (68 tests)
+# Full backend unit, auth/RBAC, security, Prism, streaming, memory, Document AI, In-Call RAG, calibration & Sarvam stack suite (73 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 

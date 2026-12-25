@@ -88,6 +88,8 @@ async def get_system_and_credit_status(
         },
         "sarvam_models": {
             "llm": settings.sarvam_llm_model,
+            "prism": settings.sarvam_prism_model,
+            "token_factory": "v2/chat/completions",
             "stt": settings.sarvam_stt_model,
             "tts": settings.sarvam_tts_model,
             "tts_beta_active": bool((settings.sarvam_tts_beta_model or "").strip()),

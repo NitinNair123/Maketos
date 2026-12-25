@@ -132,6 +132,8 @@ export interface SystemStatus {
   };
   sarvam_models?: {
     llm: string;
+    prism?: string;
+    token_factory?: string;
     stt: string;
     tts: string;
     tts_beta_active?: boolean;
