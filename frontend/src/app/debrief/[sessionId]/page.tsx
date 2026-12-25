@@ -4,12 +4,20 @@ import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  API_BASE,
+  FollowUpArtifacts,
+  LanguageKey,
+  MethodologyScorecard,
   PersonaSelfMemory,
+  RagAuditSummary,
+  SarvamStackBadge,
   SessionStateResponse,
   TranslatedDebriefResponse,
+  apiFetch,
   createBranchSession,
   createFollowUpSession,
   deleteSession,
+  extractApiError,
   fetchDebriefReport,
   fetchSessionState,
   translateDebrief,
@@ -54,6 +62,9 @@ interface DebriefData {
     why_it_works: string;
   }[];
   earned_achievements: { id: string; title: string; reason: string }[];
+  methodology_scorecard?: MethodologyScorecard;
+  followup_artifacts?: FollowUpArtifacts;
+  sarvam_stack_used?: SarvamStackBadge[];
   behind_the_curtain: {
     customer_archetype_revealed: string;
     convertibility_truth: string;
@@ -88,6 +99,7 @@ interface DebriefData {
     };
     persona_self_memory?: PersonaSelfMemory;
     turn_by_turn_trajectory?: TrajectoryPoint[];
+    rag_audit?: RagAuditSummary;
   };
 }
 
@@ -265,8 +277,11 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [deleting, setDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [launchingFollowUp, setLaunchingFollowUp] = useState<boolean>(false);
+  const [launchingDrill, setLaunchingDrill] = useState<boolean>(false);
   const [branchingTurn, setBranchingTurn] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [recapTab, setRecapTab] = useState<"whatsapp" | "email">("whatsapp");
+  const [copiedRecap, setCopiedRecap] = useState<boolean>(false);
   const [translateLang, setTranslateLang] = useState<string>("hi-IN");
   const [translating, setTranslating] = useState<boolean>(false);
   const [translatedDebrief, setTranslatedDebrief] = useState<TranslatedDebriefResponse | null>(null);
@@ -369,6 +384,70 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
       );
       actionLockRef.current = false;
       setLaunchingFollowUp(false);
+    }
+  }
+
+  async function handleStartRecommendedDrill() {
+    if (actionLockRef.current || !report?.followup_artifacts?.recommended_drill) return;
+    const drill = report.followup_artifacts.recommended_drill;
+    const productId = sessionDetails?.product?.id;
+    if (!productId) {
+      router.push(
+        `/?drill_archetype=${encodeURIComponent(drill.archetype_override)}&drill_difficulty=${encodeURIComponent(
+          drill.difficulty
+        )}`
+      );
+      return;
+    }
+
+    actionLockRef.current = true;
+    setLaunchingDrill(true);
+    setActionError(null);
+    try {
+      const lang = (sessionDetails?.lead_card?.preferred_language as LanguageKey) || "hinglish";
+      const res = await apiFetch(`${API_BASE}/api/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          product_id: productId,
+          difficulty: drill.difficulty,
+          language_style: lang,
+          lead_info_level: "basic",
+          voice_strategy: resolveSafeVoiceStrategy() ?? "silent_dev",
+          tts_mode: "fast",
+          archetype_override: drill.archetype_override,
+        }),
+      });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, "Could not launch recommended drill"));
+      }
+      const data = await res.json();
+      try {
+        sessionStorage.setItem(`session_boot_${data.session_id}`, JSON.stringify(data));
+      } catch {
+        // Ignore storage quota errors
+      }
+      router.push(`/call/${data.session_id}`);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not launch recommended drill. Please retry."
+      );
+      actionLockRef.current = false;
+      setLaunchingDrill(false);
+    }
+  }
+
+  async function handleCopyRecap(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedRecap(true);
+      window.setTimeout(() => setCopiedRecap(false), 2000);
+    } catch {
+      setActionError("Clipboard copy blocked by browser — select and copy text manually.");
     }
   }
 
@@ -627,6 +706,235 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           </section>
         )}
 
+        {/* Methodology Scorecard */}
+        {report.methodology_scorecard && (
+          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-white">Methodology Scorecard</h2>
+                  <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
+                    {report.methodology_scorecard.framework_summary}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Deterministic stage-by-stage evaluation anchored in real transcript turns and hidden state deltas.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="rounded-2xl border border-white/[0.1] bg-[#0a0b10] px-4 py-2 text-right">
+                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">Overall Score</div>
+                  <div className="font-mono text-xl font-bold text-white">
+                    {report.methodology_scorecard.overall_score}
+                    <span className="text-xs font-normal text-zinc-400">/100</span>
+                  </div>
+                </div>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl border text-lg font-extrabold ${
+                    report.methodology_scorecard.grade === "S" || report.methodology_scorecard.grade === "A"
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : report.methodology_scorecard.grade === "B"
+                      ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                      : report.methodology_scorecard.grade === "C"
+                      ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+                      : "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                  }`}
+                >
+                  {report.methodology_scorecard.grade}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {report.methodology_scorecard.stages.map((stage) => {
+                const tone =
+                  stage.status === "strong"
+                    ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                    : stage.status === "partial"
+                    ? "border-amber-500/25 bg-amber-500/[0.04]"
+                    : "border-rose-500/20 bg-rose-500/[0.04]";
+                const barTone =
+                  stage.status === "strong"
+                    ? "bg-emerald-400"
+                    : stage.status === "partial"
+                    ? "bg-amber-400"
+                    : "bg-rose-400";
+                return (
+                  <div key={stage.key} className={`rounded-2xl border p-4 text-xs ${tone}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-block rounded border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
+                          {stage.framework_tag}
+                        </span>
+                        <h3 className="mt-1.5 font-semibold text-white">{stage.label}</h3>
+                      </div>
+                      <span className="font-mono text-sm font-bold text-zinc-100">{stage.score}</span>
+                    </div>
+                    <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                      <div
+                        className={`h-full rounded-full transition-all ${barTone}`}
+                        style={{ width: `${Math.max(4, Math.min(100, stage.score))}%` }}
+                      />
+                    </div>
+                    <p className="mt-2.5 leading-relaxed text-zinc-300">{stage.evidence_summary}</p>
+                    {stage.evidence_turn_indices && stage.evidence_turn_indices.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {stage.evidence_turn_indices.map((ti) => (
+                          <span
+                            key={ti}
+                            className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                          >
+                            Turn #{ti}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Sarvam AI Stack Used Strip */}
+        {report.sarvam_stack_used && report.sarvam_stack_used.length > 0 && (
+          <section className="animate-fade-up flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.07] bg-[#12131c]/80 px-4 py-3 text-[11px]">
+            <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
+              Sarvam AI Stack Used
+            </span>
+            {report.sarvam_stack_used.map((badge) => (
+              <span
+                key={badge.key}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
+                  badge.active
+                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
+                    : "border-white/[0.07] bg-white/[0.02] text-zinc-500"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    badge.active ? "bg-emerald-400" : "bg-zinc-600"
+                  }`}
+                />
+                {badge.product}
+              </span>
+            ))}
+          </section>
+        )}
+
+        {/* Actionable Follow-Up & Next Drill */}
+        {report.followup_artifacts && (
+          <section className="animate-fade-up rounded-3xl border border-sky-500/25 bg-gradient-to-br from-[#111522]/90 to-[#11121a]/90 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-bold text-white">Actionable Follow-Up &amp; Next Drill</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Send a grounded post-call recap or launch a targeted rematch on your weakest skill.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={launchingDrill || launchingFollowUp || branchingTurn !== null}
+                onClick={() => void handleStartRecommendedDrill()}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110 disabled:opacity-50"
+              >
+                {launchingDrill ? "Launching Drill..." : "Practice Recommended Drill →"}
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-5 lg:grid-cols-12">
+              <div className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#0a0b10]/80 p-4 text-xs lg:col-span-7">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div role="tablist" className="inline-flex rounded-xl border border-white/[0.08] bg-[#12131c] p-1">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={recapTab === "whatsapp"}
+                      onClick={() => setRecapTab("whatsapp")}
+                      className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
+                        recapTab === "whatsapp"
+                          ? "bg-emerald-500/20 text-emerald-200"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      WhatsApp Recap
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={recapTab === "email"}
+                      onClick={() => setRecapTab("email")}
+                      className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
+                        recapTab === "email"
+                          ? "bg-sky-500/20 text-sky-200"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      Email Recap
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleCopyRecap(
+                        recapTab === "whatsapp"
+                          ? report.followup_artifacts!.whatsapp_recap
+                          : `Subject: ${report.followup_artifacts!.email_subject}\n\n${report.followup_artifacts!.email_body}`
+                      )
+                    }
+                    className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+                  >
+                    {copiedRecap ? "Copied ✓" : "Copy Recap"}
+                  </button>
+                </div>
+
+                {recapTab === "whatsapp" ? (
+                  <p className="whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#11121a] p-3.5 leading-relaxed text-zinc-200">
+                    {report.followup_artifacts.whatsapp_recap}
+                  </p>
+                ) : (
+                  <div className="space-y-2 rounded-xl border border-white/[0.06] bg-[#11121a] p-3.5">
+                    <div className="text-[11px] font-semibold text-sky-200">
+                      Subject: {report.followup_artifacts.email_subject}
+                    </div>
+                    <p className="whitespace-pre-wrap break-words leading-relaxed text-zinc-300">
+                      {report.followup_artifacts.email_body}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col justify-between rounded-2xl border border-violet-500/25 bg-violet-500/[0.06] p-4 text-xs lg:col-span-5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                      Recommended Drill
+                    </span>
+                    <span className="rounded-full border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[10px] capitalize text-zinc-200">
+                      {report.followup_artifacts.recommended_drill.difficulty}
+                    </span>
+                    <span className="rounded-full border border-violet-500/30 bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-200">
+                      {report.followup_artifacts.recommended_drill.skill_label}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-white">
+                    {report.followup_artifacts.recommended_drill.title}
+                  </h3>
+                  <p className="leading-relaxed text-zinc-300">
+                    {report.followup_artifacts.recommended_drill.goal_tip}
+                  </p>
+                </div>
+                <div className="mt-3 border-t border-white/[0.08] pt-2.5 text-[11px] text-zinc-400">
+                  Target Persona:{" "}
+                  <strong className="capitalize text-zinc-200">
+                    {report.followup_artifacts.recommended_drill.archetype_override.replace(/_/g, " ")}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Behind the Curtain Truth Table */}
         <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
           <h2 className="text-base font-bold text-white">Customer Claim vs. Hidden Reality</h2>
@@ -850,6 +1158,94 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           </section>
         )}
 
+        {/* RAG Groundedness Audit */}
+        {btc.rag_audit && btc.rag_audit.documents_shared > 0 && (
+          <section className="animate-fade-up rounded-3xl border border-violet-500/25 bg-[#11121a]/90 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white">RAG Groundedness Audit</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Cross-check of spoken product/pricing/SLA claims against documents you shared mid-call.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-zinc-300">
+                  {btc.rag_audit.documents_shared} doc{btc.rag_audit.documents_shared === 1 ? "" : "s"}
+                </span>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                  {btc.rag_audit.confirmed_claims} confirmed
+                </span>
+                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-300">
+                  {btc.rag_audit.mismatched_claims} mismatch{btc.rag_audit.mismatched_claims === 1 ? "" : "es"}
+                </span>
+              </div>
+            </div>
+
+            {btc.rag_audit.events && btc.rag_audit.events.length > 0 ? (
+              <div className="mt-4 space-y-2.5">
+                {btc.rag_audit.events.map((ev, idx) => (
+                  <div
+                    key={`${ev.turn_index}-${idx}`}
+                    className={`rounded-2xl border p-4 text-xs ${
+                      ev.status === "confirmed"
+                        ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                        : ev.status === "mismatch"
+                        ? "border-amber-500/30 bg-amber-500/[0.06]"
+                        : "border-sky-500/25 bg-sky-500/[0.05]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded bg-white/[0.07] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                        Turn #{ev.turn_index}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold uppercase tracking-wider ${
+                          ev.status === "confirmed"
+                            ? "text-emerald-300"
+                            : ev.status === "mismatch"
+                            ? "text-amber-300"
+                            : "text-sky-300"
+                        }`}
+                      >
+                        {ev.status === "confirmed"
+                          ? "Confirmed ✓"
+                          : ev.status === "mismatch"
+                          ? "Mismatch ⚠"
+                          : "Referenced"}
+                      </span>
+                    </div>
+                    {ev.summary && <p className="mt-1.5 text-zinc-200">{ev.summary}</p>}
+                    {ev.citations && ev.citations.length > 0 && (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                        {ev.citations.map((cit, cIdx) => (
+                          <div
+                            key={`${cit.filename}-${cit.chunk_idx}-${cIdx}`}
+                            className="rounded-xl border border-white/[0.07] bg-[#0a0b10]/80 p-2.5 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-400">
+                              <span className="font-semibold text-zinc-200">{cit.metric.replace(/_/g, " ")}</span>
+                              <span>
+                                {cit.filename} #{cit.chunk_idx}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-zinc-300">
+                              Spoken: <strong>{cit.spoken_value}</strong> vs Doc: <strong>{cit.doc_value}</strong>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-zinc-400">
+                Documents were uploaded and indexed for buyer context during this call.
+              </p>
+            )}
+          </section>
+        )}
+
         {/* Strengths & Mistakes */}
         <div className="grid gap-6 md:grid-cols-2">
           <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
@@ -973,6 +1369,33 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                           <span className={`font-semibold ${isRep ? "text-violet-300" : "text-zinc-200"}`}>
                             {isRep ? "You" : prospectFirstName}
                           </span>
+                          {isRep && turn.doc_verification_status && (
+                            <span
+                              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                                turn.doc_verification_status === "confirmed"
+                                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                                  : turn.doc_verification_status === "mismatch"
+                                  ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                                  : "border-sky-500/30 bg-sky-500/10 text-sky-200"
+                              }`}
+                            >
+                              {turn.doc_verification_status === "confirmed"
+                                ? "Doc Verified ✓"
+                                : turn.doc_verification_status === "mismatch"
+                                ? "Doc Mismatch ⚠"
+                                : "Doc Referenced"}
+                            </span>
+                          )}
+                          {isRep &&
+                            turn.rubric_tags &&
+                            turn.rubric_tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-md border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-200"
+                              >
+                                {tag.replace(/_/g, " ")}
+                              </span>
+                            ))}
                         </div>
                         <button
                           type="button"

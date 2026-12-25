@@ -343,6 +343,8 @@ async def compute_user_sarvam_credits(db: AsyncSession, user: User) -> float:
             total += units * settings.sarvam_credit_per_translate_char
         elif unit_type in ("turns", "rubric_turns", "debrief_turns"):
             total += units * settings.sarvam_credit_per_llm_turn
+        elif unit_type == "doc_ai_pages":
+            total += units * 0.50
     return round(total, 2)
 
 

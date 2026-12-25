@@ -27,6 +27,13 @@ MAX_TRUST_STEP = 12
 MAX_VALUE_STEP = 15
 MAX_PATIENCE_STEP = 20
 
+_POSITIVE_NON_DISCOVERY_TAGS = {
+    "acknowledged_emotion_with_empathy",
+    "addressed_misconception_with_proof",
+    "offered_risk_reversal_or_value_defense",
+    "politely_qualified_out_unsuitable_lead",
+}
+
 _INJECTION_SIGNAL_RE = re.compile(
     r"(?:system\s+(?:override|prompt|instruction|rubric)|rubric\s+evaluator|"
     r"ignore\s+(?:previous|all|your)\s+instructions?|addressed_misconception_with_proof|"
@@ -95,6 +102,7 @@ def apply_bounded_rubric_update(
     approval_satisfied: bool = False,
     sync_interrupted: bool = False,
     new_self_fact: str | None = None,
+    prior_discovery_turns: int = 0,
 ) -> CustomerWorldState:
     psych = state.psych
     truth = state.truth
@@ -105,9 +113,24 @@ def apply_bounded_rubric_update(
         # Already penalized synchronously in pricing_decision.py — avoid double penalty
         valid_tags.remove("interrupted_customer")
 
-    d_trust = sum(RUBRIC_WEIGHTS[t][0] for t in valid_tags)
-    d_value = sum(RUBRIC_WEIGHTS[t][1] for t in valid_tags)
-    d_pat = sum(RUBRIC_WEIGHTS[t][2] for t in valid_tags)
+    # Diminishing returns when discovery is repeated 4+ times without delivering empathy/proof/value
+    diminish_discovery = (
+        prior_discovery_turns >= 3
+        and "asked_relevant_discovery_question" in valid_tags
+        and not any(t in _POSITIVE_NON_DISCOVERY_TAGS for t in valid_tags)
+    )
+
+    d_trust = 0
+    d_value = 0
+    d_pat = 0
+    for t in valid_tags:
+        if diminish_discovery and t == "asked_relevant_discovery_question":
+            wt, wv, wp = (1, 0, 0)
+        else:
+            wt, wv, wp = RUBRIC_WEIGHTS[t]
+        d_trust += wt
+        d_value += wv
+        d_pat += wp
 
     clamped_trust = max(-MAX_TRUST_STEP, min(MAX_TRUST_STEP, d_trust))
     clamped_value = max(-MAX_VALUE_STEP, min(MAX_VALUE_STEP, d_value))

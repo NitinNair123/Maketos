@@ -4,14 +4,14 @@ import json
 import re
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import enforce_custom_product_quota, get_current_user, is_admin_user
 from app.config import settings
 from app.database import get_db
 from app.engines.document_ai import extract_product_fields_from_document, parse_document_with_sarvam
 from app.engines.llm_client import llm_router
-from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
+from app.engines.playbooks import BUILTIN_PLAYBOOKS, FLAGSHIP_JEE_PLAYBOOK
 from app.models.entities import Product, User
 from app.security import onboarding_limiter
 from app.voice.router import log_credit_usage
@@ -114,9 +114,15 @@ def _parse_competitor_from_answer(answer: str, selling_price: float) -> tuple[st
 
 
 async def ensure_flagship_playbook_seeded(db: AsyncSession) -> None:
-    res = await db.execute(select(Product).where(Product.is_builtin_template.is_(True)).limit(1))
-    if res.scalar_one_or_none() is None:
-        db.add(Product(**FLAGSHIP_JEE_PLAYBOOK))
+    res = await db.execute(select(Product.name).where(Product.is_builtin_template.is_(True)))
+    existing_names = {name for name in res.scalars().all() if name}
+    added = False
+    for playbook in BUILTIN_PLAYBOOKS:
+        if playbook["name"] not in existing_names:
+            db.add(Product(**playbook))
+            existing_names.add(playbook["name"])
+            added = True
+    if added:
         await db.commit()
 
 
@@ -416,16 +422,40 @@ async def list_products(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
+    builtin_count = int(
+        (
+            await db.execute(
+                select(func.count(Product.id)).where(Product.is_builtin_template.is_(True))
+            )
+        ).scalar_one()
+        or 0
+    )
+    if builtin_count < len(BUILTIN_PLAYBOOKS):
+        await ensure_flagship_playbook_seeded(db)
+
     stmt = select(Product)
     if not is_admin_user(current_user):
         stmt = stmt.where(or_(Product.is_builtin_template.is_(True), Product.owner_user_id == current_user.id))
     stmt = stmt.order_by(Product.is_builtin_template.desc(), Product.created_at.desc())
     res = await db.execute(stmt)
-    items = res.scalars().all()
+    items = list(res.scalars().all())
     if not items:
         await ensure_flagship_playbook_seeded(db)
         res = await db.execute(stmt)
-        items = res.scalars().all()
+        items = list(res.scalars().all())
+
+    builtin_order = {pb["name"]: idx for idx, pb in enumerate(BUILTIN_PLAYBOOKS)}
+
+    def _sort_key(p: Product) -> tuple[int, int]:
+        if p.is_builtin_template and p.name == FLAGSHIP_JEE_PLAYBOOK["name"]:
+            return (0, 0)
+        if p.is_builtin_template:
+            if p.name in builtin_order:
+                return (1, builtin_order[p.name])
+            return (2, 0)
+        return (3, 0)
+
+    items = sorted(items, key=_sort_key)
     return [
         {
             "id": p.id,

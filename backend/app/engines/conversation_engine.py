@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -31,6 +31,7 @@ class RubricDeltaResult:
     approval_satisfied: bool
     new_self_fact: str | None = None
     provider: str = "local_rule_fallback"
+    prism_scores: dict[str, float] = field(default_factory=dict)
 
 
 _META_LEAK_RE = re.compile(
@@ -270,17 +271,24 @@ def prepare_fast_speaking_turn(
     relationship_memory: list[dict] | None = None,
     customer_interrupted_trainee: bool = False,
     shared_document_context: str = "",
+    competitor_names: list[str] | None = None,
 ) -> tuple[CustomerWorldState, SyncTurnSignals, str, list[dict[str, str]]]:
     """Shared <5ms pre-speech gate + DisclosurePolicy compiler used by both /turn and /turn/stream."""
     # Strict mutual exclusion: if the customer cut in on the trainee, never penalize the trainee for interrupting
     if customer_interrupted_trainee:
         interrupted_customer = False
-    competitor_names = [state.truth.true_competitor_name] if state.truth.true_competitor_name else None
+    resolved_competitors: list[str] = []
+    for comp in competitor_names or []:
+        cleaned = (comp or "").strip()
+        if cleaned and cleaned not in resolved_competitors:
+            resolved_competitors.append(cleaned)
+    if state.truth.true_competitor_name and state.truth.true_competitor_name not in resolved_competitors:
+        resolved_competitors.append(state.truth.true_competitor_name)
     sync_signals = parse_sync_turn_signals(
         rep_transcript=rep_transcript,
         product_selling_price=state.price.product_selling_price,
         interrupted_customer=interrupted_customer,
-        competitor_names=competitor_names,
+        competitor_names=resolved_competitors or None,
     )
     state = evaluate_pricing_and_gates(state, sync_signals)
     sanitized = compile_disclosure_policy(
@@ -319,6 +327,7 @@ async def run_fast_speaking_turn(
     customer_interrupted_trainee: bool = False,
     session_affinity: str | None = None,
     shared_document_context: str = "",
+    competitor_names: list[str] | None = None,
 ) -> TurnExecutionResult:
     """
     1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
@@ -334,6 +343,7 @@ async def run_fast_speaking_turn(
         relationship_memory=relationship_memory,
         customer_interrupted_trainee=customer_interrupted_trainee,
         shared_document_context=shared_document_context,
+        competitor_names=competitor_names,
     )
 
     raw_reply, provider, llm_ms = await llm_router.generate(
@@ -401,6 +411,7 @@ async def evaluate_rubric_delta(
                 approval_satisfied=bool(prism_res["approval_satisfied"]),
                 new_self_fact=None,
                 provider="sarvam_prism",
+                prism_scores=dict(prism_res.get("prism_scores") or {}),
             )
 
     safe_rep = rep_transcript.replace("</salesperson_speech>", "")
@@ -456,6 +467,7 @@ async def run_slow_rubric_update(
     rep_transcript: str,
     customer_reply: str,
     sync_interrupted: bool = False,
+    prior_discovery_turns: int = 0,
 ) -> tuple[CustomerWorldState, list[str]]:
     """
     Runs asynchronously AFTER speech begins (0ms added voice latency) to update nuanced
@@ -470,6 +482,7 @@ async def run_slow_rubric_update(
         approval_satisfied=delta.approval_satisfied,
         sync_interrupted=sync_interrupted,
         new_self_fact=delta.new_self_fact,
+        prior_discovery_turns=prior_discovery_turns,
     )
     # Re-sync reservation price & purchase gate for future turns using updated trust/value
     state = evaluate_pricing_and_gates(state, SyncTurnSignals())

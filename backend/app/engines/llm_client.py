@@ -31,6 +31,37 @@ def _looks_truncated_reply(text: str, finish_reason: str | None) -> bool:
 class LLMRouter:
     def __init__(self) -> None:
         self._cooldown_until: dict[str, float] = {}
+        self._telemetry: dict[str, int] = {
+            "sarvam_llm_calls": 0,
+            "sarvam_token_factory_calls": 0,
+            "fallback_calls": 0,
+        }
+        self._consecutive_failures: dict[str, int] = {}
+
+    def get_telemetry_snapshot(self) -> dict[str, int]:
+        return dict(self._telemetry)
+
+    def _record_sarvam_success(self, model_override: str | None) -> None:
+        self._consecutive_failures["sarvam"] = 0
+        target_model = model_override or settings.sarvam_llm_model
+        tf_model = (settings.sarvam_token_factory_model or "").strip()
+        if tf_model and target_model == tf_model:
+            self._telemetry["sarvam_token_factory_calls"] += 1
+        else:
+            self._telemetry["sarvam_llm_calls"] += 1
+
+    def _record_sarvam_failure(self, exc: Exception) -> None:
+        is_5xx = (
+            isinstance(exc, httpx.HTTPStatusError)
+            and exc.response is not None
+            and 500 <= exc.response.status_code < 600
+        )
+        is_net = isinstance(exc, (httpx.TimeoutException, httpx.NetworkError))
+        if is_5xx or is_net:
+            fails = self._consecutive_failures.get("sarvam", 0) + 1
+            self._consecutive_failures["sarvam"] = fails
+            if fails >= 2:
+                self._cooldown_until["sarvam"] = time.monotonic() + 30.0
 
     def _in_cooldown(self, provider: str) -> bool:
         return time.monotonic() < self._cooldown_until.get(provider, 0.0)
@@ -44,12 +75,40 @@ class LLMRouter:
         return ["sarvam", "groq", "gemini"]
 
     @staticmethod
+    def _strip_think_tags(raw: str) -> str:
+        text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.I | re.S)
+        return text.strip()
+
+    @staticmethod
     def _strip_json_fences(raw: str) -> str:
         text = (raw or "").strip()
         if text.startswith("```"):
             text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.I)
             text = re.sub(r"\s*```$", "", text)
         return text.strip()
+
+    @classmethod
+    def _extract_json_object(cls, raw: str) -> str:
+        cleaned = cls._strip_json_fences(cls._strip_think_tags(raw))
+        if not cleaned:
+            return cleaned
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict):
+                return cleaned
+        except Exception:
+            pass
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(cleaned):
+            if ch != "{":
+                continue
+            try:
+                obj, end_idx = decoder.raw_decode(cleaned, idx)
+                if isinstance(obj, dict):
+                    return cleaned[idx:end_idx]
+            except Exception:
+                continue
+        return cleaned
 
     async def generate(
         self,
@@ -78,9 +137,11 @@ class LLMRouter:
                         model_override=model_override,
                     )
                     if json_mode:
-                        text = self._strip_json_fences(text)
+                        text = self._extract_json_object(text)
+                    self._record_sarvam_success(model_override)
                     return text, "sarvam", int((time.perf_counter() - start) * 1000)
                 except Exception as exc:
+                    self._record_sarvam_failure(exc)
                     logger.warning("Sarvam LLM failed (%s)", type(exc).__name__)
 
             elif provider == "groq" and settings.groq_api_key.strip() and not self._in_cooldown("groq"):
@@ -138,15 +199,17 @@ class LLMRouter:
                         messages=messages,
                         max_tokens=max_tokens,
                         temperature=temperature,
-                        model_override=None,
+                        model_override=model_override,
                         session_affinity=session_affinity,
                     ):
                         if chunk:
                             yielded_any = True
                             yield chunk, "sarvam"
                     if yielded_any:
+                        self._record_sarvam_success(model_override)
                         return
                 except Exception as exc:
+                    self._record_sarvam_failure(exc)
                     logger.warning("Sarvam stream failed (%s)", type(exc).__name__)
                     if yielded_any:
                         return
@@ -399,7 +462,10 @@ class LLMRouter:
                     attempt + 1,
                     body_preview,
                 )
-                # Fast circuit-breaker when quota is exhausted so we don't stall every turn retrying 429s
+                # Fast circuit-breaker when auth fails or quota is exhausted so we don't stall every turn retrying
+                if status in (401, 403) and provider == "sarvam":
+                    self._cooldown_until[provider] = time.monotonic() + 30.0
+                    raise
                 if status == 429 and "quota" in body_preview.lower():
                     self._cooldown_until[provider] = time.monotonic() + 30.0
                     raise
@@ -448,19 +514,52 @@ class LLMRouter:
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
         if target_model == "sarvam-105b":
             payload["reasoning_effort"] = "low"
         client = get_shared_http_client()
-        resp = await client.post(
-            "https://api.sarvam.ai/v2/chat/completions",
-            headers=headers,
-            json=payload,
-            timeout=18.0,
-        )
-        resp.raise_for_status()
+        try:
+            resp = await client.post(
+                "https://api.sarvam.ai/v2/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=18.0,
+            )
+            if json_mode and "response_format" in payload and resp.status_code in (400, 422):
+                retry_payload = dict(payload)
+                retry_payload.pop("response_format", None)
+                resp = await client.post(
+                    "https://api.sarvam.ai/v2/chat/completions",
+                    headers=headers,
+                    json=retry_payload,
+                    timeout=18.0,
+                )
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if (
+                json_mode
+                and "response_format" in payload
+                and exc.response is not None
+                and exc.response.status_code in (400, 422)
+            ):
+                retry_payload = dict(payload)
+                retry_payload.pop("response_format", None)
+                resp = await client.post(
+                    "https://api.sarvam.ai/v2/chat/completions",
+                    headers=headers,
+                    json=retry_payload,
+                    timeout=18.0,
+                )
+                resp.raise_for_status()
+            else:
+                raise
         data = resp.json()
         choice = data["choices"][0]
-        content = (choice.get("message", {}).get("content") or "").strip()
+        raw_content = (choice.get("message", {}).get("content") or "").strip()
+        content = self._strip_think_tags(raw_content)
+        if json_mode:
+            content = self._extract_json_object(content)
         finish_reason = choice.get("finish_reason")
         return content, finish_reason
 
@@ -547,6 +646,7 @@ class LLMRouter:
         messages: list[dict[str, str]],
         json_mode: bool,
     ) -> str:
+        self._telemetry["fallback_calls"] += 1
         if json_mode:
             return json.dumps(
                 {

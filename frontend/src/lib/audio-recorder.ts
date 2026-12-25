@@ -177,8 +177,16 @@ export class AudioPlayerQueue {
         utter.rate = 1.03;
 
         const voices = window.speechSynthesis.getVoices();
+        const targetLang = (opts.languageCode || "en-IN").toLowerCase();
+        const targetPrefix = targetLang.split("-")[0];
         const indianVoice =
-          voices.find((v) => v.lang.toLowerCase().includes("in")) ||
+          voices.find((v) => v.lang.toLowerCase() === targetLang) ||
+          voices.find(
+            (v) =>
+              v.lang.toLowerCase() === targetPrefix ||
+              v.lang.toLowerCase().startsWith(`${targetPrefix}-`)
+          ) ||
+          voices.find((v) => v.lang.toLowerCase().includes("-in")) ||
           voices.find((v) => v.lang.toLowerCase().startsWith("en"));
         if (indianVoice) utter.voice = indianVoice;
 

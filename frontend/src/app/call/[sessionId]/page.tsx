@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  DocVerificationDetail,
   LeadCard,
   PinnedVoice,
   RelationshipMemoryEntry,
@@ -188,6 +189,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
   const [docUploadNote, setDocUploadNote] = useState<string | null>(null);
   const [lastDocStatus, setLastDocStatus] = useState<"confirmed" | "mismatch" | "referenced" | null>(null);
+  const [lastDocDetail, setLastDocDetail] = useState<DocVerificationDetail | null>(null);
 
   const handleShareDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -337,6 +339,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setPinnedVoice(data.pinned_voice);
         setProductInfo(data.product);
         setTurns(data.turns || []);
+        const latestRagTurn = [...(data.turns || [])]
+          .reverse()
+          .find((t) => t.speaker === "trainee" && (t.doc_verification_status || t.doc_verification_detail));
+        if (latestRagTurn) {
+          setLastDocStatus(latestRagTurn.doc_verification_status ?? latestRagTurn.doc_verification_detail?.status ?? null);
+          setLastDocDetail(latestRagTurn.doc_verification_detail ?? null);
+        }
         setLiveMood(data.live_mood_indicator || "guarded");
         setIsPracticeBranch(Boolean(data.is_practice_branch));
         setParentSessionId(data.parent_session_id ?? null);
@@ -465,6 +474,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         );
         setLlmFallbackActive(turnIsFallback);
 
+        const docStatus: "confirmed" | "mismatch" | "referenced" | null =
+          data.doc_verification_status === "confirmed" ||
+          data.doc_verification_status === "mismatch" ||
+          data.doc_verification_status === "referenced"
+            ? data.doc_verification_status
+            : null;
+        const docDetail = (data.doc_verification_detail as DocVerificationDetail | null | undefined) ?? null;
+
         setTurns((prev) => [
           ...prev.filter((item) => item.optimistic_id !== optimisticId && item.streaming_id !== streamingId),
           {
@@ -473,6 +490,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             transcript: data.trainee_turn.transcript,
             detected_price_offer: data.trainee_turn.detected_price_offer,
             stt_latency_ms: data.trainee_turn.stt_latency_ms,
+            doc_verification_status: docStatus,
+            doc_verification_detail: docDetail,
           },
           {
             turn_index: data.customer_turn.turn_index,
@@ -482,11 +501,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             tts_latency_ms: data.customer_turn.tts_latency_ms,
             llm_provider: turnProvider,
             is_fallback: turnIsFallback,
-            doc_verification_status: data.doc_verification_status ?? null,
           },
         ]);
-        if (data.doc_verification_status) {
-          setLastDocStatus(data.doc_verification_status);
+        if (docStatus) {
+          setLastDocStatus(docStatus);
+        }
+        if (docDetail) {
+          setLastDocDetail(docDetail);
         }
         setLiveMood(data.live_mood_indicator || "guarded");
 
@@ -540,6 +561,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         let streamedText = "";
         let receivedDone = false;
         let receivedAudioChunk = false;
+        let reconciledTraineeTurnIndex: number | null = null;
 
         // Clear any residual audio from previous turn before enqueueing new chunks
         playerRef.current.stop();
@@ -554,8 +576,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
 
           if (eventName === "trainee_turn") {
+            const idx = Number(payload.turn_index ?? 0);
+            reconciledTraineeTurnIndex = idx;
             const reconciled: TurnItem = {
-              turn_index: Number(payload.turn_index ?? 0),
+              turn_index: idx,
               speaker: "trainee",
               transcript: String(payload.transcript ?? optimisticText),
               detected_price_offer: (payload.detected_price_offer as number | null | undefined) ?? null,
@@ -623,6 +647,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             );
             setLlmFallbackActive(turnIsFallback);
 
+            const docStatus: "confirmed" | "mismatch" | "referenced" | null =
+              payload.doc_verification_status === "confirmed" ||
+              payload.doc_verification_status === "mismatch" ||
+              payload.doc_verification_status === "referenced"
+                ? payload.doc_verification_status
+                : null;
+            const docDetail =
+              (payload.doc_verification_detail as DocVerificationDetail | null | undefined) ?? null;
+
             const finalTranscript =
               typeof ct.transcript === "string" && ct.transcript.trim() ? ct.transcript : streamedText;
             const finalCustomerTurn: TurnItem = {
@@ -635,26 +668,41 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               llm_provider: turnProvider,
               is_fallback: turnIsFallback,
               speculative_hit: Boolean(payload.speculative_hit),
-              doc_verification_status:
-                payload.doc_verification_status === "confirmed" ||
-                payload.doc_verification_status === "mismatch" ||
-                payload.doc_verification_status === "referenced"
-                  ? payload.doc_verification_status
-                  : null,
             };
-            if (finalCustomerTurn.doc_verification_status) {
-              setLastDocStatus(finalCustomerTurn.doc_verification_status);
+            if (docStatus) {
+              setLastDocStatus(docStatus);
+            }
+            if (docDetail) {
+              setLastDocDetail(docDetail);
             }
 
             setTurns((prev) => {
               const withoutOpt = prev.filter((item) => item.optimistic_id !== optimisticId);
-              const hasStream = withoutOpt.some((item) => item.streaming_id === streamingId);
+              const targetTraineeIdx =
+                reconciledTraineeTurnIndex !== null
+                  ? reconciledTraineeTurnIndex
+                  : [...withoutOpt].reverse().find((item) => item.speaker === "trainee")?.turn_index ?? null;
+              const withDocOnTrainee =
+                docStatus || docDetail
+                  ? withoutOpt.map((item) =>
+                      item.speaker === "trainee" &&
+                      targetTraineeIdx !== null &&
+                      item.turn_index === targetTraineeIdx
+                        ? {
+                            ...item,
+                            doc_verification_status: docStatus,
+                            doc_verification_detail: docDetail,
+                          }
+                        : item
+                    )
+                  : withoutOpt;
+              const hasStream = withDocOnTrainee.some((item) => item.streaming_id === streamingId);
               if (hasStream) {
-                return withoutOpt.map((item) =>
+                return withDocOnTrainee.map((item) =>
                   item.streaming_id === streamingId ? finalCustomerTurn : item
                 );
               }
-              return [...withoutOpt, finalCustomerTurn];
+              return [...withDocOnTrainee, finalCustomerTurn];
             });
 
             if (typeof payload.live_mood_indicator === "string") {
@@ -787,7 +835,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         }
       }
     },
-    [callEnded, pinnedVoice?.language_code, pinnedVoice?.provider, playVoice, sessionId, silentDevVoice]
+    [callEnded, pinnedVoice?.language_code, pinnedVoice?.provider, playVoice, router, sessionId, silentDevVoice, ttsMode]
   );
 
   const stopMicCapture = useCallback((abortWithoutSend = false) => {
@@ -1220,6 +1268,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     };
   }, [micMode, showSidebarMobile, startMicCapture, stopMicCapture]);
 
+  async function handleQuickMove(promptText: string) {
+    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    if (!promptText.trim() || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
+    const wasInterrupted = interruptCustomerNow();
+    setInterruptedBanner(false);
+    await submitTurnToBackend({ transcript: promptText, interrupted: wasInterrupted });
+  }
+
   async function handleTextSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = textInput.trim();
@@ -1567,6 +1623,28 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                           Offer ₹{t.detected_price_offer.toLocaleString("en-IN")}
                         </span>
                       )}
+                      {isRep && t.doc_verification_status && (
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${
+                            t.doc_verification_status === "confirmed"
+                              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                              : t.doc_verification_status === "mismatch"
+                              ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                              : "border-sky-500/30 bg-sky-500/10 text-sky-200"
+                          }`}
+                        >
+                          {t.doc_verification_status === "confirmed"
+                            ? "Doc Verified ✓"
+                            : t.doc_verification_status === "mismatch"
+                            ? "Doc Mismatch ⚠"
+                            : "Doc Referenced"}
+                        </span>
+                      )}
+                      {!isRep && t.llm_provider && !t.is_fallback && (
+                        <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-200">
+                          {t.llm_provider === "sarvam" ? "Sarvam 105B" : t.llm_provider}
+                        </span>
+                      )}
                       {!isRep && t.speculative_hit && (
                         <span
                           title="Response was pre-warmed during your micro-pause"
@@ -1881,6 +1959,56 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </p>
               )}
 
+              {/* Quick Sales Moves Bar */}
+              {!callEnded && (() => {
+                const testDiscountPrice = Math.round((productInfo?.selling_price || 25000) * 0.6);
+                const quickMoves = [
+                  {
+                    label: "Discovery Question",
+                    prompt:
+                      "Before we get into pricing, what is the biggest challenge or outcome you are hoping to solve right now?",
+                  },
+                  {
+                    label: "Proof & Refund Guarantee",
+                    prompt:
+                      "We back this with verified onboarding SLAs and a written refund guarantee so there is zero risk on your side.",
+                  },
+                  {
+                    label: "Test Discount Gate (40% Off)",
+                    prompt: `If I approve a special 40% discount today at ₹${testDiscountPrice.toLocaleString(
+                      "en-IN"
+                    )}, would you sign up right now?`,
+                  },
+                  {
+                    label: "Polite Disqualify",
+                    prompt:
+                      "Based on what you shared, our solution may not be the right fit right now — I would rather be honest than waste your budget.",
+                  },
+                ];
+                return (
+                  <div
+                    role="group"
+                    aria-label="Quick Sales Moves"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      Quick Moves:
+                    </span>
+                    {quickMoves.map((move) => (
+                      <button
+                        key={move.label}
+                        type="button"
+                        disabled={processingTurn || callEnded || loadingSession}
+                        onClick={() => void handleQuickMove(move.prompt)}
+                        className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-violet-500/40 hover:bg-violet-500/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {move.label}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
               {/* Sleek Text Input Bar */}
               <form onSubmit={handleTextSubmit} className="relative flex items-center gap-2">
                 <input
@@ -2066,7 +2194,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </p>
             {lastDocStatus && (
               <div
-                className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold ${
+                className={`space-y-1.5 rounded-lg border px-2.5 py-2 text-[10px] ${
                   lastDocStatus === "confirmed"
                     ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
                     : lastDocStatus === "mismatch"
@@ -2074,11 +2202,35 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     : "border-sky-500/30 bg-sky-500/10 text-sky-200"
                 }`}
               >
-                {lastDocStatus === "confirmed"
-                  ? "Doc Verified ✓ — Spoken claim matches doc"
-                  : lastDocStatus === "mismatch"
-                  ? "Doc Mismatch ⚠ — Contradicts shared doc"
-                  : "Doc Active — Buyer can reference shared info"}
+                <div className="font-semibold">
+                  {lastDocStatus === "confirmed"
+                    ? "Doc Verified ✓ — Spoken claim matches doc"
+                    : lastDocStatus === "mismatch"
+                    ? "Doc Mismatch ⚠ — Contradicts shared doc"
+                    : "Doc Active — Buyer can reference shared info"}
+                </div>
+                {lastDocDetail?.summary && (
+                  <p className="text-[10px] font-normal leading-snug text-zinc-200/90">
+                    {lastDocDetail.summary}
+                  </p>
+                )}
+                {lastDocDetail?.citations && lastDocDetail.citations.length > 0 && (
+                  <ul className="space-y-1 border-t border-white/[0.08] pt-1.5">
+                    {lastDocDetail.citations.map((cit, idx) => (
+                      <li key={`${cit.filename}-${cit.chunk_idx}-${idx}`} className="rounded bg-black/25 px-2 py-1 text-[10px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1 font-mono">
+                          <span className="font-semibold text-zinc-100">{cit.metric.replace(/_/g, " ")}</span>
+                          <span className="text-zinc-400">
+                            {cit.filename} #{cit.chunk_idx}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-zinc-200">
+                          Spoken: <strong>{cit.spoken_value}</strong> vs Doc: <strong>{cit.doc_value}</strong>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
             {docUploadNote && <p className="text-[10px] text-emerald-300">{docUploadNote}</p>}
@@ -2115,7 +2267,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 onChange={(e) => setSttCaptureMode(e.target.value as "browser_free" | "server_audio")}
                 className="w-full rounded-xl border border-white/[0.09] bg-[#090a0f] px-3 py-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
               >
-                <option value="server_audio">Sarvam Saaras v4 STT (Recommended · 11 langs)</option>
+                <option value="server_audio">Sarvam Saaras v4 STT (Recommended · 12 modes)</option>
                 <option value="browser_free">Browser Speech STT (Chrome only · Free)</option>
               </select>
             </div>

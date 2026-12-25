@@ -44,6 +44,12 @@ function creditTone(used: number, limit: number): string {
   return "text-zinc-200";
 }
 
+type LaunchCallOptions = {
+  archetypeOverride?: string | null;
+  difficultyOverride?: "easy" | "medium" | "hard";
+  voiceStrategyOverride?: string;
+};
+
 export default function HomePage() {
   const router = useRouter();
   const customModalTitleId = useId();
@@ -52,6 +58,7 @@ export default function HomePage() {
   const consentDialogRef = useRef<HTMLDialogElement>(null);
   const launchingRef = useRef<boolean>(false);
   const userPickedVoiceRef = useRef<boolean>(false);
+  const pendingLaunchOptsRef = useRef<LaunchCallOptions | null>(null);
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [products, setProducts] = useState<ProductPlaybook[]>([]);
@@ -59,8 +66,10 @@ export default function HomePage() {
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [languageStyle, setLanguageStyle] = useState<LanguageKey>("hinglish");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [selectedArchetype, setSelectedArchetype] = useState<string>("");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
+  const [judgeDemoVoice, setJudgeDemoVoice] = useState<"silent_dev" | "sarvam">("silent_dev");
   const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
@@ -175,8 +184,17 @@ export default function HomePage() {
       if (saved === "fast" || saved === "quality") {
         setTtsMode(saved);
       }
+      const params = new URLSearchParams(window.location.search);
+      const drillArch = params.get("drill_archetype");
+      if (drillArch) {
+        setSelectedArchetype(drillArch);
+      }
+      const drillDiff = params.get("drill_difficulty");
+      if (drillDiff === "easy" || drillDiff === "medium" || drillDiff === "hard") {
+        setDifficulty(drillDiff);
+      }
     } catch {
-      // ignore storage errors
+      // ignore storage or URL parse errors
     }
   }, []);
 
@@ -191,23 +209,29 @@ export default function HomePage() {
 
   const selectedProduct = products.find((p) => p.id === selectedProductId);
 
-  async function launchCallConfirmed(opts?: { archetypeOverride?: string | null; difficultyOverride?: "easy" | "medium" | "hard" }) {
+  async function launchCallConfirmed(opts?: LaunchCallOptions) {
     if (!selectedProductId || launchingRef.current) return;
     launchingRef.current = true;
     setLaunching(true);
     setErrorMsg(null);
+    const resolvedVoice = opts?.voiceStrategyOverride ?? voiceStrategy;
+    const resolvedDifficulty = opts?.difficultyOverride ?? difficulty;
+    const resolvedArchetype =
+      opts?.archetypeOverride !== undefined
+        ? opts.archetypeOverride || undefined
+        : selectedArchetype || recommendedArchetype || undefined;
     try {
       const res = await apiFetch(`${API_BASE}/api/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           product_id: selectedProductId,
-          difficulty: opts?.difficultyOverride ?? difficulty,
+          difficulty: resolvedDifficulty,
           language_style: languageStyle,
           lead_info_level: leadInfoLevel,
-          voice_strategy: voiceStrategy,
+          voice_strategy: resolvedVoice,
           tts_mode: ttsMode,
-          archetype_override: opts?.archetypeOverride ?? recommendedArchetype ?? undefined,
+          archetype_override: resolvedArchetype,
         }),
       });
       if (res.status === 401) {
@@ -231,20 +255,23 @@ export default function HomePage() {
     }
   }
 
-  function handleStartClick() {
+  function handleStartClick(opts?: LaunchCallOptions) {
     if (launchingRef.current || !selectedProductId) return;
-    if (!status?.learner.voice_recording_consent && voiceStrategy !== "silent_dev") {
+    const effectiveVoice = opts?.voiceStrategyOverride ?? voiceStrategy;
+    if (!status?.learner.voice_recording_consent && effectiveVoice !== "silent_dev") {
+      pendingLaunchOptsRef.current = opts ?? null;
       setConsentError(null);
       consentDialogRef.current?.showModal();
       return;
     }
-    void launchCallConfirmed();
+    void launchCallConfirmed(opts);
   }
 
   async function handleAcceptConsent() {
     if (savingConsent || launchingRef.current) return;
     setSavingConsent(true);
     setConsentError(null);
+    const pendingOpts = pendingLaunchOptsRef.current;
     try {
       await updateConsent(true);
       setStatus((prev) =>
@@ -254,8 +281,9 @@ export default function HomePage() {
         consentDialogRef.current.returnValue = "";
         consentDialogRef.current.close();
       }
+      pendingLaunchOptsRef.current = null;
       setSavingConsent(false);
-      await launchCallConfirmed();
+      await launchCallConfirmed(pendingOpts ?? undefined);
     } catch (err) {
       setConsentError(err instanceof Error ? err.message : "Could not save consent. Please retry.");
       setSavingConsent(false);
@@ -426,7 +454,10 @@ export default function HomePage() {
   }
 
   const activeLlm = status
-    ? status.providers_configured.groq_llm_and_whisper
+    ? status.providers_configured.llm_primary_provider === "sarvam" &&
+      status.providers_configured.sarvam_llm
+      ? "Sarvam 105B"
+      : status.providers_configured.groq_llm_and_whisper
       ? "Groq Llama"
       : status.providers_configured.gemini_llm
       ? "Gemini 2.5 Flash"
@@ -561,15 +592,108 @@ export default function HomePage() {
               {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts_beta_active ? "Sarvam's latest TTS model" : status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
             </span>
             <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-              11 Indian Languages
+              10 Indian Languages + Hinglish &amp; English (12 Modes)
             </span>
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
             Practice closing before the real call.
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
-            Learn real-world sales &amp; negotiation across 11 Indian languages with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
+            Learn real-world sales &amp; negotiation across 10 Indian languages + Hinglish &amp; English (12 modes) with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
           </p>
+        </section>
+
+        {/* 1-Click Judge Demo Launcher */}
+        <section
+          aria-label="2-Minute Judge Demo Launcher"
+          className="animate-fade-up mb-7 rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/[0.09] via-teal-500/[0.06] to-violet-500/[0.08] p-5 shadow-xl"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  2-Minute Judge Demo
+                </span>
+                <span className="text-xs font-semibold text-white">
+                  1-Click Pre-Tuned Walkthrough
+                </span>
+              </div>
+              <p className="text-xs text-zinc-300">
+                Jump straight into a calibrated Medium call with hidden objections, live RAG doc verification, and full SPIN/MEDDIC/BATNA debrief.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Judge Demo Voice Mode"
+                className="flex rounded-xl border border-white/[0.1] bg-[#0a0b10]/90 p-1 text-[11px]"
+              >
+                <button
+                  type="button"
+                  aria-pressed={judgeDemoVoice === "silent_dev"}
+                  onClick={() => setJudgeDemoVoice("silent_dev")}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    judgeDemoVoice === "silent_dev"
+                      ? "bg-emerald-500/20 text-emerald-200"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Browser 0-Credit
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={judgeDemoVoice === "sarvam"}
+                  onClick={() => setJudgeDemoVoice("sarvam")}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    judgeDemoVoice === "sarvam"
+                      ? "bg-violet-500/25 text-violet-200"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  Sarvam AI
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={launching || !selectedProductId}
+                onClick={() => {
+                  setDifficulty("medium");
+                  setSelectedArchetype("quality_skeptic");
+                  userPickedVoiceRef.current = true;
+                  setVoiceStrategy(judgeDemoVoice);
+                  handleStartClick({
+                    archetypeOverride: "quality_skeptic",
+                    difficultyOverride: "medium",
+                    voiceStrategyOverride: judgeDemoVoice,
+                  });
+                }}
+                className="rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
+              >
+                Launch: Quality Skeptic →
+              </button>
+
+              <button
+                type="button"
+                disabled={launching || !selectedProductId}
+                onClick={() => {
+                  setDifficulty("medium");
+                  setSelectedArchetype("bargain_hunter");
+                  userPickedVoiceRef.current = true;
+                  setVoiceStrategy(judgeDemoVoice);
+                  handleStartClick({
+                    archetypeOverride: "bargain_hunter",
+                    difficultyOverride: "medium",
+                    voiceStrategyOverride: judgeDemoVoice,
+                  });
+                }}
+                className="rounded-xl border border-amber-400/40 bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-40"
+              >
+                Launch: Bargain Hunter →
+              </button>
+            </div>
+          </div>
         </section>
 
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
@@ -599,8 +723,9 @@ export default function HomePage() {
                 onClick={() => {
                   const drill = status.skill_summary!.recommended_next_drill;
                   setDifficulty(drill.difficulty);
+                  setSelectedArchetype(drill.archetype_override);
                   setRecommendedArchetype(drill.archetype_override);
-                  void launchCallConfirmed({
+                  handleStartClick({
                     archetypeOverride: drill.archetype_override,
                     difficultyOverride: drill.difficulty,
                   });
@@ -859,7 +984,7 @@ export default function HomePage() {
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-zinc-400">Language &amp; Cadence</span>
                   <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
-                    10 Indian Languages + English
+                    10 Indian Languages + Hinglish &amp; English (12 Modes)
                   </span>
                 </div>
                 <div
@@ -920,6 +1045,43 @@ export default function HomePage() {
                 </p>
               </div>
 
+              {/* Buyer Persona / Archetype */}
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label htmlFor="buyer-archetype" className="text-xs font-medium text-zinc-400">
+                    Buyer Persona / Archetype
+                  </label>
+                  <span className="text-[10px] text-zinc-500">
+                    {status?.archetypes?.length ? `${status.archetypes.length} calibrated` : "Auto"}
+                  </span>
+                </div>
+                <select
+                  id="buyer-archetype"
+                  value={selectedArchetype}
+                  onChange={(e) => setSelectedArchetype(e.target.value)}
+                  className="w-full rounded-xl border border-white/[0.09] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                >
+                  <option value="">Auto (by Difficulty)</option>
+                  {(status?.archetypes || []).map((arch) => (
+                    <option key={arch.key} value={arch.key}>
+                      {arch.label} ({arch.convertibility.replace(/_/g, " ")})
+                    </option>
+                  ))}
+                </select>
+                {selectedArchetype && status?.archetypes && (() => {
+                  const chosen = status.archetypes.find((a) => a.key === selectedArchetype);
+                  if (!chosen) return null;
+                  return (
+                    <p className="mt-1.5 text-[11px] text-violet-200/90">
+                      <strong className="capitalize text-violet-300">
+                        {chosen.convertibility.replace(/_/g, " ")}:
+                      </strong>{" "}
+                      {chosen.summary}
+                    </p>
+                  );
+                })()}
+              </div>
+
               {/* Lead Card Detail */}
               <div>
                 <span className="mb-2 block text-xs font-medium text-zinc-400">CRM Lead Info</span>
@@ -951,12 +1113,12 @@ export default function HomePage() {
                       id: "sarvam",
                       label: "Sarvam AI",
                       sub: !status
-                        ? "Bulbul v4 · 11 langs"
+                        ? "Bulbul v4 · 12 modes"
                         : !status.providers_configured.sarvam_voice
                         ? "No key · fallback"
                         : sarvamRemaining === 0
                         ? "Cap reached"
-                        : "Recommended · 11 langs",
+                        : "Recommended · 12 modes",
                     },
                     {
                       id: "elevenlabs",
@@ -1031,7 +1193,7 @@ export default function HomePage() {
               <button
                 type="button"
                 disabled={launching || !selectedProductId}
-                onClick={handleStartClick}
+                onClick={() => handleStartClick()}
                 className="group relative flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-[0_8px_28px_-6px_rgba(124,58,237,0.65)] transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
               >
                 {launching ? (
@@ -1060,20 +1222,27 @@ export default function HomePage() {
           <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
             Sarvam AI Stack · 7 Active
           </span>
-          {[
-            "105B Conversations",
-            "Token Factory (glm5.3-flash)",
-            "Prism System-1",
-            "Saaras v4 STT",
-            "Bulbul TTS",
-            "Mayura v1 Translate",
-            "Document AI",
-          ].map((item) => (
+          {(
+            [
+              { label: "105B Conversations", count: status?.sarvam_telemetry?.llm_calls, unit: "calls" },
+              { label: "Token Factory (glm5.3-flash)", count: status?.sarvam_telemetry?.token_factory_calls, unit: "calls" },
+              { label: "Prism System-1", count: status?.sarvam_telemetry?.prism_calls, unit: "calls" },
+              { label: "Saaras v4 STT", count: status?.sarvam_telemetry?.stt_requests, unit: "reqs" },
+              { label: "Bulbul TTS", count: status?.sarvam_telemetry?.tts_requests, unit: "reqs" },
+              { label: "Mayura v1 Translate", count: status?.sarvam_telemetry?.translate_requests, unit: "reqs" },
+              { label: "Document AI", count: status?.sarvam_telemetry?.doc_ai_pages, unit: "pgs" },
+            ] as const
+          ).map((item) => (
             <span
-              key={item}
-              className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
+              key={item.label}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
             >
-              {item}
+              <span>{item.label}</span>
+              {typeof item.count === "number" && (
+                <span className="font-mono text-[10px] text-emerald-300/90">
+                  · {item.count} {item.unit}
+                </span>
+              )}
             </span>
           ))}
         </section>
@@ -1489,6 +1658,7 @@ export default function HomePage() {
         }}
         onClose={() => {
           if (consentDialogRef.current) consentDialogRef.current.returnValue = "";
+          pendingLaunchOptsRef.current = null;
           setConsentError(null);
         }}
         className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-white/[0.1] bg-[#12131c] p-6 text-zinc-100 shadow-2xl"

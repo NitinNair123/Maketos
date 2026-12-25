@@ -70,8 +70,40 @@ export default function LoginPage() {
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Sign in to PitchCraft</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            AI Voice Sales Simulator · Access controlled by account tier
+            AI Voice Sales Simulator · Powered by Sarvam AI
           </p>
+        </div>
+
+        {/* Concise 3-Bullet Value & Sarvam AI Stack Card */}
+        <div className="rounded-2xl border border-violet-500/25 bg-gradient-to-br from-violet-500/[0.08] to-indigo-500/[0.04] p-4 shadow-lg">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+              Sarvam AI Stack · Judge Overview
+            </span>
+            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+              v2.4
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-xs text-zinc-300">
+            <li className="flex items-start gap-2">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" />
+              <span>
+                <strong className="text-white">7 Sarvam AI Products:</strong> 105B LLM, Token Factory, Prism System-1, Saaras v4, Bulbul TTS, Mayura v1 &amp; Document AI.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+              <span>
+                <strong className="text-white">10 Official Indian Languages + Hinglish &amp; English:</strong> 12 voice modes &amp; native coaching debriefs.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+              <span>
+                <strong className="text-white">Behind-the-Curtain Psychology &amp; RAG Verification:</strong> Hidden budgets, bluffs, SPIN/MEDDIC/BATNA scorecard &amp; live doc checks.
+              </span>
+            </li>
+          </ul>
         </div>
 
         <form
@@ -90,6 +122,33 @@ export default function LoginPage() {
                   {errorMsg}
                 </div>
               )}
+
+              {/* Prominent 1-Click Judge / Guest Demo Launcher */}
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/[0.08] p-3">
+                <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-emerald-300">Hackathon Judge &amp; Guest Fast-Track</span>
+                  <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+                    No Password Needed
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={submitting || demoLoading}
+                  onClick={() => void handleDemoLogin()}
+                  className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {demoLoading ? "Opening demo…" : "Try Demo Account (1-Click Guest)"}
+                </button>
+              </div>
+
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-white/[0.08]" />
+                </div>
+                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                  <span className="bg-zinc-950 px-2 text-zinc-500">or sign in with credentials</span>
+                </div>
+              </div>
 
               <div>
                 <label htmlFor="identifier" className="mb-1.5 block text-xs font-medium text-zinc-300">
@@ -137,24 +196,6 @@ export default function LoginPage() {
                 className="w-full rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting ? "Signing in…" : "Sign in"}
-              </button>
-
-              <div className="relative py-1">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-white/[0.08]" />
-                </div>
-                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-                  <span className="bg-zinc-950 px-2 text-zinc-500">or try instantly</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={submitting || demoLoading}
-                onClick={() => void handleDemoLogin()}
-                className="w-full rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {demoLoading ? "Opening demo…" : "Try Demo Account (1-Click Guest)"}
               </button>
             </div>
           )}

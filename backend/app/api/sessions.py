@@ -48,9 +48,11 @@ from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper
 from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
-from app.models.entities import CoachingDebrief, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
+from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
 from app.voice.router import (
+    get_provider_used_chars,
+    get_user_daily_tts_chars,
     log_credit_usage,
     synthesize_pinned_customer_voice,
     transcribe_trainee_audio,
@@ -65,16 +67,43 @@ MAX_SESSION_DOC_BYTES = 10 * 1024 * 1024   # 10 MB safety limit
 _UPLOAD_CHUNK_BYTES = 64 * 1024
 
 
-async def _build_session_rag_context(db: AsyncSession, session_id: str, rep_text: str) -> tuple[str, str | None]:
+async def _build_session_rag_context(
+    db: AsyncSession, session_id: str, rep_text: str
+) -> tuple[str, str | None, list[dict], str]:
     """Load shared session docs, retrieve top matching chunks, and verify spoken claims."""
     res = await db.execute(select(SessionDocument).where(SessionDocument.session_id == session_id))
     doc_rows = list(res.scalars().all())
     if not doc_rows:
-        return "", None
+        return "", None, [], ""
     docs = [{"filename": d.filename, "chunks": d.chunks_json or []} for d in doc_rows]
     top_chunks = retrieve_relevant_chunks(docs, rep_text, top_k=3)
     verification = verify_vocal_claim_against_docs(rep_text, top_chunks)
-    return format_rag_context_for_prompt(verification), verification.get("status")
+    return (
+        format_rag_context_for_prompt(verification),
+        verification.get("status"),
+        list(verification.get("citations") or []),
+        str(verification.get("summary") or ""),
+    )
+
+
+def _collect_competitor_names(product: Product | None, state: CustomerWorldState) -> list[str] | None:
+    names: list[str] = []
+    if product is not None:
+        for source in (product.verified_facts_json or {}, product.inferred_assumptions_json or {}):
+            if not isinstance(source, dict):
+                continue
+            for comp in source.get("competitors") or []:
+                if isinstance(comp, dict) and comp.get("name"):
+                    n = str(comp["name"]).strip()
+                    if n and n not in names:
+                        names.append(n)
+                elif isinstance(comp, str) and comp.strip():
+                    n = comp.strip()
+                    if n not in names:
+                        names.append(n)
+    if state.truth.true_competitor_name and state.truth.true_competitor_name not in names:
+        names.append(state.truth.true_competitor_name)
+    return names or None
 
 
 async def _read_upload_bounded(upload: UploadFile, max_bytes: int = MAX_AUDIO_UPLOAD_BYTES) -> bytes:
@@ -87,7 +116,10 @@ async def _read_upload_bounded(upload: UploadFile, max_bytes: int = MAX_AUDIO_UP
             break
         total += len(chunk)
         if total > max_bytes:
-            raise HTTPException(status_code=413, detail="Audio upload exceeds 15 MB limit")
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload exceeds {max_bytes // (1024 * 1024)} MB limit",
+            )
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -165,7 +197,7 @@ class StartSessionRequest(BaseModel):
     language_style: LanguageKey = "hinglish"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
-    tts_mode: Literal["quality", "fast"] = "quality"
+    tts_mode: Literal["quality", "fast"] = "fast"
     archetype_override: str | None = None
 
 
@@ -176,12 +208,13 @@ class TranslateDebriefRequest(BaseModel):
 class StartFollowUpRequest(BaseModel):
     days_elapsed: int = Field(default=3, ge=1, le=90)
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
-    tts_mode: Literal["quality", "fast"] = "quality"
+    tts_mode: Literal["quality", "fast"] = "fast"
 
 
 class StartBranchRequest(BaseModel):
     branch_from_turn_index: int = Field(ge=0)
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    tts_mode: Literal["quality", "fast"] = "fast"
 
 
 def _sanitize_relationship_memory_for_client(raw_memory: list | None) -> list[dict]:
@@ -247,6 +280,19 @@ async def _background_rubric_job(
                 if not cust or not rep_turn or not sim_session:
                     return
 
+                prior_disc_rows = (
+                    await bg_db.execute(
+                        select(SessionTurn.rubric_tags_json).where(
+                            SessionTurn.session_id == session_id,
+                            SessionTurn.speaker == "trainee",
+                            SessionTurn.turn_index < rep_turn.turn_index,
+                        )
+                    )
+                ).scalars().all()
+                prior_discovery_turns = sum(
+                    1 for tags in prior_disc_rows if "asked_relevant_discovery_question" in (tags or [])
+                )
+
                 fresh_state = CustomerWorldState.model_validate(cust.world_state_json)
                 fresh_state = apply_bounded_rubric_update(
                     state=fresh_state,
@@ -256,11 +302,17 @@ async def _background_rubric_job(
                     approval_satisfied=delta.approval_satisfied,
                     sync_interrupted=sync_interrupted,
                     new_self_fact=delta.new_self_fact,
+                    prior_discovery_turns=prior_discovery_turns,
                 )
                 fresh_state = evaluate_pricing_and_gates(fresh_state, SyncTurnSignals())
 
                 cust.world_state_json = fresh_state.model_dump()
                 rep_turn.rubric_tags_json = delta.tags
+                if delta.prism_scores:
+                    rep_turn.state_snapshot_json = {
+                        **(rep_turn.state_snapshot_json or {}),
+                        "_turn_prism": {"provider": delta.provider, "scores": delta.prism_scores},
+                    }
                 if cust_turn is not None:
                     cust_turn.state_snapshot_json = fresh_state.model_dump()
 
@@ -445,14 +497,46 @@ async def get_session_state_for_client(
         "pinned_voice": world_state.pinned_voice.model_dump(),
         "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
         "turns": [
-            {
-                "turn_index": t.turn_index,
-                "speaker": t.speaker,
-                "transcript": t.transcript,
-                "stt_latency_ms": t.stt_latency_ms,
-                "llm_latency_ms": t.llm_latency_ms,
-                "tts_latency_ms": t.tts_latency_ms,
-            }
+            (
+                {
+                    "turn_index": t.turn_index,
+                    "speaker": t.speaker,
+                    "transcript": t.transcript,
+                    "stt_latency_ms": t.stt_latency_ms,
+                    "llm_latency_ms": t.llm_latency_ms,
+                    "tts_latency_ms": t.tts_latency_ms,
+                    "rubric_tags": list(t.rubric_tags_json or []),
+                    "detected_price_offer": t.detected_price_offer,
+                    "doc_verification_status": (
+                        ((t.state_snapshot_json or {}).get("_turn_rag") or {}).get("status")
+                        if isinstance((t.state_snapshot_json or {}).get("_turn_rag"), dict)
+                        else None
+                    ),
+                    "doc_verification_detail": (
+                        (t.state_snapshot_json or {}).get("_turn_rag")
+                        if isinstance((t.state_snapshot_json or {}).get("_turn_rag"), dict)
+                        else None
+                    ),
+                    **(
+                        {
+                            "prism_scores": ((t.state_snapshot_json or {}).get("_turn_prism") or {}).get("scores")
+                        }
+                        if sim_session.status == "completed"
+                        and isinstance((t.state_snapshot_json or {}).get("_turn_prism"), dict)
+                        and ((t.state_snapshot_json or {}).get("_turn_prism") or {}).get("scores")
+                        else {}
+                    ),
+                }
+                if t.speaker == "trainee"
+                else {
+                    "turn_index": t.turn_index,
+                    "speaker": t.speaker,
+                    "transcript": t.transcript,
+                    "stt_latency_ms": t.stt_latency_ms,
+                    "llm_latency_ms": t.llm_latency_ms,
+                    "tts_latency_ms": t.tts_latency_ms,
+                }
+            )
             for t in turns
         ],
     }
@@ -503,16 +587,18 @@ async def process_conversation_turn(
             raise HTTPException(status_code=404, detail="Customer not found")
 
         world_state = CustomerWorldState.model_validate(customer.world_state_json)
+        product_row = await db.get(Product, sim_session.product_id)
+        competitor_names = _collect_competitor_names(product_row, world_state)
 
         # 1. Obtain trainee transcript (either direct text/browser-STT or server audio upload)
         stt_ms = 0
         rep_text = (transcript or "").strip()
         if not rep_text and raw_audio_bytes is not None:
             try:
-                product_row = await db.get(Product, sim_session.product_id)
                 keyterms = [product_row.name] if product_row and product_row.name else []
-                if world_state.truth.true_competitor_name:
-                    keyterms.append(world_state.truth.true_competitor_name)
+                for cname in competitor_names or []:
+                    if cname not in keyterms:
+                        keyterms.append(cname)
                 stt_res = await transcribe_trainee_audio(
                     db=db,
                     audio_bytes=raw_audio_bytes,
@@ -549,7 +635,18 @@ async def process_conversation_turn(
         ]
 
         # 3. Synchronous Pre-Speech Gate + In-Call RAG Verification + Sanitized Character Speaking LLM
-        rag_context, doc_verification_status = await _build_session_rag_context(db, session_id, rep_text)
+        rag_context, doc_verification_status, doc_citations, doc_summary = await _build_session_rag_context(
+            db, session_id, rep_text
+        )
+        doc_verification_detail = (
+            {
+                "status": doc_verification_status,
+                "summary": doc_summary,
+                "citations": doc_citations,
+            }
+            if doc_verification_status
+            else None
+        )
         fast_res = await run_fast_speaking_turn(
             state=world_state,
             conversation_history=history,
@@ -559,6 +656,7 @@ async def process_conversation_turn(
             customer_interrupted_trainee=customer_interrupted_trainee,
             session_affinity=session_id,
             shared_document_context=rag_context,
+            competitor_names=competitor_names,
         )
         world_state = fast_res.updated_state
         await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id, user_id=current_user.id)
@@ -577,13 +675,17 @@ async def process_conversation_turn(
             tts_mode="fast" if tts_mode == "fast" else "quality",
         )
 
+        rep_snapshot = world_state.model_dump()
+        if doc_verification_detail is not None:
+            rep_snapshot["_turn_rag"] = doc_verification_detail
+
         rep_turn = SessionTurn(
             session_id=session_id,
             turn_index=next_idx,
             speaker="trainee",
             transcript=rep_text,
             detected_price_offer=fast_res.sync_signals.offered_price,
-            state_snapshot_json=world_state.model_dump(),
+            state_snapshot_json=rep_snapshot,
             stt_latency_ms=stt_ms,
         )
         cust_turn = SessionTurn(
@@ -612,11 +714,18 @@ async def process_conversation_turn(
                 )
 
         if sync_rubric_for_test:
+            prior_discovery_count = sum(
+                1
+                for pt in prior_turns
+                if pt.speaker == "trainee"
+                and "asked_relevant_discovery_question" in (pt.rubric_tags_json or [])
+            )
             world_state, tags = await run_slow_rubric_update(
                 world_state,
                 rep_text,
                 fast_res.customer_reply,
                 sync_interrupted=interrupted_customer,
+                prior_discovery_turns=prior_discovery_count,
             )
             rep_turn.rubric_tags_json = tags
             cust_turn.state_snapshot_json = world_state.model_dump()
@@ -668,6 +777,7 @@ async def process_conversation_turn(
             "coach_whisper": compute_coach_whisper(world_state, next_idx + 1),
             "customer_interrupted_trainee": customer_interrupted_trainee,
             "doc_verification_status": doc_verification_status,
+            "doc_verification_detail": doc_verification_detail,
             "call_ended": call_ended,
             "outcome": world_state.psych.deal_outcome,
         }
@@ -779,12 +889,14 @@ async def speculate_conversation_turn(
             for t in prior_turns
         ]
         rel_memory = list(customer.relationship_memory_json or [])
+        product_row = await db.get(Product, sim_session.product_id)
         spec_state, spec_signals, system_prompt, recent_msgs = prepare_fast_speaking_turn(
             state=world_state.model_copy(deep=True),
             conversation_history=history,
             rep_transcript=rolling,
             interrupted_customer=False,
             relationship_memory=rel_memory,
+            competitor_names=_collect_competitor_names(product_row, world_state),
         )
         speculator.start_speculation(
             session_id=session_id,
@@ -859,6 +971,21 @@ async def process_conversation_turn_stream(
         customer_id = customer.id
         world_state = CustomerWorldState.model_validate(customer.world_state_json)
         rel_memory = list(customer.relationship_memory_json or [])
+        product_row = await db.get(Product, sim_session.product_id)
+        product_name = product_row.name if product_row and product_row.name else ""
+        competitor_names = _collect_competitor_names(product_row, world_state)
+
+        base_user_tts_chars = (
+            await get_user_daily_tts_chars(db, user_id_str)
+            if (not silent_dev and user_tts_limit is not None)
+            else None
+        )
+        pinned_provider = world_state.pinned_voice.provider
+        base_provider_chars = (
+            await get_provider_used_chars(db, pinned_provider)
+            if (not silent_dev and pinned_provider in ("sarvam", "elevenlabs"))
+            else 0
+        )
 
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -876,10 +1003,10 @@ async def process_conversation_turn_stream(
     if not rep_text and raw_audio_bytes is not None:
         try:
             async with AsyncSessionLocal() as stt_db:
-                product_row = await stt_db.get(Product, sim_session.product_id)
-                keyterms = [product_row.name] if product_row and product_row.name else []
-                if world_state.truth.true_competitor_name:
-                    keyterms.append(world_state.truth.true_competitor_name)
+                keyterms = [product_name] if product_name else []
+                for cname in competitor_names or []:
+                    if cname not in keyterms:
+                        keyterms.append(cname)
                 stt_res = await transcribe_trainee_audio(
                     db=stt_db,
                     audio_bytes=raw_audio_bytes,
@@ -908,7 +1035,18 @@ async def process_conversation_turn_stream(
         raise HTTPException(status_code=400, detail="No speech or text detected in turn")
 
     # Check in-call shared documents (RAG) — if docs are attached, bypass stale speculation so buyer checks live docs!
-    rag_context, doc_verification_status = await _build_session_rag_context(db, session_id, rep_text)
+    rag_context, doc_verification_status, doc_citations, doc_summary = await _build_session_rag_context(
+        db, session_id, rep_text
+    )
+    doc_verification_detail = (
+        {
+            "status": doc_verification_status,
+            "summary": doc_summary,
+            "citations": doc_citations,
+        }
+        if doc_verification_status
+        else None
+    )
 
     # Check if we have a matching pre-warmed speculative LLM stream (unless barge-in or RAG doc is active!)
     matched_slot = (
@@ -934,6 +1072,7 @@ async def process_conversation_turn_stream(
             relationship_memory=rel_memory,
             customer_interrupted_trainee=customer_interrupted_trainee,
             shared_document_context=rag_context,
+            competitor_names=competitor_names,
         )
 
     async def event_generator():
@@ -962,28 +1101,52 @@ async def process_conversation_turn_stream(
         voice_provider_used = "browser_fallback"
         leak_aborted = False
         pending_tts_tasks: list[asyncio.Task] = []
+        tts_offset_lock = asyncio.Lock()
+        chunk_user_offset = 0
+        chunk_provider_offset = 0
+        billed_tts_by_provider: dict[str, int] = {}
 
         async def _synth_chunk(c_idx: int, safe_chunk: str):
-            nonlocal ttfa_ms, total_tts_ms, voice_provider_used
-            async with AsyncSessionLocal() as tts_db:
-                tts_res = await synthesize_pinned_customer_voice(
-                    db=tts_db,
-                    text=safe_chunk,
-                    pinned_voice=world_state.pinned_voice,
-                    emotion=world_state.psych.current_emotion,
-                    session_id=session_id,
-                    silent_dev_override=silent_dev,
-                    user_id=user_id_str,
-                    user_tts_char_limit=user_tts_limit,
-                    allow_elevenlabs=allow_eleven,
-                    tts_mode=safe_tts_mode,
-                    allow_sound_tags=(c_idx == 0),
+            nonlocal ttfa_ms, total_tts_ms, voice_provider_used, chunk_user_offset, chunk_provider_offset
+            async with tts_offset_lock:
+                eff_user_chars = (
+                    (base_user_tts_chars + chunk_user_offset)
+                    if base_user_tts_chars is not None
+                    else None
                 )
-                await tts_db.commit()
-            total_tts_ms += tts_res.latency_ms
-            voice_provider_used = tts_res.provider
-            if ttfa_ms is None:
-                ttfa_ms = int((time.perf_counter() - turn_start) * 1000)
+                eff_prov_chars = (
+                    (base_provider_chars + chunk_provider_offset)
+                    if base_provider_chars is not None
+                    else None
+                )
+                chunk_user_offset += len(safe_chunk)
+                chunk_provider_offset += len(safe_chunk)
+
+            tts_res = await synthesize_pinned_customer_voice(
+                db=None,
+                text=safe_chunk,
+                pinned_voice=world_state.pinned_voice,
+                emotion=world_state.psych.current_emotion,
+                session_id=session_id,
+                silent_dev_override=silent_dev,
+                user_id=user_id_str,
+                user_tts_char_limit=user_tts_limit,
+                allow_elevenlabs=allow_eleven,
+                tts_mode=safe_tts_mode,
+                allow_sound_tags=(c_idx == 0),
+                skip_credit_log=True,
+                precomputed_user_tts_chars=eff_user_chars,
+                precomputed_provider_chars=eff_prov_chars,
+            )
+            async with tts_offset_lock:
+                total_tts_ms += tts_res.latency_ms
+                voice_provider_used = tts_res.provider
+                if ttfa_ms is None:
+                    ttfa_ms = int((time.perf_counter() - turn_start) * 1000)
+                if tts_res.characters_billed > 0:
+                    billed_tts_by_provider[tts_res.provider] = (
+                        billed_tts_by_provider.get(tts_res.provider, 0) + tts_res.characters_billed
+                    )
             payload = {
                 "chunk_index": c_idx,
                 "text": safe_chunk,
@@ -1107,13 +1270,17 @@ async def process_conversation_turn_stream(
                 persisted_rep_idx = (max_idx + 1) if max_idx is not None else 0
                 persisted_cust_idx = persisted_rep_idx + 1
 
+                rep_snapshot = fresh_state.model_dump()
+                if doc_verification_detail is not None:
+                    rep_snapshot["_turn_rag"] = doc_verification_detail
+
                 rep_turn = SessionTurn(
                     session_id=session_id,
                     turn_index=persisted_rep_idx,
                     speaker="trainee",
                     transcript=rep_text,
                     detected_price_offer=sync_signals.offered_price,
-                    state_snapshot_json=fresh_state.model_dump(),
+                    state_snapshot_json=rep_snapshot,
                     stt_latency_ms=stt_ms,
                 )
                 cust_turn = SessionTurn(
@@ -1128,6 +1295,11 @@ async def process_conversation_turn_stream(
                 write_db.add_all([rep_turn, cust_turn])
                 await write_db.flush()
                 await log_credit_usage(write_db, provider_used, "turns", 1, session_id, user_id=user_id_str)
+                for tts_prov, tts_chars in billed_tts_by_provider.items():
+                    if tts_chars > 0:
+                        await log_credit_usage(
+                            write_db, tts_prov, "characters", tts_chars, session_id, user_id=user_id_str
+                        )
 
                 if call_ended:
                     sim_row.status = "completed"
@@ -1142,11 +1314,24 @@ async def process_conversation_turn_stream(
 
                 final_state = fresh_state
                 if sync_rubric_for_test:
+                    prior_disc_rows = (
+                        await write_db.execute(
+                            select(SessionTurn.rubric_tags_json).where(
+                                SessionTurn.session_id == session_id,
+                                SessionTurn.speaker == "trainee",
+                                SessionTurn.turn_index < persisted_rep_idx,
+                            )
+                        )
+                    ).scalars().all()
+                    prior_discovery_count = sum(
+                        1 for tags in prior_disc_rows if "asked_relevant_discovery_question" in (tags or [])
+                    )
                     final_state, tags = await run_slow_rubric_update(
                         fresh_state,
                         rep_text,
                         final_reply,
                         sync_interrupted=interrupted_customer,
+                        prior_discovery_turns=prior_discovery_count,
                     )
                     rep_turn.rubric_tags_json = tags
                     cust_turn.state_snapshot_json = final_state.model_dump()
@@ -1192,6 +1377,7 @@ async def process_conversation_turn_stream(
                 "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx),
                 "customer_interrupted_trainee": customer_interrupted_trainee,
                 "doc_verification_status": doc_verification_status,
+                "doc_verification_detail": doc_verification_detail,
                 "call_ended": call_ended,
                 "outcome": final_state.psych.deal_outcome,
                 "llm_provider": provider_used,
@@ -1252,11 +1438,30 @@ async def end_session_and_build_debrief(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
         )
         turns = list(turns_res.scalars().all())
+        doc_rows = (
+            await db.execute(select(SessionDocument.parser_provider).where(SessionDocument.session_id == session_id))
+        ).scalars().all()
+        ledger_rows = (
+            await db.execute(
+                select(
+                    CreditUsageLedger.provider,
+                    CreditUsageLedger.unit_type,
+                    CreditUsageLedger.units_used,
+                ).where(CreditUsageLedger.session_id == session_id)
+            )
+        ).all()
         world_state_snapshot = world_state.model_copy(deep=True)
 
     # Phase B: Generate coaching debrief OUTSIDE session lock so slow LLM calls never block other ops
     debrief_providers: list[str] = []
-    report = await generate_coaching_debrief(world_state_snapshot, turns, provider_out=debrief_providers)
+    report = await generate_coaching_debrief(
+        world_state_snapshot,
+        turns,
+        provider_out=debrief_providers,
+        documents_shared_count=len(doc_rows),
+        session_doc_providers=list(doc_rows),
+        ledger_unit_providers=[(r[0], r[1], int(r[2] or 0)) for r in ledger_rows],
+    )
 
     # Phase C: Persist idempotently under session lock (re-check if another concurrent request finished first)
     async with _get_session_lock(session_id):

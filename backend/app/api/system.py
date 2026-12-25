@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user, get_user_daily_usage, is_admin_user, serialize_user_profile
 from app.config import settings
 from app.database import get_db
+from app.engines.generator_engine import ARCHETYPES
 from app.engines.languages import list_supported_languages_public
+from app.engines.llm_client import llm_router
 from app.engines.skill_progression import compute_skill_summary
 from app.models.entities import CreditUsageLedger, SessionTurn, User
 from app.voice.router import get_provider_used_chars
@@ -29,10 +31,10 @@ async def get_system_and_credit_status(
     full_access = is_admin_user(user)
     usage = await get_user_daily_usage(db, user)
 
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     if full_access:
         sarvam_used = await get_provider_used_chars(db, "sarvam")
         eleven_used = await get_provider_used_chars(db, "elevenlabs")
-        today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         llm_stmt = select(func.coalesce(func.sum(CreditUsageLedger.units_used), 0)).where(
             CreditUsageLedger.unit_type == "turns",
             CreditUsageLedger.created_at >= today_start,
@@ -49,6 +51,50 @@ async def get_system_and_credit_status(
         eleven_limit = 0
         llm_turns = usage["turns_today"]
         llm_turn_limit = user.daily_turn_limit if user.daily_turn_limit is not None else settings.limited_daily_turn_limit
+
+    telem_filters = [CreditUsageLedger.created_at >= today_start]
+    if not full_access:
+        telem_filters.append(CreditUsageLedger.user_id == user.id)
+    telem_rows = (
+        await db.execute(
+            select(
+                CreditUsageLedger.provider,
+                CreditUsageLedger.unit_type,
+                func.coalesce(func.sum(CreditUsageLedger.units_used), 0),
+                func.count(CreditUsageLedger.id),
+            )
+            .where(*telem_filters)
+            .group_by(CreditUsageLedger.provider, CreditUsageLedger.unit_type)
+        )
+    ).all()
+    telem_map: dict[tuple[str, str], tuple[int, int]] = {
+        (str(prov), str(utype)): (int(units or 0), int(cnt or 0))
+        for prov, utype, units, cnt in telem_rows
+    }
+    telem_snap = (
+        llm_router.get_telemetry_snapshot()
+        if hasattr(llm_router, "get_telemetry_snapshot")
+        else {}
+    )
+    sarvam_telemetry = {
+        "llm_calls": telem_map.get(("sarvam", "turns"), (0, 0))[0] + telem_map.get(("sarvam", "debrief_turns"), (0, 0))[0],
+        "token_factory_calls": int(telem_snap.get("sarvam_token_factory_calls", 0)),
+        "prism_calls": telem_map.get(("sarvam_prism", "rubric_turns"), (0, 0))[0],
+        "stt_requests": telem_map.get(("sarvam", "stt_requests"), (0, 0))[0],
+        "tts_requests": telem_map.get(("sarvam", "characters"), (0, 0))[1],
+        "translate_requests": telem_map.get(("sarvam", "translate_requests"), (0, 0))[0],
+        "doc_ai_pages": telem_map.get(("sarvam", "doc_ai_pages"), (0, 0))[0],
+    }
+
+    archetypes = [
+        {
+            "key": k,
+            "label": k.replace("_", " ").title(),
+            "convertibility": meta.get("convertibility", "convertible"),
+            "summary": str(meta.get("speaking_style") or ""),
+        }
+        for k, meta in ARCHETYPES.items()
+    ]
 
     stt_stmt = select(func.avg(SessionTurn.stt_latency_ms)).where(
         SessionTurn.speaker == "trainee",
@@ -97,6 +143,8 @@ async def get_system_and_credit_status(
             "doc_ai": "doc-ai/v1",
         },
         "supported_languages": list_supported_languages_public(),
+        "archetypes": archetypes,
+        "sarvam_telemetry": sarvam_telemetry,
         "skill_summary": skill_summary,
         "credits_meter": {
             "sarvam_chars_used": sarvam_used,

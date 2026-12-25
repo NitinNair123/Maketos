@@ -23,6 +23,88 @@ export interface SupportedLanguageOption {
   featured: boolean;
 }
 
+export interface ArchetypeOption {
+  key: string;
+  label: string;
+  convertibility: string;
+  summary: string;
+}
+
+export interface DocCitationItem {
+  kind: "confirmed" | "mismatch" | string;
+  metric: string;
+  spoken_value: string;
+  doc_value: string;
+  filename: string;
+  chunk_idx: number;
+  excerpt: string;
+}
+
+export interface DocVerificationDetail {
+  status: "confirmed" | "mismatch" | "referenced" | null;
+  summary: string;
+  citations: DocCitationItem[];
+}
+
+export interface MethodologyStage {
+  key: string;
+  label: string;
+  framework_tag: string;
+  score: number;
+  status: "strong" | "partial" | "missed" | string;
+  evidence_turn_indices: number[];
+  evidence_summary: string;
+}
+
+export interface MethodologyScorecard {
+  overall_score: number;
+  grade: "S" | "A" | "B" | "C" | "D" | string;
+  framework_summary: string;
+  stages: MethodologyStage[];
+}
+
+export interface FollowUpArtifacts {
+  recommended_drill: {
+    skill_key: string;
+    skill_label: string;
+    title: string;
+    archetype_override: string;
+    difficulty: "easy" | "medium" | "hard";
+    goal_tip: string;
+  };
+  whatsapp_recap: string;
+  email_subject: string;
+  email_body: string;
+}
+
+export interface RagAuditSummary {
+  documents_shared: number;
+  confirmed_claims: number;
+  mismatched_claims: number;
+  events: Array<{
+    turn_index: number;
+    status: string;
+    summary: string;
+    citations?: DocCitationItem[];
+  }>;
+}
+
+export interface SarvamTelemetry {
+  llm_calls: number;
+  token_factory_calls: number;
+  prism_calls: number;
+  stt_requests: number;
+  tts_requests: number;
+  translate_requests: number;
+  doc_ai_pages: number;
+}
+
+export interface SarvamStackBadge {
+  product: string;
+  key: string;
+  active: boolean;
+}
+
 export interface SkillMetric {
   key: string;
   label: string;
@@ -142,6 +224,8 @@ export interface SystemStatus {
     doc_ai?: string;
   };
   supported_languages?: SupportedLanguageOption[];
+  archetypes?: ArchetypeOption[];
+  sarvam_telemetry?: SarvamTelemetry;
   skill_summary?: SkillSummary;
   credits_meter: {
     sarvam_chars_used: number;
@@ -235,7 +319,10 @@ export interface SessionTurnRecord {
   llm_provider?: string;
   is_fallback?: boolean;
   speculative_hit?: boolean;
+  rubric_tags?: string[];
   doc_verification_status?: "confirmed" | "mismatch" | "referenced" | null;
+  doc_verification_detail?: DocVerificationDetail | null;
+  prism_scores?: Record<string, number>;
 }
 
 export interface SessionDocumentItem {
@@ -583,7 +670,7 @@ export async function fetchDebriefReport<T>(sessionId: string): Promise<T> {
 
 export async function createFollowUpSession(
   sessionId: string,
-  payload: { days_elapsed: number; voice_strategy?: string | null }
+  payload: { days_elapsed: number; voice_strategy?: string | null; tts_mode?: "quality" | "fast" }
 ): Promise<FollowUpSessionResponse> {
   const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/followup`, {
     method: "POST",
@@ -596,7 +683,7 @@ export async function createFollowUpSession(
 
 export async function createBranchSession(
   sessionId: string,
-  payload: { branch_from_turn_index: number; voice_strategy?: string | null }
+  payload: { branch_from_turn_index: number; voice_strategy?: string | null; tts_mode?: "quality" | "fast" }
 ): Promise<BranchSessionResponse> {
   const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/branch`, {
     method: "POST",

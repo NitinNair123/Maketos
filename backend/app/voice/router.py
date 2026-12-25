@@ -131,7 +131,7 @@ async def translate_for_learner(
 
 
 async def synthesize_pinned_customer_voice(
-    db: AsyncSession,
+    db: AsyncSession | None,
     text: str,
     pinned_voice: PinnedVoiceProfile,
     emotion: str,
@@ -142,19 +142,32 @@ async def synthesize_pinned_customer_voice(
     allow_elevenlabs: bool = True,
     tts_mode: str = "quality",
     allow_sound_tags: bool = True,
+    skip_credit_log: bool = False,
+    precomputed_user_tts_chars: int | None = None,
+    precomputed_provider_chars: int | None = None,
 ) -> TTSResult:
     """Strictly uses the customer's pinned voice unless silent_dev is toggled or free-credit/user cap is reached."""
     if silent_dev_override or pinned_voice.provider == "browser_fallback":
         return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
 
     if user_id and user_tts_char_limit is not None:
-        used_by_user = await get_user_daily_tts_chars(db, user_id)
+        if precomputed_user_tts_chars is not None:
+            used_by_user = precomputed_user_tts_chars
+        else:
+            if db is None:
+                raise ValueError("db is required when precomputed_user_tts_chars is None")
+            used_by_user = await get_user_daily_tts_chars(db, user_id)
         if used_by_user + len(text) > user_tts_char_limit:
             logger.info("User %s reached daily TTS char cap (%s); degrading to browser TTS.", user_id, user_tts_char_limit)
             return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
 
     if pinned_voice.provider == "sarvam" and settings.sarvam_api_key.strip():
-        used = await get_provider_used_chars(db, "sarvam")
+        if precomputed_provider_chars is not None:
+            used = precomputed_provider_chars
+        else:
+            if db is None:
+                raise ValueError("db is required when precomputed_provider_chars is None")
+            used = await get_provider_used_chars(db, "sarvam")
         if used + len(text) <= settings.sarvam_char_budget_limit:
             try:
                 res = await sarvam_provider.synthesize(
@@ -165,19 +178,26 @@ async def synthesize_pinned_customer_voice(
                     tts_mode=tts_mode,
                     allow_sound_tags=allow_sound_tags,
                 )
-                await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
+                if not skip_credit_log and db is not None:
+                    await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("Sarvam TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)
 
     if allow_elevenlabs and pinned_voice.provider == "elevenlabs" and settings.elevenlabs_api_key.strip():
-        used = await get_provider_used_chars(db, "elevenlabs")
+        if precomputed_provider_chars is not None:
+            used = precomputed_provider_chars
+        else:
+            if db is None:
+                raise ValueError("db is required when precomputed_provider_chars is None")
+            used = await get_provider_used_chars(db, "elevenlabs")
         if used + len(text) <= settings.elevenlabs_char_budget_limit:
             try:
                 res = await elevenlabs_provider.synthesize(
                     text, pinned_voice.voice_id, pinned_voice.language_code, emotion
                 )
-                await log_credit_usage(db, "elevenlabs", "characters", res.characters_billed, session_id, user_id=user_id)
+                if not skip_credit_log and db is not None:
+                    await log_credit_usage(db, "elevenlabs", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
             except Exception as exc:
                 logger.warning("ElevenLabs TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)

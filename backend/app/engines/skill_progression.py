@@ -294,3 +294,340 @@ def compute_coach_whisper(state: CustomerWorldState, turn_count: int) -> str:
     if psych.perceived_value_score < 58:
         return "Build perceived value first: tie one specific benefit directly to their daily pain point."
     return "Good momentum — summarize the value you both agreed on and check what they need to decide."
+
+
+def _stage_status(score: int) -> str:
+    if score >= 70:
+        return "strong"
+    if score >= 45:
+        return "partial"
+    return "missed"
+
+
+def _grade_from_score(score: int) -> str:
+    if score >= 88:
+        return "S"
+    if score >= 75:
+        return "A"
+    if score >= 60:
+        return "B"
+    if score >= 45:
+        return "C"
+    return "D"
+
+
+def build_methodology_scorecard(final_state: CustomerWorldState, turns: list[SessionTurn]) -> dict:
+    """Deterministic 6-stage sales & negotiation methodology scorecard (0-100, SPIN/Challenger/LAER/MEDDIC/BATNA)."""
+    rep_turns = [t for t in turns if t.speaker == "trainee"]
+    outcome = final_state.psych.deal_outcome
+    base_skills = _score_session_skills(final_state, rep_turns, outcome)
+
+    # 1. Discovery (SPIN)
+    disc_turns = [
+        t.turn_index
+        for t in rep_turns
+        if "asked_relevant_discovery_question" in (t.rubric_tags_json or []) or "?" in (t.transcript or "")
+    ]
+    disc_score = 0 if not rep_turns else base_skills["discovery"]
+    disc_summary = (
+        f"Asked discovery question(s) on turn(s) {', '.join(f'#{i}' for i in disc_turns[:4])}."
+        if disc_turns
+        else "No discovery questions asked before pitching price or features."
+    )
+
+    # 2. Value & Proof Anchoring (Challenger)
+    val_turns = [
+        t.turn_index
+        for t in rep_turns
+        if (
+            "addressed_misconception_with_proof" in (t.rubric_tags_json or [])
+            or "offered_risk_reversal_or_value_defense" in (t.rubric_tags_json or [])
+            or ((t.state_snapshot_json or {}).get("_turn_rag") or {}).get("status") == "confirmed"
+        )
+    ]
+    doc_confirmed = sum(
+        1 for t in rep_turns if ((t.state_snapshot_json or {}).get("_turn_rag") or {}).get("status") == "confirmed"
+    )
+    doc_mismatch = sum(
+        1 for t in rep_turns if ((t.state_snapshot_json or {}).get("_turn_rag") or {}).get("status") == "mismatch"
+    )
+    if not rep_turns:
+        val_score = 0
+    else:
+        val_score = max(0, min(100, base_skills["value_framing"] + min(8, doc_confirmed * 4) - min(12, doc_mismatch * 8)))
+    if val_turns:
+        val_summary = f"Anchored concrete proof/value on turn(s) {', '.join(f'#{i}' for i in val_turns[:4])}."
+        if doc_mismatch:
+            val_summary += " Watch out for document claim mismatch."
+    else:
+        val_summary = "Lacked concrete proof, ROI evidence, or written terms to lift perceived value."
+
+    # 3. Objection Resolution (LAER)
+    obj_turns = [
+        t.turn_index
+        for t in rep_turns
+        if (
+            "addressed_misconception_with_proof" in (t.rubric_tags_json or [])
+            or "acknowledged_emotion_with_empathy" in (t.rubric_tags_json or [])
+        )
+    ]
+    total_misc = len(final_state.truth.misconceptions)
+    resolved_misc = [m for m in final_state.truth.misconceptions if m not in final_state.truth.unresolved_misconceptions]
+    obj_score = 0 if not rep_turns else base_skills["objection_handling"]
+    obj_summary = (
+        f"Resolved {len(resolved_misc)} of {total_misc} hidden buyer concerns."
+        if total_misc > 0
+        else "Addressed buyer questions without triggering unresolved skepticism."
+    )
+
+    # 4. Authority Alignment (MEDDIC)
+    auth = final_state.authority
+    auth_turns = [
+        t.turn_index
+        for t in rep_turns
+        if any(
+            kw in (t.transcript or "").lower()
+            for kw in (
+                "spouse", "wife", "husband", "partner", "parent", "parents", "father", "mother",
+                "manager", "founder", "co-founder", "finance", "director", "team", "demo", "written", "summary",
+            )
+        )
+    ]
+    if not rep_turns:
+        auth_score = 0
+        auth_summary = "No trainee turns recorded to evaluate stakeholder alignment."
+    elif not auth.approval_required:
+        auth_score = 84 if outcome != "hung_up" else 48
+        auth_summary = "Buyer held independent decision authority; no external approval blocker."
+    elif auth.approval_addressed:
+        auth_score = 92
+        auth_summary = f"Aligned external decision-maker ({auth.final_decision_maker}) with shareable proof or joint next step."
+    else:
+        auth_score = 32
+        auth_summary = f"Did not align external decision-maker ({auth.final_decision_maker}) before pushing to close."
+
+    # 5. Price & Margin Defense (BATNA)
+    price = final_state.price
+    margin_turns = [
+        t.turn_index
+        for t in rep_turns
+        if t.detected_price_offer is not None
+        or "offered_risk_reversal_or_value_defense" in (t.rubric_tags_json or [])
+    ]
+    margin_score = 0 if not rep_turns else base_skills["price_defense"]
+    if price.lowest_rep_offered_price is not None:
+        margin_summary = (
+            f"Lowest offer ₹{int(round(price.lowest_rep_offered_price)):,} vs. "
+            f"₹{int(round(price.product_selling_price)):,} list price."
+        )
+        if "premature_discount_before_value" in final_state.coaching_flags:
+            margin_summary += " Discounted before establishing value."
+    else:
+        margin_summary = "Held list price discipline without unnecessary concessions."
+
+    # 6. Ethical Closing & Qualification (Integrity)
+    close_turns = [
+        t.turn_index
+        for t in rep_turns
+        if any(
+            tag in (t.rubric_tags_json or [])
+            for tag in (
+                "politely_qualified_out_unsuitable_lead",
+                "pushed_after_boundary_set",
+                "made_unverified_exaggerated_guarantee",
+            )
+        )
+    ]
+    if not close_turns and rep_turns:
+        close_turns = [rep_turns[-1].turn_index]
+    close_score = 0 if not rep_turns else base_skills["ethical_closing"]
+    if outcome == "purchased":
+        close_summary = "Closed cleanly after meeting buyer trust, value, and authority gates."
+    elif outcome == "disqualified_cleanly":
+        close_summary = "Recognized poor fit early and exited respectfully without high-pressure tactics."
+    elif outcome == "hung_up":
+        close_summary = "Buyer ended the call after patience dropped; avoid aggressive pressure or interrupting."
+    else:
+        close_summary = "Call ended in follow-up; establish a concrete next commitment and timeline."
+
+    stages = [
+        {
+            "key": "discovery_spin",
+            "label": "Needs & Pain Discovery",
+            "framework_tag": "SPIN",
+            "score": int(disc_score),
+            "status": _stage_status(int(disc_score)),
+            "evidence_turn_indices": disc_turns[:6],
+            "evidence_summary": disc_summary,
+        },
+        {
+            "key": "value_anchoring",
+            "label": "Value & Proof Anchoring",
+            "framework_tag": "Challenger",
+            "score": int(val_score),
+            "status": _stage_status(int(val_score)),
+            "evidence_turn_indices": val_turns[:6],
+            "evidence_summary": val_summary,
+        },
+        {
+            "key": "objection_resolution",
+            "label": "Objection Resolution",
+            "framework_tag": "LAER",
+            "score": int(obj_score),
+            "status": _stage_status(int(obj_score)),
+            "evidence_turn_indices": obj_turns[:6],
+            "evidence_summary": obj_summary,
+        },
+        {
+            "key": "authority_meddic",
+            "label": "Authority Alignment",
+            "framework_tag": "MEDDIC",
+            "score": int(auth_score),
+            "status": _stage_status(int(auth_score)),
+            "evidence_turn_indices": auth_turns[:6],
+            "evidence_summary": auth_summary,
+        },
+        {
+            "key": "margin_batna",
+            "label": "Price & Margin Defense",
+            "framework_tag": "BATNA",
+            "score": int(margin_score),
+            "status": _stage_status(int(margin_score)),
+            "evidence_turn_indices": margin_turns[:6],
+            "evidence_summary": margin_summary,
+        },
+        {
+            "key": "ethical_closing",
+            "label": "Ethical Closing & Fit",
+            "framework_tag": "Integrity",
+            "score": int(close_score),
+            "status": _stage_status(int(close_score)),
+            "evidence_turn_indices": close_turns[:6],
+            "evidence_summary": close_summary,
+        },
+    ]
+
+    overall = int(round(sum(s["score"] for s in stages) / len(stages))) if stages else 0
+    overall = max(0, min(100, overall))
+    return {
+        "overall_score": overall,
+        "grade": _grade_from_score(overall),
+        "framework_summary": "SPIN Discovery · Value Proof · MEDDIC Authority · BATNA Margin",
+        "stages": stages,
+    }
+
+
+_STAGE_TO_SKILL_KEY = {
+    "discovery_spin": "discovery",
+    "value_anchoring": "value_framing",
+    "objection_resolution": "objection_handling",
+    "authority_meddic": "objection_handling",
+    "margin_batna": "price_defense",
+    "ethical_closing": "ethical_closing",
+}
+
+
+def build_followup_artifacts(
+    final_state: CustomerWorldState,
+    turns: list[SessionTurn],
+    scorecard: dict,
+) -> dict:
+    """Build deterministic next-drill recommendation + grounded WhatsApp/Email follow-up templates (zero secret numbers!)."""
+    stages = scorecard.get("stages") or []
+    weakest = min(stages, key=lambda s: int(s.get("score", 100))) if stages else {"key": "discovery_spin", "label": "Discovery"}
+    weakest_stage_key = str(weakest.get("key") or "discovery_spin")
+    skill_key = _STAGE_TO_SKILL_KEY.get(weakest_stage_key, "discovery")
+    meta = SKILL_META[skill_key]
+
+    archetype_override = (
+        "committee_deferrer" if weakest_stage_key == "authority_meddic" else meta["recommended_archetype"]
+    )
+    recommended_drill = {
+        "skill_key": skill_key,
+        "skill_label": meta["label"],
+        "title": f"Target {weakest.get('label', meta['label'])}",
+        "archetype_override": archetype_override,
+        "difficulty": meta["recommended_difficulty"],
+        "goal_tip": meta["goal_tip"],
+    }
+
+    first_name = (final_state.identity.full_name or "there").split()[0]
+    known_req = (final_state.identity.known_requirement or "your current priorities").strip()
+    if len(known_req) > 90:
+        known_req = known_req[:87].rstrip() + "..."
+
+    # Strictly public / rep-spoken pricing ONLY — never access true_budget, hard_budget_cap, or reservation_price!
+    public_price = (
+        final_state.price.lowest_rep_offered_price
+        if final_state.price.lowest_rep_offered_price is not None
+        else final_state.price.product_selling_price
+    )
+    price_text = f"₹{int(round(public_price)):,}"
+    outcome = final_state.psych.deal_outcome
+    unresolved = [m for m in (final_state.truth.unresolved_misconceptions or []) if m]
+    top_concern = unresolved[0] if unresolved else "clear written terms and measurable outcomes"
+    if len(top_concern) > 100:
+        top_concern = top_concern[:97].rstrip() + "..."
+
+    stakeholder_note = (
+        f" happy to include {final_state.authority.final_decision_maker} on a quick 10-min walkthrough"
+        if final_state.authority.approval_required and final_state.authority.final_decision_maker != "self"
+        else " happy to hop on a quick 10-min walkthrough whenever convenient"
+    )
+
+    if outcome == "purchased":
+        whatsapp_raw = (
+            f"Hi {first_name}, great speaking with you! Confirming your onboarding at {price_text} "
+            f"tailored for {known_req}. I've shared the written terms and kickoff schedule—reply here anytime if you need help."
+        )
+        email_subject = f"Welcome aboard, {first_name} — Onboarding & Terms Summary ({price_text})"
+        bullet_1 = f"Confirmed plan for {known_req} at {price_text} with full onboarding support."
+        bullet_2 = "Written SLA, milestone checklist, and support contacts attached for your records."
+        bullet_3 = "Kickoff session ready to schedule at your preferred time slot this week."
+        next_step = "Reply with two convenient slots for your kickoff walkthrough."
+    elif outcome == "disqualified_cleanly":
+        whatsapp_raw = (
+            f"Hi {first_name}, thank you for your candour today. Since your current setup already fits {known_req}, "
+            "I won't push further—feel free to reach out anytime if priorities change!"
+        )
+        email_subject = f"Thank you for your time today, {first_name}"
+        bullet_1 = f"Appreciated your honest context around {known_req}."
+        bullet_2 = "Agreed it makes sense to stay with your current approach for now rather than force a switch."
+        bullet_3 = "No unsolicited follow-ups—our benchmark notes remain available whenever you re-evaluate."
+        next_step = "Wishing you continued success; reply anytime if a fresh review is helpful later."
+    else:
+        whatsapp_raw = (
+            f"Hi {first_name}, thanks for speaking today regarding {known_req}. "
+            f"Sharing a crisp summary covering {top_concern} and transparent {price_text} terms —{stakeholder_note}."
+        )
+        email_subject = f"Quick recap & written terms for {known_req} ({price_text})"
+        bullet_1 = f"Your priority: {known_req}."
+        bullet_2 = f"Key focus to address: {top_concern} — backed by written terms and proof."
+        bullet_3 = f"Transparent investment: {price_text} with clear deliverables and zero hidden add-ons."
+        next_step = (
+            f"Shall we schedule a 10-minute walkthrough with {final_state.authority.final_decision_maker} this week?"
+            if final_state.authority.approval_required and final_state.authority.final_decision_maker != "self"
+            else "Would a brief 10-minute walkthrough on Thursday or Friday work to answer remaining questions?"
+        )
+
+    if len(whatsapp_raw) > 480:
+        whatsapp_recap = whatsapp_raw[:477].rsplit(" ", 1)[0].rstrip(",;:- ") + "..."
+    else:
+        whatsapp_recap = whatsapp_raw
+
+    email_body = (
+        f"Hi {first_name},\n\n"
+        f"Thank you for taking the time to speak with me today. Here is a quick 3-point recap:\n"
+        f"• {bullet_1}\n"
+        f"• {bullet_2}\n"
+        f"• {bullet_3}\n\n"
+        f"Next step: {next_step}\n\n"
+        f"Best regards,\nYour Sales Advisor"
+    )
+
+    return {
+        "recommended_drill": recommended_drill,
+        "whatsapp_recap": whatsapp_recap,
+        "email_subject": email_subject,
+        "email_body": email_body,
+    }

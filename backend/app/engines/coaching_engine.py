@@ -4,6 +4,7 @@ import json
 import re
 from app.config import settings
 from app.engines.llm_client import llm_router
+from app.engines.skill_progression import build_followup_artifacts, build_methodology_scorecard
 from app.models.domain import CustomerWorldState
 from app.models.entities import SessionTurn
 from app.prompts.registry import COACHING_DEBRIEF_SYSTEM_TEMPLATE
@@ -62,7 +63,11 @@ def _customer_mentioned_stakeholder(customer_text: str, stakeholder: str) -> boo
     return any(tok in lower for tok in aliases)
 
 
-def _build_behind_the_curtain(final_state: CustomerWorldState, turns: list[SessionTurn]) -> dict:
+def _build_behind_the_curtain(
+    final_state: CustomerWorldState,
+    turns: list[SessionTurn],
+    documents_shared_count: int = 0,
+) -> dict:
     price = final_state.price
     truth = final_state.truth
     auth = final_state.authority
@@ -87,6 +92,9 @@ def _build_behind_the_curtain(final_state: CustomerWorldState, turns: list[Sessi
     )
 
     trajectory = []
+    rag_events: list[dict] = []
+    confirmed_claims = 0
+    mismatched_claims = 0
     for t in turns:
         snap = t.state_snapshot_json or {}
         p_snap = snap.get("price", {})
@@ -101,6 +109,22 @@ def _build_behind_the_curtain(final_state: CustomerWorldState, turns: list[Sessi
                 "reservation_price": p_snap.get("current_reservation_price", price.current_reservation_price),
             }
         )
+        if t.speaker == "trainee":
+            rag_info = snap.get("_turn_rag")
+            if isinstance(rag_info, dict) and rag_info.get("status"):
+                st = str(rag_info["status"])
+                if st == "confirmed":
+                    confirmed_claims += 1
+                elif st == "mismatch":
+                    mismatched_claims += 1
+                rag_events.append(
+                    {
+                        "turn_index": t.turn_index,
+                        "status": st,
+                        "summary": str(rag_info.get("summary") or ""),
+                        "citations": list(rag_info.get("citations") or []),
+                    }
+                )
 
     return {
         "customer_archetype_revealed": psych.archetype_key.replace("_", " ").title(),
@@ -136,6 +160,12 @@ def _build_behind_the_curtain(final_state: CustomerWorldState, turns: list[Sessi
         },
         "persona_self_memory": final_state.self_memory.model_dump(),
         "turn_by_turn_trajectory": trajectory,
+        "rag_audit": {
+            "documents_shared": int(documents_shared_count),
+            "confirmed_claims": confirmed_claims,
+            "mismatched_claims": mismatched_claims,
+            "events": rag_events,
+        },
     }
 
 
@@ -440,13 +470,66 @@ def _sanitize_llm_debrief_sections(
     }
 
 
+def _compute_sarvam_stack_used(
+    final_state: CustomerWorldState,
+    turns: list[SessionTurn],
+    debrief_provider: str,
+    session_doc_providers: list[str] | None = None,
+    ledger_unit_providers: list[tuple[str, str, int]] | None = None,
+) -> list[dict]:
+    rep_turns = [t for t in turns if t.speaker == "trainee"]
+    cust_turns = [t for t in turns if t.speaker == "customer"]
+    ledger = list(ledger_unit_providers or [])
+    doc_provs = list(session_doc_providers or [])
+
+    llm_active = any(p == "sarvam" and u == "turns" and n > 0 for p, u, n in ledger)
+    token_factory_active = debrief_provider == "sarvam" or any(
+        p == "sarvam" and u == "debrief_turns" and n > 0 for p, u, n in ledger
+    )
+    prism_active = any(
+        ((t.state_snapshot_json or {}).get("_turn_prism") or {}).get("provider") == "sarvam_prism"
+        for t in rep_turns
+    ) or any(p == "sarvam_prism" and u == "rubric_turns" and n > 0 for p, u, n in ledger)
+    stt_active = any((t.stt_latency_ms or 0) > 0 for t in rep_turns) or any(
+        p == "sarvam" and u == "stt_requests" and n > 0 for p, u, n in ledger
+    )
+    tts_active = final_state.pinned_voice.provider == "sarvam" and any(
+        (t.tts_latency_ms or 0) > 0 for t in cust_turns
+    )
+    translate_active = any(
+        p == "sarvam" and u in ("translate_requests", "translate_chars") and n > 0 for p, u, n in ledger
+    )
+    doc_ai_active = any(p == "sarvam_doc_ai" for p in doc_provs) or any(
+        p == "sarvam" and u == "doc_ai_pages" and n > 0 for p, u, n in ledger
+    )
+
+    return [
+        {"product": "Sarvam 105B Conversations", "key": "llm", "active": bool(llm_active)},
+        {"product": "Token Factory (glm5.3-flash)", "key": "token_factory", "active": bool(token_factory_active)},
+        {"product": "Sarvam Prism System-1", "key": "prism", "active": bool(prism_active)},
+        {"product": "Saaras v4 STT", "key": "stt", "active": bool(stt_active)},
+        {"product": "Bulbul TTS", "key": "tts", "active": bool(tts_active)},
+        {"product": "Mayura v1 Translate", "key": "translate", "active": bool(translate_active)},
+        {"product": "Document AI (doc-ai/v1)", "key": "doc_ai", "active": bool(doc_ai_active)},
+    ]
+
+
 async def generate_coaching_debrief(
     final_state: CustomerWorldState,
     turns: list[SessionTurn],
     provider_out: list[str] | None = None,
+    documents_shared_count: int = 0,
+    session_doc_providers: list[str] | None = None,
+    ledger_unit_providers: list[tuple[str, str, int]] | None = None,
 ) -> dict:
-    behind_curtain = _build_behind_the_curtain(final_state, turns)
+    behind_curtain = _build_behind_the_curtain(
+        final_state,
+        turns,
+        documents_shared_count=documents_shared_count,
+    )
     fallback_sections = _deterministic_coaching_fallback(final_state, turns)
+    methodology_scorecard = build_methodology_scorecard(final_state, turns)
+    followup_artifacts = build_followup_artifacts(final_state, turns, methodology_scorecard)
     rep_turns = [t for t in turns if t.speaker == "trainee"]
 
     if not rep_turns:
@@ -455,6 +538,15 @@ async def generate_coaching_debrief(
             "coaching_flags": final_state.coaching_flags,
             **fallback_sections,
             "behind_the_curtain": behind_curtain,
+            "methodology_scorecard": methodology_scorecard,
+            "followup_artifacts": followup_artifacts,
+            "sarvam_stack_used": _compute_sarvam_stack_used(
+                final_state,
+                turns,
+                debrief_provider="local_rule_fallback",
+                session_doc_providers=session_doc_providers,
+                ledger_unit_providers=ledger_unit_providers,
+            ),
         }
 
     transcript_lines = [
@@ -498,4 +590,13 @@ async def generate_coaching_debrief(
         "coaching_flags": final_state.coaching_flags,
         **sections,
         "behind_the_curtain": behind_curtain,
+        "methodology_scorecard": methodology_scorecard,
+        "followup_artifacts": followup_artifacts,
+        "sarvam_stack_used": _compute_sarvam_stack_used(
+            final_state,
+            turns,
+            debrief_provider=provider,
+            session_doc_providers=session_doc_providers,
+            ledger_unit_providers=ledger_unit_providers,
+        ),
     }
