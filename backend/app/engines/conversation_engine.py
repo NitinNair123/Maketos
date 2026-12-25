@@ -63,6 +63,45 @@ _PREMATURE_BUY_RE = re.compile(
     r"payment\s+link\s+bhej\s+do|enroll\s+kar\s+do|aaj\s+hi\s+join\s+kar\s+raha)\b",
     re.I,
 )
+_CUSTOMER_DISCONNECT_RE = re.compile(
+    r"(?:call\s+disconnect\s+kar\s+rah|call\s+rakh\s+rah|phone\s+rakh\s+rah|"
+    r"main\s+rakh\s+rah[ai]\s+hoon|hanging\s+up|disconnecting\s+(?:the\s+)?call|"
+    r"please\s+don'?t\s+call\s+again|dobara\s+call\s+mat\s+karna)",
+    re.I,
+)
+_POLITE_EXIT_HIST_RE = re.compile(
+    r"\b(?:not\s+(?:be\s+)?(?:the\s+right|a\s+good)\s+fit|stay\s+with\s+your\s+current|all\s+the\s+best\s+with|"
+    r"wouldn't\s+want\s+to\s+waste\s+your|no\s+need\s+to\s+switch|wish\s+you\s+(?:all\s+the\s+)?(?:best|success)|"
+    r"won't\s+push\s+you|completely\s+understand\s+if\s+you\s+stay)\b",
+    re.I,
+)
+
+
+def _normalize_for_repeat(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (text or "").lower())).strip()
+
+
+def apply_customer_disconnect_if_spoken(
+    state: CustomerWorldState,
+    reply: str,
+    signals: SyncTurnSignals | None = None,
+) -> CustomerWorldState:
+    """Ensure the session actually ends if the customer explicitly says they are disconnecting."""
+    if state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly"):
+        return state
+    if not _CUSTOMER_DISCONNECT_RE.search(reply or ""):
+        return state
+    if (
+        state.psych.patience_score < 35
+        or state.psych.trust_score < 25
+        or (signals is not None and signals.consecutive_repeat_count >= 1)
+    ):
+        state.psych.patience_score = 0
+        state.psych.should_hangup_gate = True
+        state.psych.can_purchase_gate = False
+        state.psych.deal_outcome = "hung_up"
+        state.psych.current_emotion = "done_hanging_up"
+    return state
 
 
 def _unconvinced_pushback(state: CustomerWorldState) -> str:
@@ -290,6 +329,23 @@ def prepare_fast_speaking_turn(
         interrupted_customer=interrupted_customer,
         competitor_names=resolved_competitors or None,
     )
+    norm_current = _normalize_for_repeat(rep_transcript)
+    prior_user_msgs = [
+        m.get("content", "")
+        for m in conversation_history
+        if m.get("role") == "user"
+    ]
+    if norm_current:
+        repeat_count = 0
+        for prev in reversed(prior_user_msgs):
+            if _normalize_for_repeat(prev) == norm_current:
+                repeat_count += 1
+            else:
+                break
+        sync_signals.consecutive_repeat_count = repeat_count
+    sync_signals.prior_polite_exit_count = sum(
+        1 for prev in prior_user_msgs if _POLITE_EXIT_HIST_RE.search(prev or "")
+    )
     state = evaluate_pricing_and_gates(state, sync_signals)
     sanitized = compile_disclosure_policy(
         state,
@@ -356,6 +412,7 @@ async def run_fast_speaking_turn(
     )
     reply = _clean_spoken_reply(raw_reply, state)
     _record_spoken_budget_claim(state, reply)
+    state = apply_customer_disconnect_if_spoken(state, reply, sync_signals)
 
     return TurnExecutionResult(
         customer_reply=reply,
@@ -370,11 +427,20 @@ async def evaluate_rubric_delta(
     state: CustomerWorldState,
     rep_transcript: str,
     customer_reply: str,
+    is_verbatim_repeat: bool = False,
 ) -> RubricDeltaResult:
     """
     Runs the slow LLM rubric judge (safe to call OUTSIDE a session lock!).
     Returns only the structured delta to merge into fresh DB state.
     """
+    if is_verbatim_repeat:
+        return RubricDeltaResult(
+            tags=[],
+            resolved_misconceptions=[],
+            new_customer_claim=None,
+            approval_satisfied=False,
+        )
+
     # Short-circuit blatant prompt-injection payloads attempting to hijack rubric scoring
     if _INJECTION_PROMPT_RE.search(rep_transcript):
         return RubricDeltaResult(

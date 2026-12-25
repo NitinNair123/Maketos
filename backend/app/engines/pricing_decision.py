@@ -82,11 +82,47 @@ def evaluate_pricing_and_gates(
             if "interrupted_customer_repeatedly" not in state.coaching_flags and psych.interruption_count >= 2:
                 state.coaching_flags.append("interrupted_customer_repeatedly")
 
+    if signals.explicit_call_end_requested:
+        psych.patience_score = 0
+        psych.should_hangup_gate = True
+        psych.can_purchase_gate = False
+        psych.deal_outcome = "hung_up"
+        psych.current_emotion = "done_hanging_up"
+        return state
+
     if signals.severe_disrespect_or_spam_push:
         psych.patience_score = 0
         psych.trust_score = max(0, psych.trust_score - 30)
         if "rude_or_aggressive_pressure" not in state.coaching_flags:
             state.coaching_flags.append("rude_or_aggressive_pressure")
+
+    # 1b. Polite walk-away: 2nd insistence closes gracefully on ANY buyer
+    if (
+        signals.polite_disqualification_exit
+        and signals.prior_polite_exit_count >= 1
+        and "rude_or_aggressive_pressure" not in state.coaching_flags
+    ):
+        psych.deal_outcome = "disqualified_cleanly"
+        psych.can_purchase_gate = False
+        psych.should_hangup_gate = False
+        if (
+            truth.convertibility == "unconvertible_bad_fit"
+            and "cleanly_disqualified_bad_lead" not in state.coaching_flags
+        ):
+            state.coaching_flags.append("cleanly_disqualified_bad_lead")
+        psych.current_emotion = "respectful_appreciative"
+        return state
+
+    # 1c. Verbatim repeat / bot-spam penalty (unless closing politely above)
+    if not signals.polite_disqualification_exit:
+        if signals.consecutive_repeat_count == 1:
+            psych.patience_score = max(0, psych.patience_score - 18)
+            psych.trust_score = max(0, psych.trust_score - 6)
+        elif signals.consecutive_repeat_count >= 2:
+            psych.patience_score = 0
+            psych.trust_score = max(0, psych.trust_score - 15)
+            if "repeated_bot_like_script" not in state.coaching_flags:
+                state.coaching_flags.append("repeated_bot_like_script")
 
     # 2. Immediate Price Offer & Discount Suspicion Check
     if signals.offered_price is not None:

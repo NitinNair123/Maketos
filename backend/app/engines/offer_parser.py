@@ -21,6 +21,9 @@ class SyncTurnSignals:
     interruption_style: Literal["none", "polite", "neutral", "abrupt"] = "none"
     severe_disrespect_or_spam_push: bool = False
     polite_disqualification_exit: bool = False
+    explicit_call_end_requested: bool = False
+    consecutive_repeat_count: int = 0
+    prior_polite_exit_count: int = 0
 
 
 _POLITE_INTERRUPT_RE = re.compile(
@@ -127,17 +130,25 @@ _NEGATED_CLOSE_RE = re.compile(
     re.I,
 )
 _RUDE_RE = re.compile(
-    r"\b(?:stupid|idiot|fool|moron|loser|waste\s+my\s+time|shut\s+up|bewakoof|pagal|gadha|bakwas|"
-    r"don't\s+be\s+cheap|you\s+can't\s+afford|bullshit|fuck|chutiya)\b",
+    r"\b(?:stupid|idiot|fool|moron|loser|waste\s+my\s+time|shut\s+up|bewakoof|pagal|gadha|bakwas|bakwaas|"
+    r"don't\s+be\s+cheap|you\s+can't\s+afford|bullshit|fuck|chutiya|"
+    r"get\s+lost|buzz\s+off|piss\s+off|screw\s+off|f\*?\s*off|go\s+to\s+hell|"
+    r"nikal|dafa\s+ho|bhaad\s+mein)\b",
     re.I,
 )
+_EXPLICIT_CALL_END_RE = re.compile(
+    r"(?:^|\b)(?:hang\s+up|cut\s+the\s+call|call\s+cut|call\s+rakh|kall\s+rakh|"
+    r"phone\s+rakh|call\s+kaat|disconnect(?:\s+the\s+call)?|end\s+the\s+call)(?:\b|$)",
+    re.I,
+)
+_STANDALONE_CALL_END_RE = re.compile(r"^(?:cut|kaat|rakh)(?:\s+(?:kar|karo|de|do|it|call|phone))?$", re.I)
 _PUSHY_PRESSURE_RE = re.compile(
     r"\b(?:buy\s+(?:this\s+)?right\s+now|pay\s+(?:₹|rs\.?\s*)?\d|just\s+pay|or\s+regret|"
     r"offer\s+expires|abhi\s+payment|stop\s+making\s+excuses|don't\s+miss\s+out|sign\s+now)\b",
     re.I,
 )
 _POLITE_EXIT_RE = re.compile(
-    r"\b(?:not\s+(?:the\s+right|a\s+good)\s+fit|stay\s+with\s+your\s+current|all\s+the\s+best\s+with|"
+    r"\b(?:not\s+(?:be\s+)?(?:the\s+right|a\s+good)\s+fit|stay\s+with\s+your\s+current|all\s+the\s+best\s+with|"
     r"wouldn't\s+want\s+to\s+waste\s+your|no\s+need\s+to\s+switch|wish\s+you\s+(?:all\s+the\s+)?(?:best|success)|"
     r"won't\s+push\s+you|completely\s+understand\s+if\s+you\s+stay)\b",
     re.I,
@@ -387,6 +398,10 @@ def parse_sync_turn_signals(
     has_close_word = bool(_CLOSE_WORDS_RE.search(text))
     signals.asked_to_close = has_close_word and not bool(_NEGATED_CLOSE_RE.search(text))
     signals.severe_disrespect_or_spam_push = bool(_RUDE_RE.search(text))
+    cleaned_cmd = re.sub(r"[^\w\s]", "", text).strip()
+    signals.explicit_call_end_requested = bool(_EXPLICIT_CALL_END_RE.search(text)) or (
+        len(cleaned_cmd.split()) <= 2 and bool(_STANDALONE_CALL_END_RE.match(cleaned_cmd))
+    )
 
     # Block sarcastic/pushy polite-exit exploits (e.g. "buy right now—no need to switch your brain off, pay ₹25,000!")
     has_pushy_pressure = bool(_PUSHY_PRESSURE_RE.search(text))

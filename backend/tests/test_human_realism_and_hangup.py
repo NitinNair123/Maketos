@@ -1,0 +1,133 @@
+"""Tests for human-realism, anti-spam hang-up, explicit call-end, and disconnect sync."""
+
+import pytest
+
+from app.engines.conversation_engine import (
+    apply_customer_disconnect_if_spoken,
+    evaluate_rubric_delta,
+    prepare_fast_speaking_turn,
+)
+from app.engines.generator_engine import generate_customer_world_state
+from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
+from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
+from app.engines.pricing_decision import evaluate_pricing_and_gates
+
+
+def _make_state(archetype_key: str = "quality_skeptic"):
+    return generate_customer_world_state(
+        product_name=FLAGSHIP_JEE_PLAYBOOK["name"],
+        selling_price=25000.0,
+        verified_facts=FLAGSHIP_JEE_PLAYBOOK["verified_facts_json"],
+        archetype_override=archetype_key,
+        voice_strategy_override="silent_dev",
+        language_style="hinglish",
+        seed=42,
+    )
+
+
+def test_rude_dismissal_get_lost_hangs_up():
+    state = _make_state()
+    signals = parse_sync_turn_signals("youre not ready for this get lost", 25000)
+    assert signals.severe_disrespect_or_spam_push is True
+
+    updated = evaluate_pricing_and_gates(state, signals)
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert updated.psych.current_emotion == "done_hanging_up"
+
+
+@pytest.mark.parametrize("phrase", ["cut", "kall rakh", "call rakh", "hang up"])
+def test_explicit_call_end_commands_hang_up(phrase: str):
+    state = _make_state()
+    signals = parse_sync_turn_signals(phrase, 25000)
+    assert signals.explicit_call_end_requested is True
+
+    updated = evaluate_pricing_and_gates(state, signals)
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert updated.psych.current_emotion == "done_hanging_up"
+
+
+def test_three_consecutive_verbatim_repeats_hang_up():
+    state = _make_state()
+    spam_line = "Based on what you shared, let's check if our plan fits your schedule."
+    history = [
+        {"role": "user", "content": spam_line},
+        {"role": "assistant", "content": "Haan, bataiye."},
+        {"role": "user", "content": spam_line},
+        {"role": "assistant", "content": "Aap repeat kar rahe ho."},
+    ]
+    updated, signals, _, _ = prepare_fast_speaking_turn(
+        state=state,
+        conversation_history=history,
+        rep_transcript=spam_line,
+    )
+    assert signals.consecutive_repeat_count == 2
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert "repeated_bot_like_script" in updated.coaching_flags
+
+
+@pytest.mark.asyncio
+async def test_verbatim_repeat_short_circuits_rubric_tags():
+    state = _make_state()
+    delta = await evaluate_rubric_delta(
+        state=state,
+        rep_transcript="I understand your concern completely, fair point.",
+        customer_reply="Aap wahi line repeat kar rahe ho.",
+        is_verbatim_repeat=True,
+    )
+    assert delta.tags == []
+    assert delta.resolved_misconceptions == []
+    assert delta.approval_satisfied is False
+
+
+def test_second_polite_walkaway_closes_convertible_buyer_cleanly():
+    state = _make_state("quality_skeptic")
+    state.truth.convertibility = "convertible"
+    polite_line = (
+        "Based on what you shared, our solution may not be the right fit right now — "
+        "I would rather be honest than waste your budget."
+    )
+
+    # First polite exit keeps convertible buyer engaged so they can push back naturally
+    first_state, first_signals, _, _ = prepare_fast_speaking_turn(
+        state=state.model_copy(deep=True),
+        conversation_history=[],
+        rep_transcript=polite_line,
+    )
+    assert first_signals.polite_disqualification_exit is True
+    assert first_signals.prior_polite_exit_count == 0
+    assert first_state.psych.deal_outcome == "in_progress"
+
+    # Second polite exit closes gracefully
+    second_state, second_signals, _, _ = prepare_fast_speaking_turn(
+        state=first_state,
+        conversation_history=[
+            {"role": "user", "content": polite_line},
+            {"role": "assistant", "content": "Aisa kyun keh rahe ho?"},
+        ],
+        rep_transcript=polite_line,
+    )
+    assert second_signals.prior_polite_exit_count == 1
+    assert second_state.psych.deal_outcome == "disqualified_cleanly"
+    assert second_state.psych.can_purchase_gate is False
+    assert second_state.psych.should_hangup_gate is False
+
+
+def test_customer_disconnect_reply_flips_state_to_hung_up():
+    state = _make_state()
+    state.psych.patience_score = 20
+    state.psych.deal_outcome = "in_progress"
+    updated = apply_customer_disconnect_if_spoken(
+        state,
+        "Theek hai, main call disconnect kar raha hoon.",
+        SyncTurnSignals(),
+    )
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert updated.psych.current_emotion == "done_hanging_up"

@@ -33,6 +33,7 @@ from app.engines.conversation_engine import (
     SentenceChunker,
     _clean_spoken_reply,
     _record_spoken_budget_claim,
+    apply_customer_disconnect_if_spoken,
     evaluate_rubric_delta,
     prepare_fast_speaking_turn,
     run_fast_speaking_turn,
@@ -264,11 +265,20 @@ async def _background_rubric_job(
     customer_reply: str,
     sync_interrupted: bool,
     user_id: str | None = None,
+    is_verbatim_repeat: bool = False,
 ) -> None:
     """Async Slow-Path updater: runs LLM judge OUTSIDE lock (0ms voice latency), merges delta INSIDE lock."""
     try:
         # 1. Slow LLM evaluation outside session lock so concurrent voice turns don't wait on rubric API latency
-        delta = await evaluate_rubric_delta(judge_state_snapshot, rep_transcript, customer_reply)
+        if is_verbatim_repeat:
+            delta = await evaluate_rubric_delta(
+                judge_state_snapshot,
+                rep_transcript,
+                customer_reply,
+                is_verbatim_repeat=True,
+            )
+        else:
+            delta = await evaluate_rubric_delta(judge_state_snapshot, rep_transcript, customer_reply)
 
         # 2. Acquire per-session lock, reload FRESH DB state, and merge ONLY rubric deltas (zero lost updates!)
         async with _get_session_lock(session_id):
@@ -746,6 +756,7 @@ async def process_conversation_turn(
                     customer_reply=fast_res.customer_reply,
                     sync_interrupted=interrupted_customer,
                     user_id=current_user.id,
+                    is_verbatim_repeat=(fast_res.sync_signals.consecutive_repeat_count >= 1),
                 ),
             )
 
@@ -1259,6 +1270,7 @@ async def process_conversation_turn_stream(
                 fresh_state = CustomerWorldState.model_validate(cust_row.world_state_json)
                 fresh_state = evaluate_pricing_and_gates(fresh_state, sync_signals)
                 _record_spoken_budget_claim(fresh_state, final_reply)
+                fresh_state = apply_customer_disconnect_if_spoken(fresh_state, final_reply, sync_signals)
                 call_ended = fresh_state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly")
 
                 # Re-query max turn_index inside lock so concurrent streams can NEVER collide on turn_index
@@ -1354,6 +1366,7 @@ async def process_conversation_turn_stream(
                     customer_reply=final_reply,
                     sync_interrupted=interrupted_customer,
                     user_id=user_id_str,
+                    is_verbatim_repeat=(sync_signals.consecutive_repeat_count >= 1),
                 ),
             )
 
