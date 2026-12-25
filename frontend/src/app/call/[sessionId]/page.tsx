@@ -8,12 +8,15 @@ import {
   LeadCard,
   PinnedVoice,
   RelationshipMemoryEntry,
+  SessionDocumentItem,
   SessionTurnRecord,
   apiFetch,
   endSession,
   extractApiError,
+  fetchSessionDocuments,
   fetchSessionState,
   speculateTurn,
+  uploadSessionDocument,
 } from "@/lib/api";
 import {
   AudioPlayerQueue,
@@ -181,6 +184,32 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
   const [showSidebarMobile, setShowSidebarMobile] = useState<boolean>(false);
+  const [sharedDocs, setSharedDocs] = useState<SessionDocumentItem[]>([]);
+  const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
+  const [docUploadNote, setDocUploadNote] = useState<string | null>(null);
+  const [lastDocStatus, setLastDocStatus] = useState<"confirmed" | "mismatch" | "referenced" | null>(null);
+
+  const handleShareDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || callEnded) return;
+    setUploadingDoc(true);
+    setDocUploadNote(null);
+    setErrorBanner(null);
+    try {
+      const doc = await uploadSessionDocument(sessionId, file);
+      setSharedDocs((prev) => [doc, ...prev]);
+      setDocUploadNote(
+        doc.provider === "sarvam_doc_ai"
+          ? `Shared "${doc.filename}" via Sarvam Doc AI (${doc.chunk_count} chunks)`
+          : `Shared "${doc.filename}" (${doc.chunk_count} chunks ready)`
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Could not share document.");
+    } finally {
+      setUploadingDoc(false);
+      e.target.value = "";
+    }
+  };
 
   // Keep isAiSpeaking synced with AudioPlayerQueue (both single-turn & FIFO streaming chunks)
   useEffect(() => {
@@ -295,6 +324,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     }
 
     setLoadingSession(true);
+    fetchSessionDocuments(sessionId)
+      .then((docs) => {
+        if (!cancelled) setSharedDocs(docs);
+      })
+      .catch(() => {});
+
     fetchSessionState(sessionId)
       .then((data) => {
         if (cancelled) return;
@@ -447,8 +482,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             tts_latency_ms: data.customer_turn.tts_latency_ms,
             llm_provider: turnProvider,
             is_fallback: turnIsFallback,
+            doc_verification_status: data.doc_verification_status ?? null,
           },
         ]);
+        if (data.doc_verification_status) {
+          setLastDocStatus(data.doc_verification_status);
+        }
         setLiveMood(data.live_mood_indicator || "guarded");
 
         if (data.call_ended) {
@@ -596,7 +635,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               llm_provider: turnProvider,
               is_fallback: turnIsFallback,
               speculative_hit: Boolean(payload.speculative_hit),
+              doc_verification_status:
+                payload.doc_verification_status === "confirmed" ||
+                payload.doc_verification_status === "mismatch" ||
+                payload.doc_verification_status === "referenced"
+                  ? payload.doc_verification_status
+                  : null,
             };
+            if (finalCustomerTurn.doc_verification_status) {
+              setLastDocStatus(finalCustomerTurn.doc_verification_status);
+            }
 
             setTurns((prev) => {
               const withoutOpt = prev.filter((item) => item.optimistic_id !== optimisticId);
@@ -1991,6 +2039,63 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               <p className="mt-2 break-words leading-relaxed text-zinc-400">{productInfo.short_description}</p>
             </div>
           )}
+
+          {/* In-Call Document Sharing (RAG + Vocal Claim Verification) */}
+          <div className="space-y-2.5 rounded-2xl border border-violet-500/20 bg-[#12131c] p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                Share Doc (RAG)
+              </div>
+              <label
+                className={`rounded-lg border border-violet-400/40 bg-violet-500/20 px-2.5 py-1 text-[10px] font-semibold text-violet-100 transition ${
+                  uploadingDoc || callEnded ? "opacity-50" : "cursor-pointer hover:bg-violet-500/30"
+                }`}
+              >
+                {uploadingDoc ? "Indexing..." : "Share File"}
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md"
+                  disabled={uploadingDoc || callEnded}
+                  onChange={handleShareDocument}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+            <p className="text-[10px] leading-relaxed text-zinc-400">
+              Send a brochure, pricing sheet, or SLA PDF mid-call. Speak facts aloud and the AI buyer cross-checks &amp; confirms them.
+            </p>
+            {lastDocStatus && (
+              <div
+                className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-semibold ${
+                  lastDocStatus === "confirmed"
+                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                    : lastDocStatus === "mismatch"
+                    ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                    : "border-sky-500/30 bg-sky-500/10 text-sky-200"
+                }`}
+              >
+                {lastDocStatus === "confirmed"
+                  ? "Doc Verified ✓ — Spoken claim matches doc"
+                  : lastDocStatus === "mismatch"
+                  ? "Doc Mismatch ⚠ — Contradicts shared doc"
+                  : "Doc Active — Buyer can reference shared info"}
+              </div>
+            )}
+            {docUploadNote && <p className="text-[10px] text-emerald-300">{docUploadNote}</p>}
+            {sharedDocs.length > 0 && (
+              <ul className="space-y-1.5">
+                {sharedDocs.slice(0, 4).map((d) => (
+                  <li
+                    key={d.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#090a0f] px-2.5 py-1.5 text-[10px]"
+                  >
+                    <span className="truncate text-zinc-200">{d.filename}</span>
+                    <span className="shrink-0 text-zinc-500">{d.chunk_count}c</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           {/* Audio Controls */}
           <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#12131c] p-3.5 text-xs">

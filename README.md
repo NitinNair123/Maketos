@@ -3,12 +3,12 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-105B_%7C_Saaras_v4_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-65%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-68%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 > **Sarvam AI Year-End Hackathon · Resolution 04: "Learn a New Skill"**  
-> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.3.0-empirically-calibrated`.)*
+> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
 
 ---
 
@@ -51,7 +51,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 | **Indian Languages** | `2` each, up to `10` languages | **20** | **10 Indian languages + English** visibly displayed & functional end-to-end (`Hinglish`, `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi` + `English`) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
 | **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with readiness probe at `/health/ready` (`database: "ok"`) and public `demo` guest account. |
 | **Clear README** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, and local quick-start commands. |
-| **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, 65 passing pytest tests, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 100-credit auto-lock). |
+| **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **In-Call RAG document sharing & vocal claim verification** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, **68 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 100-credit auto-lock). |
 
 *(Progress tier, daily commit streak, social posts, demo video upload, and product feedback form are tracked directly on the Sarvam hackathon portal.)*
 
@@ -176,7 +176,7 @@ Open **http://localhost:3000** in Chrome or Edge.
 Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
 ```powershell
-# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, calibration & Sarvam stack suite (65 tests)
+# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, In-Call RAG, calibration & Sarvam stack suite (68 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 

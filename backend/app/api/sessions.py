@@ -20,8 +20,15 @@ from app.auth import (
 )
 from app.config import settings
 from app.database import AsyncSessionLocal, get_db
-from app.security import session_create_limiter, speculate_limiter, translate_limiter, turn_limiter
+from app.security import onboarding_limiter, session_create_limiter, speculate_limiter, translate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
+from app.engines.document_ai import parse_document_with_sarvam
+from app.engines.rag_engine import (
+    chunk_document_text,
+    format_rag_context_for_prompt,
+    retrieve_relevant_chunks,
+    verify_vocal_claim_against_docs,
+)
 from app.engines.conversation_engine import (
     SentenceChunker,
     _clean_spoken_reply,
@@ -41,7 +48,7 @@ from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper
 from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
-from app.models.entities import CoachingDebrief, Customer, ProactiveEvent, Product, SessionTurn, SimulationSession, User
+from app.models.entities import CoachingDebrief, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
 from app.voice.router import (
     log_credit_usage,
@@ -54,7 +61,20 @@ router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 logger = logging.getLogger(__name__)
 
 MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety limit
+MAX_SESSION_DOC_BYTES = 10 * 1024 * 1024   # 10 MB safety limit
 _UPLOAD_CHUNK_BYTES = 64 * 1024
+
+
+async def _build_session_rag_context(db: AsyncSession, session_id: str, rep_text: str) -> tuple[str, str | None]:
+    """Load shared session docs, retrieve top matching chunks, and verify spoken claims."""
+    res = await db.execute(select(SessionDocument).where(SessionDocument.session_id == session_id))
+    doc_rows = list(res.scalars().all())
+    if not doc_rows:
+        return "", None
+    docs = [{"filename": d.filename, "chunks": d.chunks_json or []} for d in doc_rows]
+    top_chunks = retrieve_relevant_chunks(docs, rep_text, top_k=3)
+    verification = verify_vocal_claim_against_docs(rep_text, top_chunks)
+    return format_rag_context_for_prompt(verification), verification.get("status")
 
 
 async def _read_upload_bounded(upload: UploadFile, max_bytes: int = MAX_AUDIO_UPLOAD_BYTES) -> bytes:
@@ -528,7 +548,8 @@ async def process_conversation_turn(
             for t in prior_turns
         ]
 
-        # 3. Synchronous Pre-Speech Gate + Sanitized Character Speaking LLM
+        # 3. Synchronous Pre-Speech Gate + In-Call RAG Verification + Sanitized Character Speaking LLM
+        rag_context, doc_verification_status = await _build_session_rag_context(db, session_id, rep_text)
         fast_res = await run_fast_speaking_turn(
             state=world_state,
             conversation_history=history,
@@ -537,6 +558,7 @@ async def process_conversation_turn(
             relationship_memory=customer.relationship_memory_json or [],
             customer_interrupted_trainee=customer_interrupted_trainee,
             session_affinity=session_id,
+            shared_document_context=rag_context,
         )
         world_state = fast_res.updated_state
         await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id, user_id=current_user.id)
@@ -645,6 +667,7 @@ async def process_conversation_turn(
             "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
             "coach_whisper": compute_coach_whisper(world_state, next_idx + 1),
             "customer_interrupted_trainee": customer_interrupted_trainee,
+            "doc_verification_status": doc_verification_status,
             "call_ended": call_ended,
             "outcome": world_state.psych.deal_outcome,
         }
@@ -884,14 +907,17 @@ async def process_conversation_turn_stream(
     if not rep_text:
         raise HTTPException(status_code=400, detail="No speech or text detected in turn")
 
-    # Check if we have a matching pre-warmed speculative LLM stream (unless barge-in interruption changes gates!)
+    # Check in-call shared documents (RAG) — if docs are attached, bypass stale speculation so buyer checks live docs!
+    rag_context, doc_verification_status = await _build_session_rag_context(db, session_id, rep_text)
+
+    # Check if we have a matching pre-warmed speculative LLM stream (unless barge-in or RAG doc is active!)
     matched_slot = (
         None
-        if (interrupted_customer or customer_interrupted_trainee)
+        if (interrupted_customer or customer_interrupted_trainee or rag_context)
         else speculator.claim_matching_slot(session_id, rep_text, utterance_id=utterance_id)
     )
     speculative_hit = matched_slot is not None
-    if interrupted_customer or customer_interrupted_trainee:
+    if interrupted_customer or customer_interrupted_trainee or rag_context:
         speculator.clear_session(session_id)
 
     if matched_slot is not None:
@@ -907,6 +933,7 @@ async def process_conversation_turn_stream(
             interrupted_customer=interrupted_customer,
             relationship_memory=rel_memory,
             customer_interrupted_trainee=customer_interrupted_trainee,
+            shared_document_context=rag_context,
         )
 
     async def event_generator():
@@ -1163,6 +1190,7 @@ async def process_conversation_turn_stream(
                 "live_mood_indicator": final_state.psych.current_emotion.replace("_", " "),
                 "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx),
                 "customer_interrupted_trainee": customer_interrupted_trainee,
+                "doc_verification_status": doc_verification_status,
                 "call_ended": call_ended,
                 "outcome": final_state.psych.deal_outcome,
                 "llm_provider": provider_used,
@@ -1670,6 +1698,82 @@ async def create_isolated_retry_branch(
     }
 
 
+@router.get("/{session_id}/documents")
+async def list_session_documents(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """List documents shared with the AI customer during this session."""
+    await _get_owned_session(db, session_id, current_user)
+    res = await db.execute(
+        select(SessionDocument)
+        .where(SessionDocument.session_id == session_id)
+        .order_by(SessionDocument.created_at.desc())
+    )
+    rows = res.scalars().all()
+    return [
+        {
+            "id": d.id,
+            "filename": d.filename,
+            "provider": d.parser_provider,
+            "chunk_count": len(d.chunks_json or []),
+            "preview": (d.full_text or "")[:240],
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+        }
+        for d in rows
+    ]
+
+
+@router.post("/{session_id}/documents")
+async def upload_session_document(
+    session_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Share a brochure, pricing sheet, or SLA mid-call (parsed via Sarvam Document AI + indexed for RAG)."""
+    onboarding_limiter.hit_or_raise(f"sdoc:{current_user.id}")
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    if sim_session.status == "completed":
+        raise HTTPException(status_code=400, detail="Cannot share documents on a completed session")
+
+    raw_bytes = await _read_upload_bounded(file, max_bytes=MAX_SESSION_DOC_BYTES)
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded document is empty")
+
+    filename = (file.filename or "document.pdf")[:255]
+    content_type = file.content_type or "application/pdf"
+    extracted_text, doc_provider = await parse_document_with_sarvam(raw_bytes, filename, content_type)
+    chunks = chunk_document_text(extracted_text)
+    if not chunks:
+        raise HTTPException(status_code=400, detail="No readable text could be extracted from that document.")
+
+    if doc_provider == "sarvam_doc_ai":
+        await log_credit_usage(db, "sarvam", "doc_ai_pages", 1, session_id, user_id=current_user.id)
+
+    doc_row = SessionDocument(
+        session_id=session_id,
+        user_id=current_user.id,
+        filename=filename,
+        parser_provider=doc_provider,
+        full_text=extracted_text[:20000],
+        chunks_json=chunks,
+    )
+    db.add(doc_row)
+    await db.commit()
+    await db.refresh(doc_row)
+
+    return {
+        "id": doc_row.id,
+        "filename": doc_row.filename,
+        "provider": doc_row.parser_provider,
+        "chunk_count": len(chunks),
+        "preview": extracted_text[:240],
+        "created_at": doc_row.created_at.isoformat() if doc_row.created_at else None,
+    }
+
+
 @router.delete("/{session_id}")
 async def purge_session_data_dpdp(
     session_id: str,
@@ -1684,6 +1788,7 @@ async def purge_session_data_dpdp(
         sim_session = await _get_owned_session(db, session_id, current_user)
 
         customer_id = sim_session.customer_id
+        await db.execute(delete(SessionDocument).where(SessionDocument.session_id == session_id))
         await db.execute(delete(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
         await db.execute(delete(SessionTurn).where(SessionTurn.session_id == session_id))
         await db.delete(sim_session)

@@ -168,3 +168,18 @@ class ProactiveEvent(Base):
     message_payload: Mapped[str] = mapped_column(Text)
     trigger_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     is_consumed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SessionDocument(Base):
+    """In-call shared document (PDF brochure, pricing sheet, SLA) indexed for mid-call RAG & vocal verification."""
+
+    __tablename__ = "session_documents"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    session_id: Mapped[str] = mapped_column(String(36), ForeignKey("simulation_sessions.id"), index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    parser_provider: Mapped[str] = mapped_column(String(48), default="local_text_fallback")
+    full_text: Mapped[str] = mapped_column(Text, default="")
+    chunks_json: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

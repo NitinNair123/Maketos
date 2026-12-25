@@ -8,16 +8,13 @@ Two-tier authentication, per-user isolation, admin quota controls, and the 100-c
 - `backend/app/api/auth.py` — `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/change-password`, and `/api/admin/users` (with Enable & Reset credit lock).
 - `frontend/src/app/login/page.tsx` & `frontend/src/app/admin/page.tsx` — Login screen, auth redirect guard, and Admin management panel.
 
-## 2. In-Call Document Sharing & RAG System — **Planned**
-**Goal:** Let trainees upload brochures, pricing sheets, SLA/refund PDFs, or ROI case studies (pre-call OR live mid-call) so the AI customer can read and react to them as real evidence.
+## 2. In-Call Document Sharing & RAG System — **Shipped**
+Mid-call PDF/brochure/SLA sharing with Sarvam Document AI parsing, overlapping chunk retrieval, anti-injection `<shared_document>` tagging, and real-time vocal claim verification (`confirmed` / `mismatch` / `referenced`):
 
-- `backend/app/models/entities.py` — Add `Document` and `DocumentChunk` tables (linked to `product_id` / optional `session_id`, page/section metadata).
-- `backend/app/engines/rag_engine.py` `[NEW]` — PDF text extraction (PyMuPDF + optional Sarvam Vision / Document AI for scanned/Indic PDFs), chunking, and hybrid retrieval (SQLite FTS5 + lightweight embeddings; Postgres `pgvector`-ready).
-- `backend/app/api/products.py` — Pre-call document upload/list/delete endpoints on product playbooks.
-- `backend/app/api/sessions.py` — Live mid-call `POST /api/sessions/{id}/share-document` endpoint injecting shared docs into the active call.
-- `backend/app/engines/disclosure_barrier.py` & `backend/app/prompts/registry.py` — Wrap retrieved chunks inside untrusted `<shared_document>` tags with anti-injection sanitization so docs provide real proof without overriding hidden budgets, purchase gates, or system rules.
-- `frontend/src/app/page.tsx` — Attach PDFs/docs in the "Add Your Product" modal.
-- `frontend/src/app/call/[sessionId]/page.tsx` — "Share Document" button during a live call with a compact shared-docs indicator.
+- `backend/app/models/entities.py` — `SessionDocument` table (indexed by `session_id` & `user_id`, purged on DPDP delete).
+- `backend/app/engines/rag_engine.py` — Chunking, injection delimiter stripping, `<2ms` token/Indian-script/numeric retrieval, and vocal claim cross-checker.
+- `backend/app/api/sessions.py` — `POST/GET /api/sessions/{id}/documents` + RAG prompt injection + `doc_verification_status` returned on `/turn` and SSE `/turn/stream`.
+- `frontend/src/app/call/[sessionId]/page.tsx` — Live **Share Doc (RAG)** panel with upload, chunk count badges, and **Doc Verified ✓ / Doc Mismatch ⚠** status.
 
 ## 3. Modern, Anti-Slop UI Redesign
 **Goal:** Replace generic dark-purple AI gradients, glowing shadows, and stacked pill badges with an intentional, high-craft studio UI (Linear / Raycast / Stripe feel).

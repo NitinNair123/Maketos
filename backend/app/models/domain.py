@@ -159,5 +159,6 @@ class SanitizedSpeakerPromptState(BaseModel):
     competitor_claim_instruction: str
     active_objections_to_press: list[str]
     prior_claims_you_must_not_contradict: list[str]
+    shared_document_context: str = "No documents shared on this call yet."
     closing_permission: str
     must_end_call_now: bool

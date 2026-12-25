@@ -232,6 +232,16 @@ export interface SessionTurnRecord {
   llm_provider?: string;
   is_fallback?: boolean;
   speculative_hit?: boolean;
+  doc_verification_status?: "confirmed" | "mismatch" | "referenced" | null;
+}
+
+export interface SessionDocumentItem {
+  id: string;
+  filename: string;
+  provider: string;
+  chunk_count: number;
+  preview: string;
+  created_at: string | null;
 }
 
 export interface SessionStateResponse {
@@ -656,6 +666,23 @@ export async function parseProductDocument(file: File): Promise<ParsedProductDoc
     body: form,
   });
   if (!res.ok) await throwApiError(res, "Failed to parse document");
+  return res.json();
+}
+
+export async function fetchSessionDocuments(sessionId: string): Promise<SessionDocumentItem[]> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/documents`, { cache: "no-store" });
+  if (!res.ok) return [];
+  return res.json();
+}
+
+export async function uploadSessionDocument(sessionId: string, file: File): Promise<SessionDocumentItem> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/documents`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) await throwApiError(res, "Failed to share document");
   return res.json();
 }
 

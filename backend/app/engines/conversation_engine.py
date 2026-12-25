@@ -268,6 +268,7 @@ def prepare_fast_speaking_turn(
     interrupted_customer: bool = False,
     relationship_memory: list[dict] | None = None,
     customer_interrupted_trainee: bool = False,
+    shared_document_context: str = "",
 ) -> tuple[CustomerWorldState, SyncTurnSignals, str, list[dict[str, str]]]:
     """Shared <5ms pre-speech gate + DisclosurePolicy compiler used by both /turn and /turn/stream."""
     # Strict mutual exclusion: if the customer cut in on the trainee, never penalize the trainee for interrupting
@@ -288,6 +289,7 @@ def prepare_fast_speaking_turn(
         interrupted_this_turn=interrupted_customer,
         interruption_style=sync_signals.interruption_style,
         customer_interrupted_trainee=customer_interrupted_trainee,
+        shared_document_context=shared_document_context,
     )
 
     system_prompt = SPEAKER_SYSTEM_TEMPLATE.format(
@@ -300,6 +302,7 @@ def prepare_fast_speaking_turn(
         competitor_claim_instruction=sanitized.competitor_claim_instruction,
         active_objections="; ".join(sanitized.active_objections_to_press) or "None remaining",
         prior_claims="; ".join(sanitized.prior_claims_you_must_not_contradict) or "None yet",
+        shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
     recent_msgs = [*conversation_history[-12:], {"role": "user", "content": rep_transcript}]
@@ -314,6 +317,7 @@ async def run_fast_speaking_turn(
     relationship_memory: list[dict] | None = None,
     customer_interrupted_trainee: bool = False,
     session_affinity: str | None = None,
+    shared_document_context: str = "",
 ) -> TurnExecutionResult:
     """
     1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
@@ -328,6 +332,7 @@ async def run_fast_speaking_turn(
         interrupted_customer=interrupted_customer,
         relationship_memory=relationship_memory,
         customer_interrupted_trainee=customer_interrupted_trainee,
+        shared_document_context=shared_document_context,
     )
 
     raw_reply, provider, llm_ms = await llm_router.generate(

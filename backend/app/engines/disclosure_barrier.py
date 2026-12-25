@@ -36,6 +36,7 @@ def compile_disclosure_policy(
     interrupted_this_turn: bool = False,
     interruption_style: str = "none",
     customer_interrupted_trainee: bool = False,
+    shared_document_context: str = "",
 ) -> SanitizedSpeakerPromptState:
     identity = state.identity
     self_mem = state.self_memory
@@ -252,6 +253,7 @@ def compile_disclosure_policy(
         competitor_claim_instruction=competitor_inst,
         active_objections_to_press=active_objs,
         prior_claims_you_must_not_contradict=safe_claims,
+        shared_document_context=shared_document_context or "No documents shared on this call yet.",
         closing_permission=closing_perm,
         must_end_call_now=psych.should_hangup_gate,
     )
