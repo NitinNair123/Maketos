@@ -2,12 +2,13 @@
 
 import json
 import re
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import enforce_custom_product_quota, get_current_user, is_admin_user
 from app.database import get_db
+from app.engines.document_ai import extract_product_fields_from_document, parse_document_with_sarvam
 from app.engines.llm_client import llm_router
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.models.entities import Product, User
@@ -15,6 +16,50 @@ from app.security import onboarding_limiter
 from app.voice.router import log_credit_usage
 
 router = APIRouter(prefix="/api/products", tags=["products"])
+MAX_DOC_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB safety limit
+
+
+@router.post("/document/parse")
+async def parse_product_brochure_document(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Parse a PDF brochure, image, or pricing sheet via Sarvam Document AI (doc-ai/v1) to pre-fill a product playbook."""
+    onboarding_limiter.hit_or_raise(f"doc:{current_user.id}")
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_DOC_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Document exceeds 10 MB limit")
+        chunks.append(chunk)
+    raw_bytes = b"".join(chunks)
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded document is empty")
+
+    filename = file.filename or "brochure.pdf"
+    content_type = file.content_type or "application/pdf"
+    extracted_text, doc_provider = await parse_document_with_sarvam(raw_bytes, filename, content_type)
+    if doc_provider == "sarvam_doc_ai":
+        await log_credit_usage(db, "sarvam", "doc_ai_pages", 1, user_id=current_user.id)
+        await db.commit()
+
+    suggested, extract_provider = await extract_product_fields_from_document(extracted_text, filename)
+    if extract_provider != "local_rule_fallback":
+        await log_credit_usage(db, extract_provider, "turns", 1, user_id=current_user.id)
+        await db.commit()
+
+    return {
+        "filename": filename,
+        "provider": doc_provider,
+        "extract_provider": extract_provider,
+        "extracted_text_preview": extracted_text[:400],
+        "suggested_product": suggested,
+    }
 
 _COMP_PRICE_RE = re.compile(
     r"(?:₹|rs\.?|inr)?\s*([\d,]{2,9})(?:\s*k\b|\s*(?:hazaar|thousand)\b|\s*(?:lakh|lac)\b)?",

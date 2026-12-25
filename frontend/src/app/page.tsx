@@ -17,18 +17,22 @@ import {
   finalizeGuidedProduct,
   generateOnboardingQuestions,
   logoutUser,
+  parseProductDocument,
   updateConsent,
 } from "@/lib/api";
 
-const REGIONAL_LANGUAGES: Array<{ code: LanguageKey; label: string }> = [
-  { code: "tamil", label: "Tamil (தமிழ்)" },
-  { code: "telugu", label: "Telugu (తెలుగు)" },
-  { code: "kannada", label: "Kannada (ಕನ್ನಡ)" },
-  { code: "bengali", label: "Bengali (বাংলা)" },
-  { code: "marathi", label: "Marathi (मराठी)" },
-  { code: "gujarati", label: "Gujarati (ગુજરાતી)" },
-  { code: "malayalam", label: "Malayalam (മലയാളം)" },
-  { code: "punjabi", label: "Punjabi (ਪੰਜਾਬੀ)" },
+const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
+  { code: "hinglish", label: "Hinglish" },
+  { code: "english", label: "English" },
+  { code: "hindi", label: "Hindi", native: "हिन्दी" },
+  { code: "tamil", label: "Tamil", native: "தமிழ்" },
+  { code: "telugu", label: "Telugu", native: "తెలుగు" },
+  { code: "kannada", label: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "bengali", label: "Bengali", native: "বাংলা" },
+  { code: "marathi", label: "Marathi", native: "मराठी" },
+  { code: "gujarati", label: "Gujarati", native: "ગુજરાતી" },
+  { code: "malayalam", label: "Malayalam", native: "മലയാളം" },
+  { code: "punjabi", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
 ];
 
 function creditTone(used: number, limit: number): string {
@@ -74,6 +78,39 @@ export default function HomePage() {
   const [customCompPrice, setCustomCompPrice] = useState("");
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
+  const [parsingDoc, setParsingDoc] = useState(false);
+  const [docParseStatus, setDocParseStatus] = useState<string | null>(null);
+
+  const handleDocumentImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParsingDoc(true);
+    setDocParseStatus(null);
+    setCustomError(null);
+    try {
+      const res = await parseProductDocument(file);
+      const sp = res.suggested_product;
+      if (sp.name) setCustomName(sp.name);
+      if (sp.category) setCustomCategory(sp.category);
+      if (sp.selling_price > 0) setCustomPrice(String(Math.round(sp.selling_price)));
+      if (sp.short_description) setCustomDesc(sp.short_description);
+      if (sp.key_usp_or_proof) setCustomUsp(sp.key_usp_or_proof);
+      if (sp.main_competitor_name) setCustomCompName(sp.main_competitor_name);
+      if (sp.main_competitor_price && sp.main_competitor_price > 0) {
+        setCustomCompPrice(String(Math.round(sp.main_competitor_price)));
+      }
+      setDocParseStatus(
+        res.provider === "sarvam_doc_ai"
+          ? `Extracted from "${res.filename}" via Sarvam Document AI`
+          : `Imported from "${res.filename}" (local text fallback)`
+      );
+    } catch (err) {
+      setCustomError(err instanceof Error ? err.message : "Could not parse uploaded document.");
+    } finally {
+      setParsingDoc(false);
+      e.target.value = "";
+    }
+  };
 
   // Guided onboarding step 2 state
   const [guidedStep, setGuidedStep] = useState<1 | 2>(1);
@@ -817,45 +854,36 @@ export default function HomePage() {
             <div className="space-y-5">
               {/* Language */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">Language &amp; Cadence (11 Indian Languages)</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#0a0b10] p-1">
-                  {(
-                    [
-                      { id: "hinglish", label: "Hinglish" },
-                      { id: "english", label: "English" },
-                      { id: "hindi", label: "Hindi" },
-                    ] as const
-                  ).map((lang) => (
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-400">Language &amp; Cadence</span>
+                  <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                    10 Indian Languages + English
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Select call language"
+                  className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/[0.06] bg-[#0a0b10] p-1.5"
+                >
+                  {ALL_STUDIO_LANGUAGES.map((lang) => (
                     <button
-                      key={lang.id}
+                      key={lang.code}
                       type="button"
-                      aria-pressed={languageStyle === lang.id}
-                      onClick={() => setLanguageStyle(lang.id)}
-                      className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-all ${
-                        languageStyle === lang.id
-                          ? "bg-white/[0.1] text-white shadow-sm"
-                          : "text-zinc-400 hover:text-zinc-200"
+                      aria-pressed={languageStyle === lang.code}
+                      onClick={() => setLanguageStyle(lang.code)}
+                      className={`rounded-lg px-2 py-1.5 text-left transition-all ${
+                        languageStyle === lang.code
+                          ? "border border-violet-500/45 bg-violet-500/20 text-white shadow-sm"
+                          : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                       }`}
                     >
-                      {lang.label}
+                      <span className="block text-[11px] font-semibold leading-tight">{lang.label}</span>
+                      {lang.native && (
+                        <span className="block text-[10px] text-zinc-500 leading-tight">{lang.native}</span>
+                      )}
                     </button>
                   ))}
                 </div>
-                <select
-                  aria-label="More Indian languages"
-                  value={REGIONAL_LANGUAGES.some((r) => r.code === languageStyle) ? languageStyle : ""}
-                  onChange={(e) => {
-                    if (e.target.value) setLanguageStyle(e.target.value as LanguageKey);
-                  }}
-                  className="mt-2 w-full rounded-xl border border-white/[0.08] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-200 outline-none transition focus:border-violet-500/60"
-                >
-                  <option value="">More regional languages (Tamil, Telugu, Kannada, ...)</option>
-                  {REGIONAL_LANGUAGES.map((rl) => (
-                    <option key={rl.code} value={rl.code}>
-                      {rl.label}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* Difficulty */}
@@ -1109,6 +1137,31 @@ export default function HomePage() {
 
         {modalTab === "quick" ? (
           <form onSubmit={handleCreateProduct} className="mt-5 space-y-3.5 text-xs">
+            <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.07] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-violet-100">
+                    Import PDF Brochure / Pricing Sheet
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Powered by Sarvam Document AI (`doc-ai/v1`) — auto-fills product facts below.
+                  </p>
+                </div>
+                <label className="cursor-pointer rounded-lg border border-violet-400/40 bg-violet-500/20 px-3 py-1.5 text-[11px] font-semibold text-violet-100 transition hover:bg-violet-500/30">
+                  {parsingDoc ? "Parsing..." : "Upload File"}
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md"
+                    disabled={parsingDoc || creatingProduct}
+                    onChange={handleDocumentImport}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              {docParseStatus && (
+                <p className="mt-2 text-[11px] text-emerald-300">{docParseStatus}</p>
+              )}
+            </div>
             <div>
               <label htmlFor="custom-prod-name" className="mb-1.5 block font-medium text-zinc-300">
                 Product / Service Name *

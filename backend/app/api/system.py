@@ -92,6 +92,7 @@ async def get_system_and_credit_status(
             "tts": settings.sarvam_tts_model,
             "tts_beta_active": bool((settings.sarvam_tts_beta_model or "").strip()),
             "translate": settings.sarvam_translate_model,
+            "doc_ai": "doc-ai/v1",
         },
         "supported_languages": list_supported_languages_public(),
         "skill_summary": skill_summary,

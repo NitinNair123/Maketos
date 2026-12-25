@@ -136,6 +136,7 @@ export interface SystemStatus {
     tts: string;
     tts_beta_active?: boolean;
     translate: string;
+    doc_ai?: string;
   };
   supported_languages?: SupportedLanguageOption[];
   skill_summary?: SkillSummary;
@@ -629,6 +630,33 @@ export async function speculateTurn(
 export async function deleteSession(sessionId: string): Promise<void> {
   const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}`, { method: "DELETE" });
   if (!res.ok) await throwApiError(res, "Failed to delete session");
+}
+
+export interface ParsedProductDocumentResponse {
+  filename: string;
+  provider: "sarvam_doc_ai" | "local_text_fallback" | string;
+  extract_provider: string;
+  extracted_text_preview: string;
+  suggested_product: {
+    name: string;
+    category: string;
+    selling_price: number;
+    short_description: string;
+    key_usp_or_proof: string;
+    main_competitor_name: string;
+    main_competitor_price: number | null;
+  };
+}
+
+export async function parseProductDocument(file: File): Promise<ParsedProductDocumentResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const res = await apiFetch(`${API_BASE}/api/products/document/parse`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) await throwApiError(res, "Failed to parse document");
+  return res.json();
 }
 
 export async function translateDebrief(
