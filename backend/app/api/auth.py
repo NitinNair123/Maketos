@@ -21,6 +21,7 @@ from app.auth import (
     get_optional_user,
     get_user_daily_usage,
     hash_password_async,
+    needs_password_rehash,
     require_admin,
     serialize_user_profile,
     set_auth_cookie,
@@ -109,6 +110,8 @@ async def login(
     await enforce_sarvam_credit_lock(db, user)
 
     login_limiter.clear(rate_key)
+    if needs_password_rehash(user.password_hash):
+        user.password_hash = await hash_password_async(body.password)
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(user)

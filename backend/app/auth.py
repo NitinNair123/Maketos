@@ -1,4 +1,4 @@
-"""Authentication, Password Hashing (PBKDF2-SHA256), HS256 JWT, RBAC & Quota Enforcement."""
+"""Authentication, Password Hashing (Argon2id + PBKDF2-SHA256 fallback), HS256 JWT, RBAC & Quota Enforcement."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+from argon2 import PasswordHasher, Type as Argon2Type
+from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +27,14 @@ logger = logging.getLogger(__name__)
 
 _PBKDF2_ITERATIONS = 600_000
 _PBKDF2_ALGO = "pbkdf2_sha256"
+_ARGON2_HASHER = PasswordHasher(
+    time_cost=2,
+    memory_cost=19456,
+    parallelism=1,
+    hash_len=32,
+    salt_len=16,
+    type=Argon2Type.ID,
+)
 _DEV_RUNTIME_SECRET = secrets.token_hex(32)
 _DEV_SECRET_WARNED = False
 
@@ -52,11 +62,7 @@ def _get_signing_secret() -> bytes:
 
 
 def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
-    salt_b64 = base64.b64encode(salt).decode("ascii")
-    hash_b64 = base64.b64encode(derived).decode("ascii")
-    return f"{_PBKDF2_ALGO}${_PBKDF2_ITERATIONS}${salt_b64}${hash_b64}"
+    return _ARGON2_HASHER.hash(password)
 
 
 _DUMMY_PASSWORD_HASH = hash_password("dummy-timing-guard-password")
@@ -66,9 +72,27 @@ async def hash_password_async(password: str) -> str:
     return await asyncio.to_thread(hash_password, password)
 
 
+def needs_password_rehash(stored_hash: str | None) -> bool:
+    if not stored_hash:
+        return True
+    if stored_hash.startswith("$argon2id$"):
+        try:
+            return _ARGON2_HASHER.check_needs_rehash(stored_hash)
+        except InvalidHashError:
+            return True
+    return True
+
+
 def verify_password(password: str, stored_hash: str | None) -> bool:
     if not password or not stored_hash:
         return False
+    if stored_hash.startswith("$argon2"):
+        try:
+            return _ARGON2_HASHER.verify(stored_hash, password)
+        except (VerifyMismatchError, InvalidHashError):
+            return False
+        except Exception:
+            return False
     try:
         algo, iters_str, salt_b64, expected_b64 = stored_hash.split("$", 3)
         if algo != _PBKDF2_ALGO:

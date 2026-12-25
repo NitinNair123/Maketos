@@ -13,6 +13,7 @@ from app.engines.languages import list_supported_languages_public
 from app.engines.llm_client import llm_router
 from app.engines.skill_progression import compute_skill_summary
 from app.models.entities import CreditUsageLedger, SessionTurn, User
+from app.observability import get_latency_metrics
 from app.voice.router import get_provider_used_chars
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -160,6 +161,7 @@ async def get_system_and_credit_status(
             "llm_ms": round(float(avg_row[0] or 0)),
             "tts_ms": round(float(avg_row[1] or 0)),
         },
+        "latency_metrics": get_latency_metrics(),
     }
 
 

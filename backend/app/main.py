@@ -13,6 +13,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, init_db
 from app.engines.speculator import speculator
 from app.http_pool import close_shared_http_clients
+from app.observability import ObservabilityMiddleware
 from app.security import SecurityHeadersMiddleware, validate_production_security
 
 
@@ -39,6 +40,7 @@ app = FastAPI(
     openapi_url=None if disable_docs else "/openapi.json",
 )
 
+app.add_middleware(ObservabilityMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,

@@ -6,7 +6,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from typing import Literal
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -335,12 +335,73 @@ async def _background_rubric_job(
         logger.exception("Background rubric job failed for session %s", session_id)
 
 
+# Bounded 60s TTL cache for Idempotency-Key deduplication on POST /api/sessions
+_IDEMPOTENCY_TTL_S = 60.0
+_IDEMPOTENCY_MAX_KEYS = 256
+_idempotency_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
+def _get_idempotent_response(user_id: str, key: str | None) -> dict | None:
+    if not key:
+        return None
+    now = time.monotonic()
+    # Opportunistic cleanup of expired keys
+    expired = [k for k, (exp, _) in _idempotency_cache.items() if exp <= now]
+    for k in expired:
+        _idempotency_cache.pop(k, None)
+    hit = _idempotency_cache.get((user_id, key))
+    return hit[1] if hit and hit[0] > now else None
+
+
+def _store_idempotent_response(user_id: str, key: str | None, payload: dict) -> None:
+    if not key:
+        return
+    if len(_idempotency_cache) >= _IDEMPOTENCY_MAX_KEYS:
+        oldest = min(_idempotency_cache.items(), key=lambda item: item[1][0])[0]
+        _idempotency_cache.pop(oldest, None)
+    _idempotency_cache[(user_id, key)] = (time.monotonic() + _IDEMPOTENCY_TTL_S, payload)
+
+
+@router.get("")
+async def list_simulation_sessions(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Paginated list of simulation sessions owned by the current user."""
+    res = await db.execute(
+        select(SimulationSession)
+        .where(SimulationSession.user_id == current_user.id)
+        .order_by(SimulationSession.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = res.scalars().all()
+    return [
+        {
+            "session_id": s.id,
+            "product_id": s.product_id,
+            "status": s.status,
+            "final_outcome": s.final_outcome,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "ended_at": s.ended_at.isoformat() if s.ended_at else None,
+        }
+        for s in rows
+    ]
+
+
 @router.post("")
 async def start_simulation_session(
     body: StartSessionRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    idem_key = (request.headers.get("Idempotency-Key") or "").strip()[:96] or None
+    cached = _get_idempotent_response(current_user.id, idem_key)
+    if cached is not None:
+        return cached
     session_create_limiter.hit_or_raise(f"sess:{current_user.id}")
     await enforce_session_quota(db, current_user)
     user = current_user
@@ -435,7 +496,7 @@ async def start_simulation_session(
     db.add(turn0)
     await db.commit()
 
-    return {
+    payload = {
         "session_id": sim_session.id,
         "status": sim_session.status,
         "self_memory_active": bool(
@@ -461,6 +522,8 @@ async def start_simulation_session(
             "tts_latency_ms": tts_res.latency_ms,
         },
     }
+    _store_idempotent_response(user.id, idem_key, payload)
+    return payload
 
 
 @router.get("/{session_id}")

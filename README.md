@@ -3,7 +3,7 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-7_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-95%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-98%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -27,6 +27,7 @@
 
 ## What's New — Shipped Updates
 
+- **Production-Readiness Hardening Pass (Argon2id, p95 Latency, `Idempotency-Key`, Pagination, Skeleton Loaders & Auto-Backups):** Upgraded password hashing to **Argon2id** (`argon2-cffi`, OWASP params) with seamless PBKDF2-to-Argon2id rehash on login; added SSE-safe **`ObservabilityMiddleware`** (`X-Request-ID`, `Server-Timing`, structured JSON logs & rolling `p50`/`p95`/`p99` `latency_metrics` on `/api/system/status`); added **`Idempotency-Key`** deduplication on `POST /api/sessions` (60s TTL) and **`GET /api/sessions?limit=&offset=`** pagination; upgraded Debrief loading to structured **skeleton loaders**; and scheduled daily automated SQLite backups with 7-day retention (**98 passing pytest tests**).
 - **Synced Voice Demo Video, Multi-OS Setup Guide & 5-Question Judge Rubric:** Replaced the demo link with a **voice-enabled, A/V-synced walkthrough** (`Updated Demo.mp4` featuring live Sarvam Bulbul Fast & Expressive TTS), added a step-by-step **Windows / macOS / Linux installation guide** with troubleshooting, and mapped all **5 official Sarvam hackathon rubric questions** directly in `README.md`.
 - **General Conversational Intelligence (80/20 Sales Focus):** Added grounded everyday intelligence (`=== GENERAL INTELLIGENCE & EVERYDAY CONVERSATION ===` in `SPEAKER_SYSTEM_TEMPLATE` and rapport-aware `closing_permission` in `disclosure_barrier.py`) so buyers handle brief small talk, analogies, humor, and real-world Indian context like sharp adults, then steer naturally back to the call — without forcing objections during pure rapport or weakening anti-sycophancy/secret-leak guards (**95 passing pytest tests**).
 - **Human-Realism, Anti-Spam Hang-Up & Disconnect Sync (`tests/test_human_realism_and_hangup.py`):** Diagnosed live call `28cff039` and fixed 5 core behavioral gaps — rude dismissals (`"get lost"`, `"dafa ho"`, etc.) and explicit call-end commands (`"cut"`, `"kall rakh"`, `"hang up"`) now immediately end the call; 3 consecutive verbatim repeats trigger anti-spam hang-up and short-circuit rubric credit rewards; spoken customer disconnect lines now flip `deal_outcome="hung_up"` in DB so buyers never ghost-resurrect; 2nd polite walk-away closes cleanly on any buyer (including matching `"may not be the right fit"`); and `SPEAKER_SYSTEM_TEMPLATE` now prioritizes common-sense human reactions over the product objection checklist (**94 passing pytest tests**).
