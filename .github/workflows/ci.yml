@@ -29,7 +29,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest pytest-asyncio
 
-      - name: Run pytest suite (63 tests, 0 paid credits)
+      - name: Run pytest suite (65 tests, 0 paid credits)
         run: pytest -v
 
       - name: Run adversary salesperson bot (5 sweeps)

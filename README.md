@@ -1,9 +1,9 @@
 # PitchCraft — Voice-First AI Sales & Negotiation Coach
 
-![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-105B_%7C_Saaras_v4_%7C_Bulbul_%7C_Mayura-6366f1)
+![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-105B_%7C_Saaras_v4_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-63%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-65%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -21,6 +21,39 @@
   - **Password:** `Demo-PIXKhckN14ullT3T`
   - **Enforced Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max · `100`-credit Sarvam auto-lock safety cap.
   - Password changes and `/admin` endpoints are disabled for the shared guest account. Full-API Admin credentials are kept private.
+
+---
+
+## Visual Tour
+
+### 1. Studio — 10 Indian Languages + English, 5-Skill Mastery & Playbook Setup
+All **10 Indian languages + English** are visibly selectable right on the Studio dashboard, alongside the **5-Skill Sales Mastery Matrix**, **Expressive / Fast** TTS mode toggle, and **Sarvam Document AI** brochure uploader inside *Add Your Product*.
+
+![PitchCraft Studio Dashboard with 11 Visible Languages](docs/screenshots/studio-languages.png)
+
+### 2. Live Call Stage — Autonomous Buyer, Coach Whisper & Two-Way Barge-In
+Real-time SSE streaming with speculative micro-pause pre-warming (`TTFA ~130–260ms`), qualitative **Coach Whisper**, CRM Lead Info rail with **Self-Memory Active**, and live 12-state mood tracking.
+
+![PitchCraft Live Call Stage](docs/screenshots/live-call.png)
+
+### 3. Behind-the-Curtain Debrief — Hidden Reality vs. Claims & 1-Click Mayura Translation
+After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, the *Claim vs. Hidden Reality* diff, psychology trajectory chart, and 1-click native translation via **Sarvam Mayura v1**.
+
+![PitchCraft Behind-the-Curtain Debrief](docs/screenshots/debrief-curtain.png)
+
+---
+
+## Hackathon Scoring Evidence (Sarvam AI Year-End Hackathon)
+
+| Category | Rule | Points | Evidence / Proof |
+| :--- | :--- | :---: | :--- |
+| **Sarvam Products (5 integrated)** | `10` × first 3, `+5` each extra | **40** | `sarvam-105b-conversations` (LLM), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), **`doc-ai/v1` (Document AI)** — all wired in backend & UI ([`system.py`](backend/app/api/system.py), [`products.py`](backend/app/api/products.py), [`sarvam_provider.py`](backend/app/voice/sarvam_provider.py), [`document_ai.py`](backend/app/engines/document_ai.py)). |
+| **Indian Languages** | `2` each, up to `10` languages | **20** | **10 Indian languages + English** visibly displayed & functional end-to-end (`Hinglish`, `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi` + `English`) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
+| **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with readiness probe at `/health/ready` (`database: "ok"`) and public `demo` guest account. |
+| **Clear README** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, and local quick-start commands. |
+| **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, 65 passing pytest tests, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 100-credit auto-lock). |
+
+*(Progress tier, daily commit streak, social posts, demo video upload, and product feedback form are tracked directly on the Sarvam hackathon portal.)*
 
 ---
 
@@ -56,6 +89,7 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 | **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 11 Indian languages with `ffmpeg` 16 kHz mono WAV normalization and dynamic `keyterms` |
 | **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`), parallel ordered FIFO audio chunking, and 60s failure cooldowns |
 | **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages, cached per session/language |
+| **Document AI** | `doc-ai/v1` (`POST /doc-ai/v1/job/parse`) | Parse uploaded PDF brochures, images, or pricing sheets into structured Markdown to auto-fill custom product playbooks ([`document_ai.py`](backend/app/engines/document_ai.py)) |
 
 > **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call.
 
@@ -102,6 +136,8 @@ flowchart LR
     TTS -->|"audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Two-Way Barge-In"]
     Gate -->|"end of call"| Debrief["4-Part Debrief + 5-Skill Matrix<br/>+ Behind the Curtain Diff"]
     Debrief -->|"cached translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
+    Doc["PDF Brochure / Pricing Sheet"] -->|"parse job"| DocAI["Sarvam Document AI<br/>doc-ai/v1"]
+    DocAI -->|"verified facts"| Gate
 ```
 
 ---
@@ -140,7 +176,7 @@ Open **http://localhost:3000** in Chrome or Edge.
 Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
 ```powershell
-# Full backend unit, auth/RBAC, security, streaming, memory, calibration & Sarvam stack suite (63 tests)
+# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, calibration & Sarvam stack suite (65 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
