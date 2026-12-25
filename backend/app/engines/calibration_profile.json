@@ -1,0 +1,157 @@
+{
+  "profile_version": "1.0.0",
+  "generated_at": "2026-12-25T06:49:28.050281+00:00",
+  "dataset_sources": [
+    {
+      "name": "stanfordnlp/craigslist_bargains (validation)",
+      "sample_count": 597,
+      "available": true
+    },
+    {
+      "name": "kchawla123/casino",
+      "sample_count": 200,
+      "available": true
+    },
+    {
+      "name": "gwenshap/sales-transcripts",
+      "sample_count": 200,
+      "available": true
+    }
+  ],
+  "price_benchmarks": {
+    "median_buyer_first_anchor_ratio": 0.85,
+    "p25_buyer_first_anchor_ratio": 0.75,
+    "median_accepted_deal_ratio": 0.844,
+    "walk_away_rate": 0.172,
+    "median_turns_accepted": 8,
+    "median_turns_rejected": 5
+  },
+  "cadence_benchmarks": {
+    "median_rep_words": 32,
+    "p90_rep_words": 46,
+    "median_customer_words": 16,
+    "recommended_monologue_word_threshold": 50,
+    "friction_theme_counts": {
+      "budget_price": 2
+    }
+  },
+  "strategy_correlations": {
+    "median_turns": 13,
+    "top_strategies": {
+      "non-strategic": 692,
+      "self-need": 592,
+      "small-talk": 508,
+      "other-need": 217,
+      "elicit-pref": 204,
+      "showing-empathy": 185,
+      "promote-coordination": 176,
+      "no-need": 143,
+      "vouch-fair": 138,
+      "uv-part": 67
+    },
+    "cooperative_avg_satisfaction": 4.2,
+    "non_cooperative_avg_satisfaction": 4.16
+  },
+  "archetype_friction_anchors": {
+    "bargain_hunter": {
+      "en": [
+        "Look, that's above what I was planning—what's your real bottom line?",
+        "Another option quoted me less; why would I pay full price here?"
+      ],
+      "hi": [
+        "Rate thoda zyada lag raha hai—market mein saste options mil rahe hain.",
+        "Seedha best price bataiye, warna main doosra option dekh lunga."
+      ]
+    },
+    "quality_skeptic": {
+      "en": [
+        "Sounds polished, but what concrete proof backs that up after I pay?",
+        "I've heard similar pitches before—walk me through how support actually works."
+      ],
+      "hi": [
+        "Sunne mein toh accha hai, par payment ke baad real support ka proof kya hai?",
+        "Claims sab karte hain—concrete result ya demo dikha sakte hain?"
+      ]
+    },
+    "burned_past_buyer": {
+      "en": [
+        "I got burned by a promise like this last time—is that in writing?",
+        "If this doesn't deliver, what's the exact refund or exit clause?"
+      ],
+      "hi": [
+        "Pichli baar bhi aisa hi bola tha, baad mein koi response nahi aaya—written terms kya hain?",
+        "Agar kaam nahi kiya toh refund ya exit policy clearly bataiye."
+      ]
+    },
+    "busy_impatient_pro": {
+      "en": [
+        "I'm heading into a meeting—give me the bottom line in one sentence.",
+        "Skip the intro, what's the price and what makes this worth my time?"
+      ],
+      "hi": [
+        "Main meeting mein jaa raha hoon—seedha point aur price bataiye.",
+        "Zyada lamba mat kijiye, 30 second mein batao main kyun loon."
+      ]
+    },
+    "committee_deferrer": {
+      "en": [
+        "I can't sign off on my own—send a clean summary I can share with them.",
+        "Before we talk payment, my partner needs to see the exact numbers."
+      ],
+      "hi": [
+        "Main akele final nahi kar sakta—pehle ghar/team mein discuss karna padega.",
+        "Ek short summary WhatsApp pe bhej dijiye, unko dikha ke batata hoon."
+      ]
+    },
+    "status_quo_loyalist": {
+      "en": [
+        "Our current setup isn't perfect, but it works—why go through the hassle of switching?",
+        "Switching costs time we don't have right now."
+      ],
+      "hi": [
+        "Jo abhi chal raha hai woh kaam chala raha hai—naya shift karne ka jhanjhat kyun lein?",
+        "Abhi koi urgent problem nahi hai, zarurat hogi toh dekhenge."
+      ]
+    },
+    "friendly_time_waster": {
+      "en": [
+        "Oh yeah, that sounds lovely—just email me the brochure and I'll look next month.",
+        "I like the idea, I'm just not in a rush to decide this week."
+      ],
+      "hi": [
+        "Haan haan, sunne mein badhiya lag raha hai—details bhej dijiye, aaram se dekhte hain.",
+        "Abhi jaldi nahi hai, next month tak plan karunga."
+      ]
+    },
+    "hostile_cold_call": {
+      "en": [
+        "Wait—who gave you my number, and why are you calling me right now?",
+        "Make it quick, I get five of these calls a day."
+      ],
+      "hi": [
+        "Ek minute—mera number kahan se mila? Roz aise calls aate rehte hain.",
+        "Seedha kaam ki baat kijiye, mujhe abhi bilkul time nahi hai."
+      ]
+    },
+    "analytical_comparer": {
+      "en": [
+        "How does this compare side by side with the cheaper plan on response time and SLA?",
+        "Give me the exact numbers, not general claims."
+      ],
+      "hi": [
+        "Doosre option ke saath exact comparison bataiye—response time aur SLA mein kya farq hai?",
+        "General baat chhodiye, actual numbers ya breakdown dijiye."
+      ]
+    },
+    "unconvertible_already_enrolled": {
+      "en": [
+        "I appreciate the call, though I already paid elsewhere recently and I'm settled.",
+        "I'm not shopping around right now, thanks."
+      ],
+      "hi": [
+        "Thanks call ke liye, par maine already kahin aur join kar liya hai aur abhi satisfied hoon.",
+        "Filhaal switch karne ka koi plan nahi hai."
+      ]
+    }
+  }
+}

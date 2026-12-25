@@ -39,6 +39,7 @@ class DeceptionAndTruthLayer(BaseModel):
     past_purchase_experience: str
     misconceptions: list[str] = Field(default_factory=list)
     unresolved_misconceptions: list[str] = Field(default_factory=list)
+    objection_progress: dict[str, int] = Field(default_factory=dict)
     skepticism_triggers: list[str] = Field(default_factory=list)
 
     # 3. Strategic Deception & Bluffs

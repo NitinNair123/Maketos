@@ -454,7 +454,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
       <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#090a0f]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <Link href="/" className="text-sm font-bold tracking-tight text-white">
-            SalesSim <span className="font-normal text-zinc-500">/ Debrief</span>
+            PitchCraft <span className="font-normal text-zinc-500">/ Debrief</span>
           </Link>
           <div className="flex items-center gap-2.5">
             <button

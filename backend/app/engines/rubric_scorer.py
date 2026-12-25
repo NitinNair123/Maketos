@@ -5,6 +5,7 @@ Hardened against prompt injection, empty-string misconception wipeouts, and dupl
 """
 
 import re
+from app.engines.calibration import get_monologue_word_threshold
 from app.models.domain import CustomerWorldState
 
 
@@ -117,11 +118,26 @@ def apply_bounded_rubric_update(
     psych.patience_score = max(0, min(100, psych.patience_score + clamped_pat))
 
     if resolved_misconceptions:
-        remaining = [
-            m
-            for m in truth.unresolved_misconceptions
-            if not any(_misconception_matches(res, m) for res in resolved_misconceptions)
-        ]
+        strong_followthrough = (
+            "offered_risk_reversal_or_value_defense" in valid_tags
+            or "acknowledged_emotion_with_empathy" in valid_tags
+        )
+        remaining: list[str] = []
+        for m in truth.unresolved_misconceptions:
+            matched = any(_misconception_matches(res, m) for res in resolved_misconceptions)
+            if not matched:
+                remaining.append(m)
+                continue
+            if truth.convertibility == "hard_convertible":
+                hits = truth.objection_progress.get(m, 0) + 1
+                truth.objection_progress[m] = hits
+                if strong_followthrough or hits >= 2:
+                    truth.objection_progress.pop(m, None)
+                else:
+                    # Hard buyers persist on an objection until backed by empathy/risk-reversal or a 2nd proof turn
+                    remaining.append(m)
+            else:
+                truth.objection_progress.pop(m, None)
         truth.unresolved_misconceptions = remaining
 
     safe_claim = sanitize_customer_claim(new_customer_claim)
@@ -231,7 +247,7 @@ def heuristic_rubric_fallback(rep_text: str, state: CustomerWorldState) -> dict:
     if any(w in lower for w in ["buy right now", "offer expires in 5 minutes", "stop making excuses", "abhi payment karo"]):
         tags.append("pushed_after_boundary_set")
 
-    if word_count > 65 and "?" not in rep_text:
+    if word_count > get_monologue_word_threshold() and "?" not in rep_text:
         tags.append("pitched_features_without_listening")
 
     has_stakeholder_term = bool(

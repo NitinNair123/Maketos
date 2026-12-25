@@ -108,10 +108,10 @@ def _build_behind_the_curtain(final_state: CustomerWorldState, turns: list[Sessi
         "budget_reality_vs_claim": {
             "product_list_price": price.product_selling_price,
             "what_customer_claimed_budget": shown_claimed_budget,
-            "initial_expected_price": price.expected_price,
-            "initial_reservation_price": price.initial_reservation_price,
-            "final_reservation_price": price.current_reservation_price,
-            "actual_hard_budget_cap": price.hard_budget_cap,
+            "initial_expected_price": float(round(price.expected_price)),
+            "initial_reservation_price": float(round(price.initial_reservation_price)),
+            "final_reservation_price": float(round(price.current_reservation_price)),
+            "actual_hard_budget_cap": float(round(price.hard_budget_cap)),
             "lowest_price_you_offered": price.lowest_rep_offered_price,
         },
         "competitor_bluff_vs_truth": {

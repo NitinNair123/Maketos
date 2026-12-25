@@ -5,6 +5,7 @@ true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter th
 """
 
 import re
+from app.engines.calibration import get_friction_anchors
 from app.engines.languages import get_language_spec
 from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
 
@@ -92,7 +93,12 @@ def compile_disclosure_policy(
         "moderate": "Speak 1-2 short natural spoken sentences (12-24 words).",
         "talkative": "Expressive 2-sentence conversational replies (18-30 words).",
     }[psych.verbosity]
-    communication_rules = f"{lang_directive} {len_directive}"
+    anchors = get_friction_anchors(psych.archetype_key, psych.language_style)
+    anchor_cue = ""
+    if anchors:
+        quoted = " | ".join(f'"{a}"' for a in anchors)
+        anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
+    communication_rules = f"{lang_directive} {len_directive}{anchor_cue}"
 
     # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price
     #    AND NEVER contradicts an already-stated claimed_budget mid-call!)
@@ -148,7 +154,12 @@ def compile_disclosure_policy(
         competitor_inst = "You are comparing market alternatives and skeptical of generic marketing claims."
 
     # 5. Active Objections & Authority Context
-    active_objs = [_safe_prompt_text(m, 160) for m in truth.unresolved_misconceptions[:2]]
+    active_objs = []
+    for m in truth.unresolved_misconceptions[:2]:
+        safe_m = _safe_prompt_text(m, 160)
+        if truth.objection_progress.get(m, 0) >= 1:
+            safe_m += " (they started addressing this, so probe once more for concrete written proof before dropping it)"
+        active_objs.append(safe_m)
     decision_maker = _safe_prompt_text(authority.final_decision_maker, 80)
     if authority.approval_required and not authority.approval_addressed:
         active_objs.append(f"Need {decision_maker}'s agreement before finalizing any payment.")
