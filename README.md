@@ -25,6 +25,18 @@
 
 ---
 
+## What's New — Shipped Updates
+
+- **7 Sarvam AI Products Live-Verified & UI Badges (`2ee0233`, `7e25465`):** Wired **Sarvam Token Factory (`glm5.3-flash`)** for structured JSON debriefs, brochure extraction & onboarding Q&A; hardened **Sarvam Prism (`sarvam-prism`, `POST /v2/systemone`)** System-1 evaluation & prompt-injection guard; added the **Sarvam AI Stack · 7 Active** strip on Studio and **Sarvam Prism System-1 · Guard Active** badge on Live Call; refreshed Studio screenshot (`docs/screenshots/studio-languages.png`).
+- **Voice Realism, Pacing & Latency Fix (`297a4fc`):** Eliminated repetitive sigh tags across chunks, lifted prosody pace floor (`1.00–1.16`), tuned chunking (`5` words Fast / `10` words Expressive), and defaulted to **Fast** (`bulbul:v4-flash`) for snappy live calls while keeping **Expressive** (*Sarvam's latest TTS model*) 1-click switchable.
+- **10 Official Indian Languages (+ Hinglish & English = 12 Modes) & Demo Video Uploaded (`cda9819`, `b2550ab`):** Added **Odia (`od-IN` · ଓଡ଼ିଆ)** end-to-end (STT, LLM, TTS, Mayura debrief translation, 4×3 Studio chip grid) and uploaded the full walkthrough **Demo Video** (Google Drive link above).
+- **Sarvam Prism System-1 Evaluator & 1-Click Guest Demo Login (`87b1735`, `04bdb3c`):** Integrated `POST /v2/systemone` (`sarvam-prism`) and added a 1-click **"Try Demo Account (1-Click Guest)"** button on `/login` respecting daily quotas and the 100-credit Sarvam auto-lock.
+- **In-Call Document Sharing & RAG Vocal Claim Verification (`0c77542`):** Added live PDF/TXT sharing mid-call with `<2ms` chunk retrieval and real-time **`Doc Verified ✓`** / **`Doc Mismatch ⚠`** badges against spoken trainee claims (`v2.4.0-rag-document-verification`).
+- **Sarvam Document AI Brochure Ingestion & Visible Language Grid (`1fe8f49`, `98cb784`):** Added `doc-ai/v1` PDF brochure parsing into Studio *Add Your Product*, replaced the hidden language dropdown with a visible language chip grid, and added live production screenshots.
+- **Empirical Calibration & Automated CI (`cfe98a3`, `a0c26e5`, `09792a1`, `791adca`):** Calibrated negotiation mechanics from 3 open datasets (`craigslist_bargains`, `casino`, `sales-transcripts`), added 4/4 replay-divergence guardrails, and shipped green GitHub Actions CI (`74` pytest tests + `20/20` adversary sweeps + frontend `tsc --noEmit`).
+
+---
+
 ## Visual Tour
 
 ### 1. Studio — 10 Official Indian Languages + Hinglish & English, 5-Skill Mastery & Playbook Setup
@@ -122,7 +134,7 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 
 ### 3. Low-Latency Voice Pipeline
 - **Speculative Micro-Pause Pre-Warming:** Starts LLM token generation on trainee micro-pauses (`>= 4` words) before end-of-turn submission (`speculative_hit: true` verified live, `TTFA ~130–260ms`).
-- **Parallel Ordered TTS Pipelining:** Concurrent chunk synthesis drained in strict FIFO order with `SentenceChunker(clause_min_words=4)` supporting price decimals and Devanagari `।`.
+- **Parallel Ordered TTS Pipelining:** Concurrent chunk synthesis drained in strict FIFO order with `SentenceChunker` (`5` words Fast / `10` words Expressive) supporting price decimals and Devanagari `।`.
 - **Client & Server Resilience:** 20s HTMLAudio safety timer, 25s SSE read-stall watchdog, 30s default `apiFetch` timeout, 12s latest-TTS timeout with 60s model/speaker failure cooldowns, and React App Router error boundaries.
 
 ### 4. 10 Official Indian Languages + Hinglish & English End-to-End
