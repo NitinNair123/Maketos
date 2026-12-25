@@ -205,6 +205,8 @@ async def test_csrf_cross_origin_cookie_post_blocked():
 
 @pytest.mark.asyncio
 async def test_limited_user_tts_cap_degrades_to_browser_fallback():
+    from sqlalchemy import delete
+
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seeded_accounts()
@@ -236,19 +238,22 @@ async def test_limited_user_tts_cap_degrades_to_browser_fallback():
             gender="male",
             language_code="hi-IN",
         )
-        res = await synthesize_pinned_customer_voice(
-            db=db,
-            text="Namaste, kaise hain?",
-            pinned_voice=pinned,
-            emotion="neutral",
-            user_id=user.id,
-            user_tts_char_limit=5,
-            allow_elevenlabs=False,
-        )
-        assert res.use_browser_speech_fallback is True
-        assert res.characters_billed == 0
-        await db.delete(user)
-        await db.commit()
+        try:
+            res = await synthesize_pinned_customer_voice(
+                db=db,
+                text="Namaste, kaise hain?",
+                pinned_voice=pinned,
+                emotion="neutral",
+                user_id=user.id,
+                user_tts_char_limit=5,
+                allow_elevenlabs=False,
+            )
+            assert res.use_browser_speech_fallback is True
+            assert res.characters_billed == 0
+        finally:
+            await db.execute(delete(CreditUsageLedger).where(CreditUsageLedger.user_id == user.id))
+            await db.delete(user)
+            await db.commit()
 
 
 @pytest.mark.asyncio
