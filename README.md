@@ -7,8 +7,7 @@
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-> **Sarvam AI Year-End Hackathon · Resolution 04: "Learn a New Skill"**  
-> Practice real-world sales, objection handling, and negotiation across **10 official Indian languages + Hinglish & English (12 modes)** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
+> Practice real-world sales, objection handling, and negotiation across **10 official Indian languages + Hinglish & English (12 modes)** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, voice-dictated CRM notes, spoken AI coach briefings, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
 
 ---
 
@@ -25,22 +24,20 @@
 
 ---
 
-## What's New — Shipped Updates
+## Release History & Shipped Improvements
 
-### Dec 26, 2026 — Day 2 Shipped Updates
+### Dec 26, 2026
 - **Core Sarvam Voice Agents (Samvaad) Handoff & Spoken Coach Briefing:** Promoted Samvaad into a core product loop across both **Studio** and **Debrief** — every completed call debrief now generates a deterministic **`voice_agent_handoff`** (`coach_script`, `focus_skill`, `drill_title`, `webhook_tools`), `POST /api/voice-agents/webhook` now serves **`get_latest_debrief`** alongside `get_recommended_drill` and `list_playbooks`, and the new **`POST /api/voice-agents/coach-briefing`** powers 1-click **Voice Coach Briefing** on Studio and **Play Spoken Coach Debrief** on `/debrief/[sessionId]` (zero paid credits in Browser/Silent mode; **`104` passing pytest tests**).
 - **9th Sarvam AI Product — Sarvam Voice Agents (Samvaad):** Added HMAC-verified webhook tools & lifecycle hooks ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py), [`voice_agents.py`](backend/app/api/voice_agents.py): `/api/voice-agents/blueprint`, `/api/voice-agents/webhook`, `/api/voice-agents/dispatch`), live **Coach Webhook** tester & **Copy Agent Blueprint** controls on `/debrief/[sessionId]`, **`Sarvam AI Stack · 9 Active`** strip with `voice_agent_events` telemetry on Studio, and **`103` passing pytest tests**.
 - **8th Sarvam AI Product — Sarvam Dictate (`POST /v2/dictate`):** Added **Voice-Dictated Post-Call CRM Notes** on `/debrief/[sessionId]` ([`dictate_engine.py`](backend/app/engines/dictate_engine.py), `POST /api/sessions/{id}/debrief/dictate`), turning short spoken reflections into clean, filler-free CRM notes across `auto` + 10 Indian languages + Hinglish/English with raw-vs-formatted diff, copy button, live `dictate_requests` telemetry on Studio (**8 Active**), and **`100` passing pytest tests**.
 - **9 → 10 Official Indian Languages (+ Hinglish & English = 12 Modes):** **9 official Indian languages** were supported earlier (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`), and **10 official Indian languages** are supported **now** after adding **Odia (`od-IN` · ଓଡ଼ିଆ)** end-to-end across STT (`saaras:v4`), LLM (`sarvam-105b-conversations`), TTS (`bulbul`), Mayura translation (`mayura:v1`), and the visible 4×3 Studio language grid.
 - **Production-Readiness Hardening (`8379d81`, merged from `feat/production-readiness`):** Upgraded password hashing to **Argon2id** (`argon2-cffi`, OWASP params) with seamless PBKDF2-to-Argon2id rehash on login; added SSE-safe **`ObservabilityMiddleware`** (`X-Request-ID`, `Server-Timing`, structured JSON logs & live rolling `p50`/`p95`/`p99` `latency_metrics` on `/api/system/status` — verified live at `p50 = 9.8 ms`, `p95 = 29.5 ms`, `0` 5xx); added **`Idempotency-Key`** deduplication on `POST /api/sessions` (60s TTL) and **`GET /api/sessions?limit=&offset=`** pagination; upgraded Debrief loading to structured **skeleton loaders**; and scheduled **daily automated SQLite backups** (`0 3 * * *` cron, 7-day retention).
-- **Clean Production UX & Guest Quotas (`5e5960a`, `706b9c2`):** Removed hackathon-only banners for an authentic production UI, kept 1-click **Instant Guest Access** (`15` calls/day · `80` turns/day with `100`-credit Sarvam auto-lock), and verified live end-to-end with 2 parallel browser agents (**98/98** pytest tests, **20/20** adversary sweeps, **4/4** calibration guardrails, `0` TS errors).
+- **Clean Production UX & Guest Quotas (`5e5960a`, `706b9c2`):** Streamlined the UI for production use, kept 1-click **Instant Guest Access** (`15` calls/day · `80` turns/day with `100`-credit Sarvam auto-lock), and verified live end-to-end with 2 parallel browser agents (**98/98** pytest tests, **20/20** adversary sweeps, **4/4** calibration guardrails, `0` TS errors).
 - **Voice-Synced Demo Video & Multi-OS Setup (`b8d3a1f`):** Updated the demo link to `Updated Demo.mp4` (A/V-synced with real Sarvam Bulbul Fast & Expressive voice audio) and added a step-by-step **Windows / macOS / Linux installation guide** with troubleshooting.
 
-### Dec 25, 2026 — Day 1 Shipped Updates
-- **Synced Voice Demo Video, Multi-OS Setup Guide & 5-Question Judge Rubric:** Replaced the demo link with a **voice-enabled, A/V-synced walkthrough** (`Updated Demo.mp4` featuring live Sarvam Bulbul Fast & Expressive TTS), added a step-by-step **Windows / macOS / Linux installation guide** with troubleshooting, and mapped all **5 official Sarvam hackathon rubric questions** directly in `README.md`.
+### Dec 25, 2026
 - **General Conversational Intelligence (80/20 Sales Focus):** Added grounded everyday intelligence (`=== GENERAL INTELLIGENCE & EVERYDAY CONVERSATION ===` in `SPEAKER_SYSTEM_TEMPLATE` and rapport-aware `closing_permission` in `disclosure_barrier.py`) so buyers handle brief small talk, analogies, humor, and real-world Indian context like sharp adults, then steer naturally back to the call — without forcing objections during pure rapport or weakening anti-sycophancy/secret-leak guards (**95 passing pytest tests**).
 - **Human-Realism, Anti-Spam Hang-Up & Disconnect Sync (`tests/test_human_realism_and_hangup.py`):** Diagnosed live call `28cff039` and fixed 5 core behavioral gaps — rude dismissals (`"get lost"`, `"dafa ho"`, etc.) and explicit call-end commands (`"cut"`, `"kall rakh"`, `"hang up"`) now immediately end the call; 3 consecutive verbatim repeats trigger anti-spam hang-up and short-circuit rubric credit rewards; spoken customer disconnect lines now flip `deal_outcome="hung_up"` in DB so buyers never ghost-resurrect; 2nd polite walk-away closes cleanly on any buyer (including matching `"may not be the right fit"`); and `SPEAKER_SYSTEM_TEMPLATE` now prioritizes common-sense human reactions over the product objection checklist (**94 passing pytest tests**).
-- **Sarvam AI Product Feedback Form Filled & Hackathon Submission Hardened:** Completed and submitted the **Sarvam AI product feedback form**, and shipped a comprehensive Technology, Strategy/UX, and Sales Methodology upgrade pass verified across **85 passing pytest tests** (+ `20/20` adversary sweeps + `4/4` replay divergence guardrails).
 - **Methodology Scorecard (0–100, S–D Grade) & Anti-Spam Guard:** Added a deterministic 6-stage scorecard (**SPIN Discovery**, **Value & Proof Anchoring**, **LAER Objection Resolution**, **MEDDIC Authority Alignment**, **BATNA Margin Defense**, and **Ethical Closing**) with turn-level evidence indices, persisted **Sarvam Prism System-1** turn scores & `rubric_tags` on call transcripts, and a diminishing-returns guard (`prior_discovery_turns >= 3`) preventing discovery-spam trust inflation.
 - **Actionable Post-Call Follow-Up, Next Drill & RAG Groundedness Audit:** Added grounded **WhatsApp & Email Follow-Up Recap** artifacts (zero secret numbers leaked), a 1-click **Practice Recommended Drill** launcher directly from `/debrief/[sessionId]`, a structured **RAG Groundedness Audit** (`behind_the_curtain.rag_audit`), and a **Sarvam AI Stack Used** summary strip.
 - **Multi-Domain Built-In Playbooks & Guest UX:** Added **FlowSync Ops CRM** (B2B SaaS) and **ShieldPay Smart POS** (FinTech SMB) alongside **RankBoost Live** (EdTech), all **10 Buyer Persona / Archetype** selectors exposed in Call Setup, **Quick Sales Moves** in-call starter chips (with dynamic 40%-off discount gate test), a prominent 1-click guest login card on `/login`, unified **"10 Official Indian Languages + Hinglish & English (12 Modes)"** copy, and exact-locale browser `speechSynthesis` voice fallback.
@@ -52,14 +49,14 @@
 - **Sarvam Prism System-1 Evaluator & 1-Click Guest Demo Login (`87b1735`, `04bdb3c`):** Integrated `POST /v2/systemone` (`sarvam-prism`) and added a 1-click **"Try Demo Account (1-Click Guest)"** button on `/login` respecting daily quotas and the 100-credit Sarvam auto-lock.
 - **In-Call Document Sharing & RAG Vocal Claim Verification (`0c77542`):** Added live PDF/TXT sharing mid-call with `<2ms` chunk retrieval and real-time **`Doc Verified ✓`** / **`Doc Mismatch ⚠`** badges against spoken trainee claims (`v2.4.0-rag-document-verification`).
 - **Sarvam Document AI Brochure Ingestion & Visible Language Grid (`1fe8f49`, `98cb784`):** Added `doc-ai/v1` PDF brochure parsing into Studio *Add Your Product*, replaced the hidden language dropdown with a visible language chip grid, and added live production screenshots.
-- **Empirical Calibration & Automated CI (`cfe98a3`, `a0c26e5`, `09792a1`, `791adca`):** Calibrated negotiation mechanics from 3 open datasets (`craigslist_bargains`, `casino`, `sales-transcripts`), added 4/4 replay-divergence guardrails, and shipped green GitHub Actions CI (`20/20` adversary sweeps + frontend `tsc --noEmit` + expanding pytest suite now at **85 tests**).
+- **Empirical Calibration & Automated CI (`cfe98a3`, `a0c26e5`, `09792a1`, `791adca`):** Calibrated negotiation mechanics from 3 open datasets (`craigslist_bargains`, `casino`, `sales-transcripts`), added 4/4 replay-divergence guardrails, and shipped green GitHub Actions CI (`20/20` adversary sweeps + frontend `tsc --noEmit`).
 
 ---
 
 ## Visual Tour
 
 ### 1. Studio — 10 Official Indian Languages + Hinglish & English, 5-Skill Mastery & Playbook Setup
-All **10 official Indian languages** (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, `Odia`) plus **Hinglish** and **English (India)** are visibly selectable right on the Studio dashboard, alongside the **5-Skill Sales Mastery Matrix**, **Expressive / Fast** TTS mode toggle, and **Sarvam Document AI** brochure uploader inside *Add Your Product*.
+All **10 official Indian languages** (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, `Odia`) plus **Hinglish** and **English (India)** are visibly selectable right on the Studio dashboard, alongside the **5-Skill Sales Mastery Matrix**, **Voice Coach Briefing (Samvaad)**, **Expressive / Fast** TTS mode toggle, and **Sarvam Document AI** brochure uploader inside *Add Your Product*.
 
 ![PitchCraft Studio Dashboard with All Languages](docs/screenshots/studio-languages.png)
 
@@ -69,41 +66,16 @@ Real-time SSE streaming with speculative micro-pause pre-warming (`TTFA ~130–2
 ![PitchCraft Live Call Stage](docs/screenshots/live-call.png)
 
 ### 3. Behind-the-Curtain Debrief — Hidden Reality vs. Claims & 1-Click Mayura Translation
-After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, the *Claim vs. Hidden Reality* diff, psychology trajectory chart, and 1-click native translation via **Sarvam Mayura v1**.
+After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, the *Claim vs. Hidden Reality* diff, psychology trajectory chart, **Dictate Post-Call CRM Notes**, **Play Spoken Coach Debrief (Samvaad)**, and 1-click native translation via **Sarvam Mayura v1**.
 
 ![PitchCraft Behind-the-Curtain Debrief](docs/screenshots/debrief-curtain.png)
 
 ---
 
-## Hackathon Scoring Evidence (Sarvam AI Year-End Hackathon)
-
-| Category | Rule | Points | Evidence / Proof |
-| :--- | :--- | :---: | :--- |
-| **Sarvam Products (9 integrated)** | `10` × first 3, `+5` each extra | **60** | `sarvam-105b-conversations` (LLM), **`Token Factory` (`glm5.3-flash`)** (structured JSON debriefs, brochure extraction & onboarding Q&A), **`sarvam-prism`** (`POST /v2/systemone` System-1 evaluator & injection guard), `saaras:v4` (STT), **`dictate-v1`** (`POST /v2/dictate` post-call voice CRM notes), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), `doc-ai/v1` (Document AI), **`Voice Agents (Samvaad)`** (HMAC-verified coach webhook tools, blueprint & dispatch) — all surfaced via `/api/system/status` `sarvam_telemetry` & debrief `sarvam_stack_used`, and backed by filled **Sarvam AI product feedback form**. |
-| **Indian Languages (10 official + Hinglish + English)** | `2` each, up to `10` languages | **20** | **Expanded from 9 earlier → 10 official Indian languages now (added Odia `od-IN`)** + `Hinglish` & `English (India)` (`12` modes total: `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, **`Odia`**) — all visibly displayed on Studio & supported end-to-end (STT, LLM, TTS, Mayura translation) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
-| **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with 1-click Guest Demo Login & readiness probe at `/health/ready` (`database: "ok"`). |
-| **Demo Video** | `10` | **10** | Full live walkthrough video with real Sarvam AI voice audio (`Updated Demo.mp4`): https://drive.google.com/file/d/1WSd2lWW7XG2wJRT6DtNJ7tW85tJuwDnt/view?usp=drivesdk |
-| **Clear README & Product Feedback** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, local quick-start commands, and **Sarvam AI product feedback form filled**. |
-| **Engineering Depth (Project Review)** | Up to `50` | **Target 46–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **6-stage Methodology Scorecard (0–100, S–D grade)** across SPIN/Value/LAER/MEDDIC/BATNA/Ethical Closing + diminishing-returns discovery guard, **grounded WhatsApp/Email follow-up artifacts & 1-click Recommended Drill**, **multi-domain built-in playbooks** (EdTech, B2B SaaS, FinTech SMB), **Sarvam Prism System-1 turn-score persistence & injection defense**, **Token Factory (`glm5.3-flash`)** structured JSON routing (`response_format` + `<think>` stripping), **In-Call RAG vocal claim verification with structured citations & debrief `rag_audit`** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), batched Phase C SSE TTS credit logging (zero per-chunk SQLite writes), runtime `sarvam_telemetry`, anti-sycophancy `ConvictionFlags` gate, **95 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 1-click demo login, 100-credit auto-lock). |
-
-### Project Score — 5-Question Judge Rubric Alignment (0–10 Each)
-
-| Judge Question | How PitchCraft Delivers |
-| :--- | :--- |
-| **1. Does it work?** *(0–10)* | Live HTTPS app at **https://pitchcraft.rezyona.cv** with 1-click Guest Demo Login, real voice roundtrip (`119 ms` `saaras:v4` STT + Fast & Expressive TTS SSE streaming), `/health/ready` (`database: "ok"`), **95/95 pytest tests**, **20/20 adversary sweeps**, **4/4 calibration guardrails**, and green GitHub Actions CI. |
-| **2. Sarvam depth** *(0–10)* | All **7 Sarvam AI products** power core features — `sarvam-105b-conversations` (dialogue), **Token Factory (`glm5.3-flash`)** (debriefs/brochures/onboarding), **`sarvam-prism`** (`POST /v2/systemone` scoring & injection guard), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (debrief translation), and `doc-ai/v1` (PDF parsing) — with live `sarvam_telemetry` counters on Studio & `sarvam_stack_used` on every debrief. |
-| **3. Usefulness** *(0–10)* | Directly solves **Resolution 04: "Learn a New Skill"** for real Indian sales across **3 domains** (EdTech `RankBoost Live`, B2B SaaS `FlowSync Ops CRM`, FinTech SMB `ShieldPay Smart POS`), **10 official Indian languages + Hinglish & English (12 modes)**, 5-Skill Mastery Matrix, 6-Stage Methodology Scorecard (SPIN/Challenger/LAER/MEDDIC/BATNA/Integrity), and zero-leak WhatsApp/Email follow-up recaps. |
-| **4. Originality** *(0–10)* | Deterministic Python negotiation world model (`expected` / `comfortable` / `reservation` / `hard_budget_cap`), anti-sycophancy `ConvictionFlags` gate, empirical calibration from 3 open datasets (`craigslist_bargains`, `casino`, `sales-transcripts`), **In-Call RAG vocal claim verification** (`Doc Verified ✓` / `Doc Mismatch ⚠` with citations), two-way graded interrupts, anti-spam hang-up, grounded 80/20 general intelligence, and Behind-the-Curtain hidden-reality diff. |
-| **5. Polish** *(0–10)* | 1-click Guest Demo Login, **Quick Sales Moves** in-call chips, visible 4×3 language grid, 10 calibrated buyer archetypes, 1-click Mayura debrief translation, DPDP 1-click delete, clear README with screenshots + Mermaid architecture + 2-minute walkthrough + live demo video. |
-
-
-
----
-
-## 2-Minute Judge Walkthrough
+## 2-Minute Product Walkthrough
 
 1. Go to **https://pitchcraft.rezyona.cv/login** and click **"Try Demo Account (1-Click Guest)"** (or enter `demo` / `Demo-PIXKhckN14ullT3T`).
-2. On **Studio (`/`)**, inspect the **5-Skill Mastery Matrix**, pick from **10 official Indian languages + Hinglish & English (12 modes)**, choose across 3 built-in multi-domain playbooks (**RankBoost Live** EdTech, **FlowSync Ops CRM** B2B SaaS, **ShieldPay Smart POS** FinTech SMB) or create a custom product, pick any of the **10 Buyer Persona / Archetypes**, and toggle **Expressive** vs **Fast** TTS mode.
+2. On **Studio (`/`)**, inspect the **5-Skill Mastery Matrix**, click **Voice Coach Briefing** for a spoken Samvaad warm-up on your next recommended drill, pick from **10 official Indian languages + Hinglish & English (12 modes)**, choose across 3 built-in multi-domain playbooks (**RankBoost Live** EdTech, **FlowSync Ops CRM** B2B SaaS, **ShieldPay Smart POS** FinTech SMB) or create a custom product, pick any of the **10 Buyer Persona / Archetypes**, and toggle **Expressive** vs **Fast** TTS mode.
 3. Click **Start Voice Call** (select **Browser 0 API credits** for instant free testing, or **Sarvam AI** for live voice within the guest quota).
 4. During the **Live Call (`/call/[sessionId]`)**:
    - Notice the buyer starts guarded with a pinned voice, hidden budget, and live **Coach Whisper**.
@@ -113,6 +85,8 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
    - Expand **Share Doc (RAG)** in the sidebar, upload a brochure/pricing sheet (`.pdf` or `.txt`), speak a matching or contradictory claim aloud (including Hinglish/word-numbers and SLA terms), and watch the live **`Doc Verified ✓`** / **`Doc Mismatch ⚠`** check with structured **citations** (`spoken_value` vs `doc_value` + `filename`).
 5. Click **End Call** to open the **Behind-the-Curtain Debrief (`/debrief/[sessionId]`)**:
    - Inspect the **Methodology Scorecard (0–100, S–D Grade)** across 6 stages (SPIN, Value, LAER, MEDDIC, BATNA, Ethical Closing) with turn-level evidence indices and the **Sarvam AI Stack Used** strip.
+   - Use **Dictate Post-Call CRM Notes** (Record Voice Note or Upload Audio) to convert spoken reflections into clean CRM notes via **Sarvam Dictate**.
+   - Use the **Sarvam Voice Agents (Samvaad)** card to click **Play Spoken Coach Debrief**, **Test Coach Webhook** (`get_latest_debrief`), or **Copy Agent Blueprint**.
    - Review *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, the *Claim vs. Hidden Reality* diff table, **RAG Groundedness Audit**, psychology trajectory chart, and per-turn `rubric_tags` in the transcript.
    - Copy grounded **WhatsApp & Email Follow-Up Recaps** or click **Practice Recommended Drill →** to launch a targeted next call.
    - Translate the coaching report in 1 click across **10 official Indian languages** (including Odia) via **Sarvam Mayura v1** (cached per language after the first click).
@@ -139,7 +113,7 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 | **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 10 official Indian languages, cached per session/language |
 | **Document AI** | `doc-ai/v1` (`POST /doc-ai/v1/job/parse`) | Parse uploaded PDF brochures, images, or pricing sheets into structured Markdown to auto-fill custom product playbooks ([`document_ai.py`](backend/app/engines/document_ai.py)) |
 | **Dictate (Post-Call Notes)** | `dictate-v1` (`POST /v2/dictate`) | Turns post-call spoken reflections (up to 30s) into clean, filler-free CRM notes with raw-vs-formatted comparison across `auto`, Hinglish, English & 10 Indian languages ([`dictate_engine.py`](backend/app/engines/dictate_engine.py)) |
-| **Voice Agents (Samvaad)** | `samvaad-webhook-v1` (`/api/voice-agents/*`) | Ready-to-import Samvaad agent blueprint, HMAC-verified webhook tools (`on_start`, `get_recommended_drill`, `list_playbooks`, `on_end`), and outbound/web coach session dispatch ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py)) |
+| **Voice Agents (Samvaad)** | `samvaad-webhook-v1` (`/api/voice-agents/*`) | Core pre-call & post-call coaching loop: automatic debrief **`voice_agent_handoff`**, **`POST /api/voice-agents/coach-briefing`** spoken briefing, ready-to-import Samvaad blueprint, HMAC-verified webhook tools (`on_start`, `get_latest_debrief`, `get_recommended_drill`, `list_playbooks`, `on_end`), and outbound/web coach session dispatch ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py)) |
 
 > **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call.
 
@@ -147,9 +121,10 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 
 ## Key Features
 
-### 1. "Learn a New Skill" Tutor Layer & Methodology Scorecard
+### 1. Adaptive Sales Tutor & Methodology Scorecard
 - **6-Stage Methodology Scorecard (0–100, S–D Grade):** Deterministic framework scoring across **SPIN Discovery**, **Value & Proof Anchoring**, **LAER Objection Resolution**, **MEDDIC Authority Alignment**, **BATNA Margin Defense**, and **Ethical Closing** with turn-level evidence indices, persisted **Sarvam Prism System-1** turn scores & `rubric_tags`, and a diminishing-returns guard against discovery-spam inflation.
 - **5-Skill Sales Mastery Matrix & Recommended Drill:** Tracks *Discovery & Listening*, *Value Framing*, *Objection & Misconception Handling*, *Price & Margin Defense*, and *Ethical Qualification & Closing* (`0–100`), plus practice streaks, level progression, and 1-click **Practice Recommended Drill** directly from Debrief or Studio.
+- **Spoken AI Coach Handoff (Samvaad):** Every debrief generates a `voice_agent_handoff` script powering 1-click **Voice Coach Briefing** on Studio and **Play Spoken Coach Debrief** on Debrief, plus an HMAC-verified webhook API (`get_latest_debrief`, `get_recommended_drill`, `list_playbooks`).
 - **Actionable Follow-Up Artifacts & RAG Groundedness Audit:** Grounded **WhatsApp & Email Follow-Up Recaps** (zero secret numbers leaked), **RAG Groundedness Audit** (`rag_audit`) aggregating confirmed/mismatched vocal claims with structured citations, and a **Sarvam AI Stack Used** summary strip.
 - **In-Call Coach Whisper & Quick Sales Moves:** Toggleable 1-line live learning cue (`Coach: ON/OFF`) that stays strictly qualitative (never leaking hidden customer secrets), paired with 1-click **Quick Sales Moves** chips to test discovery, proof/refund, dynamic 40%-off discount suspicion, or polite disqualification.
 - **4-Part "Behind the Curtain" Debrief:** *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead* (with chronology & grounding rules), and the *Claim vs. Hidden Reality* diff table + turn-by-turn trajectory chart — translatable across 10 official Indian languages via **Sarvam Mayura**.
@@ -188,6 +163,9 @@ flowchart LR
     TTS -->|"audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Two-Way Barge-In"]
     Gate -->|"end of call"| Debrief["4-Part Debrief + 5-Skill Matrix<br/>+ Behind the Curtain Diff"]
     Debrief -->|"cached translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
+    Debrief -->|"voice CRM note"| Dictate["Sarvam Dictate<br/>POST /v2/dictate"]
+    Debrief -->|"voice_agent_handoff"| Samvaad["Sarvam Voice Agents (Samvaad)<br/>Webhook Tools & Coach Briefing"]
+    Samvaad -->|"warm-up briefing"| Studio["Studio Skill Mastery"]
     Doc["PDF Brochure / Pricing Sheet"] -->|"parse job"| DocAI["Sarvam Document AI<br/>doc-ai/v1"]
     DocAI -->|"verified facts"| Gate
     Gate -.->|"async eval + safety"| Prism["Sarvam Prism<br/>POST /v2/systemone"]
@@ -195,7 +173,7 @@ flowchart LR
 
 ---
 
-## Installation & Quick Start (Windows, macOS & Linux)
+## Installation & Setup Guide (Windows, macOS & Linux)
 
 ### Prerequisites
 Install these four tools before cloning:
@@ -224,7 +202,7 @@ sudo apt update && sudo apt install -y python3 python3-venv python3-pip nodejs n
 
 ---
 
-### Step 1: Clone the Repository & Configure `.env`
+### Step 1: Clone the Repository & Configure Environment (`.env`)
 
 **Windows (PowerShell):**
 ```powershell
@@ -240,14 +218,23 @@ cd Maketos
 cp .env.example .env
 ```
 
-Open `.env` and configure your keys:
-- `SARVAM_API_KEY` — Enables all **7 Sarvam AI products** (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, and Document AI `doc-ai/v1`).
-- **Optional fallbacks:** `GEMINI_API_KEY` / `GROQ_API_KEY` (LLM fallback), `ELEVENLABS_API_KEY` (optional voice fallback).
-- **Zero-API-key mode:** The app still boots and runs end-to-end with **Browser 0-credit Voice** and deterministic local fallback even if no keys are set.
+Key environment variables in `.env`:
+
+| Variable | Required? | Purpose |
+| :--- | :---: | :--- |
+| `SARVAM_API_KEY` | Recommended | Enables all 9 Sarvam AI products (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, `doc-ai/v1`, `dictate-v1`, and Voice Agents) |
+| `SARVAM_VOICE_AGENT_ID` | Optional | Your live agent ID from `apps.sarvam.ai` for outbound/web Samvaad session dispatch (blueprint & webhook tools work without it) |
+| `SARVAM_VOICE_AGENT_WEBHOOK_SECRET` | Optional | HMAC-SHA256 secret used to verify `X-Sarvam-Signature` on `POST /api/voice-agents/webhook` |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` | Optional | Fallback LLM providers if Sarvam LLM is unavailable |
+| `ELEVENLABS_API_KEY` | Optional | Optional alternative TTS voice provider |
+| `JWT_SECRET` | Prod only | Secret key for signing `HttpOnly` session cookies (auto-generated securely in dev if unset; always set a strong random value in production) |
+| `NEXT_PUBLIC_API_URL` | Optional | Backend API origin for the frontend (defaults to `http://localhost:8000` in dev; set to `""` when served behind a single-origin reverse proxy) |
+
+> **Zero-API-Key Mode:** PitchCraft still boots and runs end-to-end with **Browser 0-credit Voice** and deterministic local fallbacks even if no API keys are configured.
 
 ---
 
-### Step 2: Start the Backend (Terminal 1 — Port `8000`)
+### Step 2: Backend Setup & Launch (Terminal 1 — Port `8000`)
 
 The SQLite database, **3 built-in playbooks** (*RankBoost Live*, *FlowSync Ops CRM*, *ShieldPay Smart POS*), and seeded login accounts are created automatically on first startup.
 
@@ -272,7 +259,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 ---
 
-### Step 3: Start the Frontend (Terminal 2 — Port `3000`)
+### Step 3: Frontend Setup & Launch (Terminal 2 — Port `3000`)
 
 Works identically on Windows, macOS, and Linux:
 ```bash
@@ -285,16 +272,25 @@ npm run dev
 
 ---
 
-### Step 4: Verify Installation
+### Step 4: Verify Local Installation
 1. Check backend readiness in your browser or terminal:
    - `http://127.0.0.1:8000/health/ready` → should return `{"status":"ok","service":"PitchCraft — AI Voice Sales Simulator","database":"ok"}`
 2. Open **`http://localhost:3000/login`** in **Chrome or Edge** (recommended for Web Speech & Web Audio APIs).
-3. Click **"Try Demo Account (1-Click Guest)"** to land on Studio and start a practice call.
+3. Click **"Try Demo Account (1-Click Guest)"** to land on Studio.
+4. Click **Voice Coach Briefing** in the Skill Mastery card to confirm the Samvaad coaching briefing works, then launch a practice call and end it to inspect the **Behind-the-Curtain Debrief**.
+
+---
+
+### Step 5: Production Deployment
+For Linux server deployment with **systemd**, **Nginx**, **Cloudflare Tunnel**, TLS, and **automated daily SQLite backups** (`0 3 * * *` cron, 7-day rolling retention), see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+---
 
 ### Troubleshooting
 - **Mic / STT errors:** Confirm `ffmpeg -version` runs in your terminal and that you opened `http://localhost:3000` (or `https://`) — browsers block microphone access on insecure non-localhost HTTP origins.
 - **Port already in use (`8000` or `3000`):** Change the backend port via `--port 8001` (and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8001` in `frontend/.env.local`), or stop the existing process on that port.
-- **Linux server / Nginx / Cloudflare Tunnel deployment:** See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **CORS / cookie sign-in issues on custom domains:** Ensure `CORS_ORIGINS` and `APP_ENV=production` match your HTTPS domain, and use `NEXT_PUBLIC_API_URL=""` when proxying `/api/*` through the same origin with Nginx.
+- **Running without paid voice credits:** Select **Browser (0 API credits)** on Call Setup — `speechSynthesis` and Web Speech STT handle calls, drills, and Samvaad coach briefings completely free.
 
 ---
 
@@ -304,7 +300,7 @@ Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflo
 
 **Windows (PowerShell):**
 ```powershell
-# Full backend unit, auth/RBAC, security, Prism, Token Factory, Methodology Scorecard, streaming, memory, Document AI, In-Call RAG, human realism, calibration & Sarvam stack suite (95 tests)
+# Full backend unit, auth/RBAC, security, Prism, Token Factory, Methodology Scorecard, streaming, memory, Document AI, In-Call RAG, human realism, calibration, Dictate & Voice Agents suite (104 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
@@ -333,7 +329,8 @@ npm run typecheck
 ---
 
 ## Security & Production Hardening
-- **Two-Tier Auth & Admin Panel:** PBKDF2-HMAC-SHA256 hashing (`600,000` iterations, offloaded via `asyncio.to_thread`), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, `token_version` revocation, Admin (`/admin`) vs. Limited quota isolation, and **100-credit Sarvam auto-lock** for guest accounts. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **Two-Tier Auth & Admin Panel:** **Argon2id** password hashing (`argon2-cffi`, OWASP params, with seamless PBKDF2-to-Argon2id rehash on login), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, `token_version` revocation, Admin (`/admin`) vs. Limited quota isolation, and **100-credit Sarvam auto-lock** for guest accounts. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **Observability, Reliability & Scale:** SSE-safe **`ObservabilityMiddleware`** (`X-Request-ID`, `Server-Timing`, structured JSON access logs, and live rolling `p50`/`p95`/`p99` `latency_metrics` on `/api/system/status`), **`Idempotency-Key`** deduplication on `POST /api/sessions` (60s TTL), paginated `GET /api/sessions?limit=&offset=`, and automated daily SQLite backups (`sqlite3.Connection.backup()` with 7-day rolling retention).
 - **API & Transport Hardening:** Strict CSRF `Origin`/`Referer` enforcement (including `/logout`), loopback-trusted proxy IP parsing, sliding-window rate limiters, bounded 64 KB chunked uploads, pure-ASGI security headers (`HSTS`, `DENY`, `nosniff`, `Referrer-Policy`), SQLite `PRAGMA foreign_keys=ON`, `/health/ready` DB readiness probe, and **Next.js `15.5.31`**.
 - **DPDP Controls:** Explicit microphone consent gate + 1-click full session purge (`DELETE /api/sessions/{id}`, including `ProactiveEvent` cleanup).
 - **Anti-Injection Hardening:** Deterministic Python achievements, XML-delimited untrusted speech/transcript tags, grounded quote verification, cross-chunk sanitization, and `409 Conflict` blocking debrief reads on active calls.
@@ -341,5 +338,5 @@ npm run typecheck
 ---
 
 ## Roadmap & License
-- Shipped & upcoming milestones (Auth, In-call RAG, Methodology Scorecard, Multi-Playbook Library & RAG Citation Audit shipped): see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Shipped & upcoming milestones (Auth, In-call RAG, Methodology Scorecard, Multi-Playbook Library, RAG Citation Audit, Dictate & Samvaad shipped): see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Licensed under the [MIT License](LICENSE).
