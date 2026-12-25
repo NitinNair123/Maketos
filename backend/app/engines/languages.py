@@ -15,6 +15,7 @@ LanguageKey = Literal[
     "gujarati",
     "malayalam",
     "punjabi",
+    "odia",
 ]
 
 LANGUAGE_KEYS: tuple[str, ...] = (
@@ -29,6 +30,7 @@ LANGUAGE_KEYS: tuple[str, ...] = (
     "gujarati",
     "malayalam",
     "punjabi",
+    "odia",
 )
 
 
@@ -180,6 +182,18 @@ SUPPORTED_LANGUAGES: dict[str, LanguageSpec] = {
         ),
         city_affinity=("Chandigarh", "Ludhiana", "Delhi NCR"),
     ),
+    "odia": LanguageSpec(
+        code="odia",
+        label="Odia",
+        native_label="ଓଡ଼ିଆ",
+        bcp47="od-IN",
+        stt_mode="codemix",
+        prompt_directive=(
+            "Speak natural conversational Odia on a phone call (Odia script or easy spoken mix), mixing everyday English business terms "
+            "like 'price', 'discount', 'demo', 'EMI', 'support' naturally. Sound like a real caller from Bhubaneswar or Cuttack."
+        ),
+        city_affinity=("Bhubaneswar", "Cuttack"),
+    ),
 }
 
 _BCP47_TO_SPEC: dict[str, LanguageSpec] = {
@@ -233,6 +247,8 @@ def get_opening_greeting(language_style: str, first_name: str, gender: str) -> s
         return f"ഹലോ? പറയൂ, {first_name} ആണ് സംസാരിക്കുന്നത്—എന്ത് കാര്യത്തിനാണ് വിളിച്ചത്?"
     if lang == "punjabi":
         return f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਿਹਾ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?" if is_male else f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਹੀ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?"
+    if lang == "odia":
+        return f"ହ୍ୟାଲୋ? ହଁ, {first_name} କହୁଛି—କେଉଁ ବିଷୟରେ କଲ୍ କରିଥିଲେ କୁହନ୍ତୁ?"
     return f"Hello, {first_name} speaking. Who's calling?"
 
 

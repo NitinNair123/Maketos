@@ -239,6 +239,7 @@ const _LANG_TO_BCP47: Record<string, string> = {
   gujarati: "gu-IN",
   malayalam: "ml-IN",
   punjabi: "pa-IN",
+  odia: "or-IN",
 };
 
 export interface PcmRecorderHandle {

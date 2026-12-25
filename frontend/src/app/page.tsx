@@ -33,6 +33,7 @@ const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: s
   { code: "gujarati", label: "Gujarati", native: "ગુજરાતી" },
   { code: "malayalam", label: "Malayalam", native: "മലയാളം" },
   { code: "punjabi", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "odia", label: "Odia", native: "ଓଡ଼ିଆ" },
 ];
 
 function creditTone(used: number, limit: number): string {

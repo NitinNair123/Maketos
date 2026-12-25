@@ -25,6 +25,7 @@ const TRANSLATE_LANGUAGES = [
   { code: "gu-IN", label: "Gujarati (ગુજરાતી)" },
   { code: "ml-IN", label: "Malayalam (മലയാളം)" },
   { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
+  { code: "od-IN", label: "Odia (ଓଡ଼ିଆ)" },
 ];
 
 interface TrajectoryPoint {

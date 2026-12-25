@@ -94,6 +94,7 @@ class DynamicPsychologicalState(BaseModel):
         "gujarati",
         "malayalam",
         "punjabi",
+        "odia",
     ] = "hinglish"
     verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
     directness: Literal["direct", "indirect_polite"] = "direct"

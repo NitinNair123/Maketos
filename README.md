@@ -15,6 +15,7 @@
 ## Live Demo & Guest Access
 
 - **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
+- **Demo Video:** https://drive.google.com/file/d/19vq05didBexyYuMUiSWXIDxFCZ9BleDb/view?usp=sharing
 - **Health / Readiness:** https://pitchcraft.rezyona.cv/health/ready
 - **Guest Account (Limited, Quota-Protected):**
   - **Username:** `demo`
@@ -48,8 +49,9 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 | Category | Rule | Points | Evidence / Proof |
 | :--- | :--- | :---: | :--- |
 | **Sarvam Products (7 integrated)** | `10` × first 3, `+5` each extra | **50** | `sarvam-105b-conversations` (LLM), **`Token Factory`** (`v2/chat/completions` + KV caching), **`sarvam-prism`** (`POST /v2/systemone` System-1 evaluator & injection guard), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), `doc-ai/v1` (Document AI) — all wired in backend & UI ([`system.py`](backend/app/api/system.py), [`prism_evaluator.py`](backend/app/engines/prism_evaluator.py), [`document_ai.py`](backend/app/engines/document_ai.py), [`sarvam_provider.py`](backend/app/voice/sarvam_provider.py)). |
-| **Indian Languages** | `2` each, up to `10` languages | **20** | **10 Indian languages + English** visibly displayed & functional end-to-end (`Hinglish`, `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi` + `English`) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
-| **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with readiness probe at `/health/ready` (`database: "ok"`) and public `demo` guest account. |
+| **Indian Languages (10 official + Hinglish + English)** | `2` each, up to `10` languages | **20** | **10 distinct official Indian languages** (`Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, **`Odia`**) plus `Hinglish` & `English (India)` — all visibly displayed on Studio & supported end-to-end (STT, LLM, TTS, Mayura translation) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
+| **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with 1-click Guest Demo Login & readiness probe at `/health/ready` (`database: "ok"`). |
+| **Demo Video** | `10` | **10** | Full live walkthrough video: https://drive.google.com/file/d/19vq05didBexyYuMUiSWXIDxFCZ9BleDb/view?usp=sharing |
 | **Clear README** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, and local quick-start commands. |
 | **Engineering Depth (Project Review)** | Up to `50` | **Target 45–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **Sarvam Prism System-1 evaluation & injection defense**, **In-Call RAG document sharing & vocal claim verification** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), anti-sycophancy `ConvictionFlags` gate, hard-buyer objection persistence, two-way graded interrupts, speculative pre-warming, parallel FIFO TTS pipelining, **73 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 1-click demo login, 100-credit auto-lock). |
 
@@ -123,8 +125,8 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 - **Parallel Ordered TTS Pipelining:** Concurrent chunk synthesis drained in strict FIFO order with `SentenceChunker(clause_min_words=4)` supporting price decimals and Devanagari `।`.
 - **Client & Server Resilience:** 20s HTMLAudio safety timer, 25s SSE read-stall watchdog, 30s default `apiFetch` timeout, 12s latest-TTS timeout with 60s model/speaker failure cooldowns, and React App Router error boundaries.
 
-### 4. 11 Indian Languages End-to-End
-`Hinglish` · `English (India)` · `Hindi` · `Tamil` · `Telugu` · `Kannada` · `Bengali` · `Marathi` · `Gujarati` · `Malayalam` · `Punjabi` — with native greetings, language-safe friction anchors, code-mixed phone cadence, regional persona city affinity, and pinned Sarvam voices.
+### 4. 10 Official Indian Languages + Hinglish & English End-to-End
+`Hindi` · `Tamil` · `Telugu` · `Kannada` · `Bengali` · `Marathi` · `Gujarati` · `Malayalam` · `Punjabi` · `Odia` + `Hinglish` · `English (India)` — with native greetings, language-safe friction anchors, code-mixed phone cadence, regional persona city affinity, pinned Sarvam voices, and 1-click Mayura debrief translation.
 
 ---
 

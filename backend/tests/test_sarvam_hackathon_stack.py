@@ -21,7 +21,9 @@ from app.voice.sarvam_provider import (
 
 
 def test_all_11_languages_registered():
-    assert len(LANGUAGE_KEYS) == 11
+    assert len(LANGUAGE_KEYS) == 12
+    assert "odia" in LANGUAGE_KEYS
+    assert get_language_spec("odia").bcp47 == "od-IN"
     for key in LANGUAGE_KEYS:
         spec = get_language_spec(key)
         assert spec.bcp47.endswith("-IN")
@@ -345,7 +347,7 @@ async def test_regional_session_status_and_debrief_translate():
         status_data = status_res.json()
         assert "sarvam_models" in status_data
         assert "skill_summary" in status_data
-        assert len(status_data["supported_languages"]) == 11
+        assert len(status_data["supported_languages"]) == 12
 
         prods_res = await client.get("/api/products")
         assert prods_res.status_code == 200

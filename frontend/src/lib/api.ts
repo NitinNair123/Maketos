@@ -11,7 +11,8 @@ export type LanguageKey =
   | "marathi"
   | "gujarati"
   | "malayalam"
-  | "punjabi";
+  | "punjabi"
+  | "odia";
 
 export interface SupportedLanguageOption {
   code: LanguageKey;
