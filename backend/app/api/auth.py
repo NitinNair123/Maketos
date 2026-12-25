@@ -122,6 +122,46 @@ async def login(
     }
 
 
+@auth_router.post("/demo-login")
+async def demo_login(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """1-click login into the quota-protected public guest demo account (respects active lock & credit cap)."""
+    _check_csrf_origin(request)
+    rate_key = f"demo-login:{get_client_ip(request)}"
+    login_limiter.hit_or_raise(
+        rate_key,
+        detail="Too many demo sign-in attempts. Please wait a few minutes.",
+    )
+    demo_name = (settings.limited_username or "demo").strip().lower()
+    res = await db.execute(
+        select(User)
+        .where(func.lower(User.username) == demo_name, User.access_tier == "limited")
+        .limit(1)
+    )
+    user = res.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Demo guest account is currently locked or disabled.",
+        )
+    await enforce_sarvam_credit_lock(db, user)
+
+    user.last_login_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(user)
+
+    token = create_access_token(user)
+    set_auth_cookie(response, token)
+    usage = await get_user_daily_usage(db, user)
+    return {
+        "user": serialize_user_profile(user, usage),
+        "access_token_expires_in_minutes": settings.access_token_expire_minutes,
+    }
+
+
 @auth_router.post("/logout")
 async def logout(
     request: Request,

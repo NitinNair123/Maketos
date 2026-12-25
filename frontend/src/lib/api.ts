@@ -372,6 +372,14 @@ export async function loginUser(identifier: string, password: string): Promise<{
   return res.json();
 }
 
+export async function loginDemoUser(): Promise<{ user: AuthUser }> {
+  const res = await apiFetch(`${API_BASE}/api/auth/demo-login`, {
+    method: "POST",
+  });
+  if (!res.ok) await throwApiError(res, "Demo sign in failed");
+  return res.json();
+}
+
 export async function logoutUser(logoutAll = false): Promise<void> {
   await apiFetch(`${API_BASE}/api/auth/logout`, {
     method: "POST",

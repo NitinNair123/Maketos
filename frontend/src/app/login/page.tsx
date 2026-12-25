@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { fetchCurrentUser, loginUser } from "@/lib/api";
+import { fetchCurrentUser, loginDemoUser, loginUser } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -10,6 +10,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -42,6 +43,19 @@ export default function LoginPage() {
       setErrorMsg(err instanceof Error ? err.message : "Could not sign in. Please retry.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleDemoLogin() {
+    setDemoLoading(true);
+    setErrorMsg(null);
+    try {
+      await loginDemoUser();
+      router.replace("/");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Demo login unavailable right now.");
+    } finally {
+      setDemoLoading(false);
     }
   }
 
@@ -119,10 +133,28 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || demoLoading}
                 className="w-full rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting ? "Signing in…" : "Sign in"}
+              </button>
+
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-white/[0.08]" />
+                </div>
+                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                  <span className="bg-zinc-950 px-2 text-zinc-500">or try instantly</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={submitting || demoLoading}
+                onClick={() => void handleDemoLogin()}
+                className="w-full rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {demoLoading ? "Opening demo…" : "Try Demo Account (1-Click Guest)"}
               </button>
             </div>
           )}

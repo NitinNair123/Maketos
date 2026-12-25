@@ -319,3 +319,32 @@ async def test_limited_account_auto_locks_above_100_sarvam_credits_until_admin_r
                     u.sarvam_credits_reset_at = None
                     u.sarvam_credit_limit = settings.limited_sarvam_credit_limit
                 await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_demo_login_endpoint_and_locked_state():
+    await ensure_seeded_accounts()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login_limiter.reset_all()
+        resp = await client.post("/api/auth/demo-login")
+        assert resp.status_code == 200
+        user_data = resp.json()["user"]
+        assert user_data["access_tier"] == "limited"
+        uid = user_data["id"]
+
+        async with AsyncSessionLocal() as db:
+            row = await db.get(User, uid)
+            assert row is not None
+            row.is_active = False
+            await db.commit()
+        try:
+            login_limiter.reset_all()
+            locked = await client.post("/api/auth/demo-login")
+            assert locked.status_code == 403
+        finally:
+            async with AsyncSessionLocal() as db:
+                row = await db.get(User, uid)
+                if row is not None:
+                    row.is_active = True
+                    await db.commit()
