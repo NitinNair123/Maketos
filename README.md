@@ -15,7 +15,7 @@
 ## Live Demo & Guest Access
 
 - **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
-- **Demo Video:** https://drive.google.com/file/d/19vq05didBexyYuMUiSWXIDxFCZ9BleDb/view?usp=sharing
+- **Demo Video (with Real Sarvam Voice, A/V Synced):** https://drive.google.com/file/d/1WSd2lWW7XG2wJRT6DtNJ7tW85tJuwDnt/view?usp=drivesdk
 - **Health / Readiness:** https://pitchcraft.rezyona.cv/health/ready
 - **1-Click Guest Access:** Click **"Try Demo Account (1-Click Guest)"** on `/login` — or sign in manually with:
   - **Username:** `demo`
@@ -27,6 +27,7 @@
 
 ## What's New — Shipped Updates
 
+- **Synced Voice Demo Video, Multi-OS Setup Guide & 5-Question Judge Rubric:** Replaced the demo link with a **voice-enabled, A/V-synced walkthrough** (`Updated Demo.mp4` featuring live Sarvam Bulbul Fast & Expressive TTS), added a step-by-step **Windows / macOS / Linux installation guide** with troubleshooting, and mapped all **5 official Sarvam hackathon rubric questions** directly in `README.md`.
 - **General Conversational Intelligence (80/20 Sales Focus):** Added grounded everyday intelligence (`=== GENERAL INTELLIGENCE & EVERYDAY CONVERSATION ===` in `SPEAKER_SYSTEM_TEMPLATE` and rapport-aware `closing_permission` in `disclosure_barrier.py`) so buyers handle brief small talk, analogies, humor, and real-world Indian context like sharp adults, then steer naturally back to the call — without forcing objections during pure rapport or weakening anti-sycophancy/secret-leak guards (**95 passing pytest tests**).
 - **Human-Realism, Anti-Spam Hang-Up & Disconnect Sync (`tests/test_human_realism_and_hangup.py`):** Diagnosed live call `28cff039` and fixed 5 core behavioral gaps — rude dismissals (`"get lost"`, `"dafa ho"`, etc.) and explicit call-end commands (`"cut"`, `"kall rakh"`, `"hang up"`) now immediately end the call; 3 consecutive verbatim repeats trigger anti-spam hang-up and short-circuit rubric credit rewards; spoken customer disconnect lines now flip `deal_outcome="hung_up"` in DB so buyers never ghost-resurrect; 2nd polite walk-away closes cleanly on any buyer (including matching `"may not be the right fit"`); and `SPEAKER_SYSTEM_TEMPLATE` now prioritizes common-sense human reactions over the product objection checklist (**94 passing pytest tests**).
 - **Sarvam AI Product Feedback Form Filled & Hackathon Submission Hardened:** Completed and submitted the **Sarvam AI product feedback form**, and shipped a comprehensive Technology, Strategy/UX, and Sales Methodology upgrade pass verified across **85 passing pytest tests** (+ `20/20` adversary sweeps + `4/4` replay divergence guardrails).
@@ -71,7 +72,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
 | **Sarvam Products (7 integrated)** | `10` × first 3, `+5` each extra | **50** | `sarvam-105b-conversations` (LLM), **`Token Factory` (`glm5.3-flash`)** (structured JSON debriefs, brochure extraction & onboarding Q&A), **`sarvam-prism`** (`POST /v2/systemone` System-1 evaluator & injection guard), `saaras:v4` (STT), `bulbul:v4-flash` + **Sarvam's latest TTS model** (TTS), `mayura:v1` (Translate), `doc-ai/v1` (Document AI) — all live-verified, surfaced via `/api/system/status` `sarvam_telemetry` & debrief `sarvam_stack_used`, and backed by filled **Sarvam AI product feedback form** ([`system.py`](backend/app/api/system.py), [`prism_evaluator.py`](backend/app/engines/prism_evaluator.py), [`document_ai.py`](backend/app/engines/document_ai.py), [`coaching_engine.py`](backend/app/engines/coaching_engine.py)). |
 | **Indian Languages (10 official + Hinglish + English)** | `2` each, up to `10` languages | **20** | **Expanded from 9 earlier → 10 official Indian languages now (added Odia `od-IN`)** + `Hinglish` & `English (India)` (`12` modes total: `Hindi`, `Tamil`, `Telugu`, `Kannada`, `Bengali`, `Marathi`, `Gujarati`, `Malayalam`, `Punjabi`, **`Odia`**) — all visibly displayed on Studio & supported end-to-end (STT, LLM, TTS, Mayura translation) — see screenshot above & [`languages.py`](backend/app/engines/languages.py). |
 | **Live Deployed Link** | `10` | **10** | Live HTTPS production app at https://pitchcraft.rezyona.cv (and https://rezyona.cv) with 1-click Guest Demo Login, 1-click **2-Minute Judge Demo** launcher, & readiness probe at `/health/ready` (`database: "ok"`). |
-| **Demo Video** | `10` | **10** | Full live walkthrough video: https://drive.google.com/file/d/19vq05didBexyYuMUiSWXIDxFCZ9BleDb/view?usp=sharing |
+| **Demo Video** | `10` | **10** | Full live walkthrough video with real Sarvam AI voice audio (`Updated Demo.mp4`): https://drive.google.com/file/d/1WSd2lWW7XG2wJRT6DtNJ7tW85tJuwDnt/view?usp=drivesdk |
 | **Clear README & Product Feedback** | `5` | **5** | Architecture Mermaid diagram, 2-minute judge walkthrough, visual screenshots, CI badge, local quick-start commands, and **Sarvam AI product feedback form filled**. |
 | **Engineering Depth (Project Review)** | Up to `50` | **Target 46–50** | Empirical calibration from 3 open human datasets ([`calibration_profile.json`](backend/app/engines/calibration_profile.json)), **6-stage Methodology Scorecard (0–100, S–D grade)** across SPIN/Value/LAER/MEDDIC/BATNA/Ethical Closing + diminishing-returns discovery guard, **grounded WhatsApp/Email follow-up artifacts & 1-click Recommended Drill**, **multi-domain built-in playbooks** (EdTech, B2B SaaS, FinTech SMB), **Sarvam Prism System-1 turn-score persistence & injection defense**, **Token Factory (`glm5.3-flash`)** structured JSON routing (`response_format` + `<think>` stripping), **In-Call RAG vocal claim verification with structured citations & debrief `rag_audit`** ([`rag_engine.py`](backend/app/engines/rag_engine.py)), batched Phase C SSE TTS credit logging (zero per-chunk SQLite writes), runtime `sarvam_telemetry`, anti-sycophancy `ConvictionFlags` gate, **95 passing pytest tests**, 20/20 adversary sweeps, 4/4 calibration guardrails, and production security hardening (PBKDF2-600k, CSRF, RBAC, 1-click demo login, 100-credit auto-lock). |
 
@@ -182,32 +183,106 @@ flowchart LR
 
 ---
 
-## Quick Start
+## Installation & Quick Start (Windows, macOS & Linux)
 
-### 1. Configure Environment
-Copy `.env.example` to `.env` at the repo root and add your keys:
+### Prerequisites
+Install these four tools before cloning:
+- **Python `3.12+`**
+- **Node.js `20+`** (includes `npm`)
+- **`ffmpeg`** (used to normalize browser microphone recordings to 16 kHz mono WAV for Sarvam Saaras v4 STT)
+- **Git**
+
+Install prerequisites in one line for your OS:
+
+**Windows (PowerShell):**
 ```powershell
+winget install Python.Python.3.12 OpenJS.NodeJS.LTS Gyan.FFmpeg Git.Git
+```
+*(Restart your terminal afterwards so `python`, `node`, and `ffmpeg` are on `PATH`.)*
+
+**macOS (Homebrew):**
+```bash
+brew install python@3.12 node@20 ffmpeg git
+```
+
+**Ubuntu / Debian Linux:**
+```bash
+sudo apt update && sudo apt install -y python3 python3-venv python3-pip nodejs npm ffmpeg git
+```
+
+---
+
+### Step 1: Clone the Repository & Configure `.env`
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/NitinNair123/Maketos.git
+cd Maketos
 Copy-Item .env.example .env
 ```
-- `SARVAM_API_KEY` — Enables all 7 Sarvam products (`sarvam-105b-conversations`, Token Factory `v2/chat/completions`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, and Document AI `doc-ai/v1`).
-- Optional: `GEMINI_API_KEY` / `GROQ_API_KEY` (LLM fallback), `ELEVENLABS_API_KEY` (optional voice fallback).
-- *(Works out of the box with 0-credit Browser Voice & deterministic fallback even without API keys.)*
 
-### 2. Start Backend (Terminal 1 — Port 8000)
+**macOS / Linux (bash / zsh):**
+```bash
+git clone https://github.com/NitinNair123/Maketos.git
+cd Maketos
+cp .env.example .env
+```
+
+Open `.env` and configure your keys:
+- `SARVAM_API_KEY` — Enables all **7 Sarvam AI products** (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, and Document AI `doc-ai/v1`).
+- **Optional fallbacks:** `GEMINI_API_KEY` / `GROQ_API_KEY` (LLM fallback), `ELEVENLABS_API_KEY` (optional voice fallback).
+- **Zero-API-key mode:** The app still boots and runs end-to-end with **Browser 0-credit Voice** and deterministic local fallback even if no keys are set.
+
+---
+
+### Step 2: Start the Backend (Terminal 1 — Port `8000`)
+
+The SQLite database, **3 built-in playbooks** (*RankBoost Live*, *FlowSync Ops CRM*, *ShieldPay Smart POS*), and seeded login accounts are created automatically on first startup.
+
+**Windows (PowerShell):**
 ```powershell
 cd backend
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\pip.exe install -r requirements.txt
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### 3. Start Frontend (Terminal 2 — Port 3000)
-```powershell
+**macOS / Linux (bash / zsh):**
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+---
+
+### Step 3: Start the Frontend (Terminal 2 — Port `3000`)
+
+Works identically on Windows, macOS, and Linux:
+```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open **http://localhost:3000** in Chrome or Edge.
+
+*(For a production build instead of dev mode, run `npm run build && npm run start`.)*
+
+---
+
+### Step 4: Verify Installation
+1. Check backend readiness in your browser or terminal:
+   - `http://127.0.0.1:8000/health/ready` → should return `{"status":"ok","service":"PitchCraft — AI Voice Sales Simulator","database":"ok"}`
+2. Open **`http://localhost:3000/login`** in **Chrome or Edge** (recommended for Web Speech & Web Audio APIs).
+3. Click **"Try Demo Account (1-Click Guest)"** to land on Studio and launch the **2-Minute Judge Demo**.
+
+### Troubleshooting
+- **Mic / STT errors:** Confirm `ffmpeg -version` runs in your terminal and that you opened `http://localhost:3000` (or `https://`) — browsers block microphone access on insecure non-localhost HTTP origins.
+- **Port already in use (`8000` or `3000`):** Change the backend port via `--port 8001` (and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8001` in `frontend/.env.local`), or stop the existing process on that port.
+- **Linux server / Nginx / Cloudflare Tunnel deployment:** See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
@@ -215,8 +290,9 @@ Open **http://localhost:3000** in Chrome or Edge.
 
 Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
+**Windows (PowerShell):**
 ```powershell
-# Full backend unit, auth/RBAC, security, Prism, Token Factory, Methodology Scorecard, streaming, memory, Document AI, In-Call RAG, calibration & Sarvam stack suite (85 tests)
+# Full backend unit, auth/RBAC, security, Prism, Token Factory, Methodology Scorecard, streaming, memory, Document AI, In-Call RAG, human realism, calibration & Sarvam stack suite (95 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
@@ -228,6 +304,17 @@ cd backend
 
 # Frontend TypeScript check
 cd ..\frontend
+npm run typecheck
+```
+
+**macOS / Linux (bash / zsh):**
+```bash
+cd backend
+./.venv/bin/pytest -v
+./.venv/bin/python scripts/run_adversary_suite.py --runs 5
+./.venv/bin/python scripts/run_replay_divergence.py
+
+cd ../frontend
 npm run typecheck
 ```
 
