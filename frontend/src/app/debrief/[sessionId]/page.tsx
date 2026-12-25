@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  DictatedNote,
   FollowUpArtifacts,
   LanguageKey,
   MethodologyScorecard,
@@ -17,6 +18,7 @@ import {
   createBranchSession,
   createFollowUpSession,
   deleteSession,
+  dictateDebriefNote,
   extractApiError,
   fetchDebriefReport,
   fetchSessionState,
@@ -65,6 +67,7 @@ interface DebriefData {
   methodology_scorecard?: MethodologyScorecard;
   followup_artifacts?: FollowUpArtifacts;
   sarvam_stack_used?: SarvamStackBadge[];
+  dictated_notes?: DictatedNote[];
   behind_the_curtain: {
     customer_archetype_revealed: string;
     convertibility_truth: string;
@@ -286,7 +289,65 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [translating, setTranslating] = useState<boolean>(false);
   const [translatedDebrief, setTranslatedDebrief] = useState<TranslatedDebriefResponse | null>(null);
   const [showTranslated, setShowTranslated] = useState<boolean>(false);
+  const [dictateLang, setDictateLang] = useState<string>("auto");
+  const [dictating, setDictating] = useState<boolean>(false);
+  const [recordingNote, setRecordingNote] = useState<boolean>(false);
+  const [dictateError, setDictateError] = useState<string | null>(null);
+  const [showRawDictationId, setShowRawDictationId] = useState<string | null>(null);
+  const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const noteRecorderRef = useRef<MediaRecorder | null>(null);
+  const noteChunksRef = useRef<Blob[]>([]);
   const actionLockRef = useRef<boolean>(false);
+
+  async function submitDictatedAudio(blobOrFile: Blob | File) {
+    setDictating(true);
+    setDictateError(null);
+    try {
+      const res = await dictateDebriefNote(sessionId, blobOrFile, dictateLang);
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              dictated_notes: res.dictated_notes,
+              sarvam_stack_used: (prev.sarvam_stack_used || []).map((b) =>
+                b.key === "dictate" ? { ...b, active: res.note.provider === "sarvam_dictate" || b.active } : b
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setDictateError(err instanceof Error ? err.message : "Could not transcribe voice note");
+    } finally {
+      setDictating(false);
+    }
+  }
+
+  async function toggleRecordDictatedNote() {
+    if (recordingNote && noteRecorderRef.current) {
+      noteRecorderRef.current.stop();
+      setRecordingNote(false);
+      return;
+    }
+    setDictateError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      noteChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) noteChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(noteChunksRef.current, { type: rec.mimeType || "audio/webm" });
+        if (blob.size > 0) void submitDictatedAudio(blob);
+      };
+      noteRecorderRef.current = rec;
+      rec.start();
+      setRecordingNote(true);
+    } catch (err) {
+      setDictateError(err instanceof Error ? err.message : "Microphone access denied");
+    }
+  }
 
   async function handleTranslateDebrief() {
     if (translating) return;
@@ -831,6 +892,116 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             ))}
           </section>
         )}
+
+        {/* Sarvam Dictate — Post-Call Voice CRM Notes */}
+        <section className="animate-fade-up rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-[#0f171a]/90 to-[#11121a]/90 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Dictate Post-Call CRM Notes{" "}
+                <span className="ml-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
+                  Sarvam Dictate
+                </span>
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Speak a quick post-call reflection (up to 30s) — fillers are cleaned automatically into crisp CRM notes.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Dictation language"
+                value={dictateLang}
+                onChange={(e) => setDictateLang(e.target.value)}
+                className="rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60"
+              >
+                <option value="auto">Auto-Detect</option>
+                <option value="hinglish">Hinglish</option>
+                <option value="en-IN">English (IN)</option>
+                {TRANSLATE_LANGUAGES.map((tl) => (
+                  <option key={tl.code} value={tl.code}>
+                    {tl.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={dictating}
+                onClick={() => void toggleRecordDictatedNote()}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-40 ${
+                  recordingNote
+                    ? "border border-rose-400/50 bg-rose-500/25 text-rose-100 animate-pulse"
+                    : "border border-emerald-500/40 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                }`}
+              >
+                {recordingNote ? "Stop & Transcribe" : dictating ? "Formatting..." : "Record Voice Note"}
+              </button>
+              <label className="cursor-pointer rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]">
+                Upload Audio
+                <input
+                  type="file"
+                  accept="audio/*,.wav,.mp3,.webm,.m4a,.ogg"
+                  className="hidden"
+                  disabled={dictating}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void submitDictatedAudio(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {dictateError && (
+            <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+              {dictateError}
+            </p>
+          )}
+
+          {report.dictated_notes && report.dictated_notes.length > 0 && (
+            <div className="mt-4 space-y-2.5">
+              {report.dictated_notes.map((n) => (
+                <div key={n.id} className="rounded-2xl border border-white/[0.07] bg-[#0a0b10]/90 p-3.5 text-xs">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                    <span className="font-mono">
+                      {n.provider === "sarvam_dictate" ? "Sarvam Dictate" : n.provider} · {n.language_code} · {n.latency_ms}ms
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {n.raw_transcript && n.raw_transcript !== n.formatted_text && (
+                        <button
+                          type="button"
+                          onClick={() => setShowRawDictationId(showRawDictationId === n.id ? null : n.id)}
+                          className="text-sky-300 hover:underline"
+                        >
+                          {showRawDictationId === n.id ? "Hide Raw" : "Compare Raw"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(n.formatted_text);
+                          setCopiedNoteId(n.id);
+                          setTimeout(() => setCopiedNoteId(null), 1500);
+                        }}
+                        className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.09]"
+                      >
+                        {copiedNoteId === n.id ? "Copied!" : "Copy"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="whitespace-pre-wrap leading-relaxed text-zinc-100">
+                    {n.formatted_text || "(No speech detected)"}
+                  </p>
+                  {showRawDictationId === n.id && (
+                    <p className="mt-2 rounded-lg border border-white/[0.05] bg-white/[0.02] p-2 text-[11px] italic text-zinc-400">
+                      Raw: {n.raw_transcript}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Actionable Follow-Up & Next Drill */}
         {report.followup_artifacts && (

@@ -97,6 +97,19 @@ export interface SarvamTelemetry {
   tts_requests: number;
   translate_requests: number;
   doc_ai_pages: number;
+  dictate_requests?: number;
+}
+
+export interface DictatedNote {
+  id: string;
+  formatted_text: string;
+  raw_transcript: string;
+  corrections?: unknown[];
+  language_code: string;
+  model: string;
+  provider: string;
+  latency_ms: number;
+  created_at: string;
 }
 
 export interface SarvamStackBadge {
@@ -222,6 +235,7 @@ export interface SystemStatus {
     tts_beta_active?: boolean;
     translate: string;
     doc_ai?: string;
+    dictate?: string;
   };
   supported_languages?: SupportedLanguageOption[];
   archetypes?: ArchetypeOption[];
@@ -794,5 +808,22 @@ export async function translateDebrief(
     body: JSON.stringify({ target_language_code: targetLanguageCode }),
   });
   if (!res.ok) await throwApiError(res, "Failed to translate coaching report");
+  return res.json();
+}
+
+export async function dictateDebriefNote(
+  sessionId: string,
+  audioBlob: Blob | File,
+  languageCode: string = "auto"
+): Promise<{ note: DictatedNote; dictated_notes: DictatedNote[] }> {
+  const form = new FormData();
+  const filename = audioBlob instanceof File ? audioBlob.name : "note.webm";
+  form.append("audio_file", audioBlob, filename);
+  form.append("language_code", languageCode);
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/debrief/dictate`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) await throwApiError(res, "Voice dictation failed");
   return res.json();
 }

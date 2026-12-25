@@ -502,6 +502,9 @@ def _compute_sarvam_stack_used(
     doc_ai_active = any(p == "sarvam_doc_ai" for p in doc_provs) or any(
         p == "sarvam" and u == "doc_ai_pages" and n > 0 for p, u, n in ledger
     )
+    dictate_active = any(
+        p == "sarvam" and u == "dictate_requests" and n > 0 for p, u, n in ledger
+    )
 
     return [
         {"product": "Sarvam 105B Conversations", "key": "llm", "active": bool(llm_active)},
@@ -511,6 +514,7 @@ def _compute_sarvam_stack_used(
         {"product": "Bulbul TTS", "key": "tts", "active": bool(tts_active)},
         {"product": "Mayura v1 Translate", "key": "translate", "active": bool(translate_active)},
         {"product": "Document AI (doc-ai/v1)", "key": "doc_ai", "active": bool(doc_ai_active)},
+        {"product": "Sarvam Dictate (v2/dictate)", "key": "dictate", "active": bool(dictate_active)},
     ]
 
 

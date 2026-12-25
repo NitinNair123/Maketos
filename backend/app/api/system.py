@@ -85,6 +85,7 @@ async def get_system_and_credit_status(
         "tts_requests": telem_map.get(("sarvam", "characters"), (0, 0))[1],
         "translate_requests": telem_map.get(("sarvam", "translate_requests"), (0, 0))[0],
         "doc_ai_pages": telem_map.get(("sarvam", "doc_ai_pages"), (0, 0))[0],
+        "dictate_requests": telem_map.get(("sarvam", "dictate_requests"), (0, 0))[0],
     }
 
     archetypes = [
@@ -142,6 +143,7 @@ async def get_system_and_credit_status(
             "tts_beta_active": bool((settings.sarvam_tts_beta_model or "").strip()),
             "translate": settings.sarvam_translate_model,
             "doc_ai": "doc-ai/v1",
+            "dictate": settings.sarvam_dictate_model,
         },
         "supported_languages": list_supported_languages_public(),
         "archetypes": archetypes,

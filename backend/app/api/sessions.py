@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import (
+    enforce_sarvam_credit_lock,
     enforce_session_quota,
     enforce_translate_quota,
     enforce_turn_quota,
@@ -22,6 +23,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, get_db
 from app.security import onboarding_limiter, session_create_limiter, speculate_limiter, translate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
+from app.engines.dictate_engine import dictate_post_call_note
 from app.engines.document_ai import parse_document_with_sarvam
 from app.engines.rag_engine import (
     chunk_document_text,
@@ -2054,6 +2056,89 @@ async def upload_session_document(
         "preview": extracted_text[:240],
         "created_at": doc_row.created_at.isoformat() if doc_row.created_at else None,
     }
+
+
+@router.post("/{session_id}/debrief/dictate")
+async def dictate_debrief_note(
+    session_id: str,
+    audio_file: UploadFile = File(...),
+    language_code: str = Form(default="auto"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Dictate a clean, filler-free post-call CRM note using Sarvam Dictate (POST /v2/dictate)."""
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    if sim_session.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="End the call first before dictating post-call debrief notes.",
+        )
+    if not is_admin_user(current_user):
+        await enforce_sarvam_credit_lock(db, current_user)
+
+    raw_bytes = await _read_upload_bounded(audio_file)
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Empty audio upload")
+
+    debrief_row = (
+        await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
+    ).scalar_one_or_none()
+    if not debrief_row:
+        raise HTTPException(status_code=404, detail="Debrief report not found for this session")
+
+    product = await db.get(Product, sim_session.product_id)
+    customer = await db.get(Customer, sim_session.customer_id)
+    vocab = [v for v in [product.name if product else "", customer.full_name if customer else ""] if v]
+    context = f"Post-call sales debrief note for {product.name if product else 'product'} call."
+
+    res = await dictate_post_call_note(
+        audio_bytes=raw_bytes,
+        filename=audio_file.filename or "note.webm",
+        language_code=language_code,
+        vocabulary=vocab,
+        context=context,
+    )
+    if res["provider"] == "sarvam_dictate":
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="dictate_requests",
+            units_used=1,
+            session_id=session_id,
+            user_id=current_user.id,
+        )
+
+    new_note = {
+        "id": f"note-{int(time.time() * 1000)}",
+        "formatted_text": res["formatted_text"],
+        "raw_transcript": res["raw_transcript"],
+        "corrections": res["corrections"],
+        "language_code": res["language_code"],
+        "model": res["model"],
+        "provider": res["provider"],
+        "latency_ms": res["latency_ms"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    report_copy = dict(debrief_row.report_json or {})
+    notes = list(report_copy.get("dictated_notes") or [])
+    notes.append(new_note)
+    report_copy["dictated_notes"] = notes
+
+    if res["provider"] == "sarvam_dictate":
+        stack = [dict(b) for b in (report_copy.get("sarvam_stack_used") or [])]
+        found = False
+        for badge in stack:
+            if badge.get("key") == "dictate":
+                badge["active"] = True
+                found = True
+        if not found:
+            stack.append({"product": "Sarvam Dictate (v2/dictate)", "key": "dictate", "active": True})
+        report_copy["sarvam_stack_used"] = stack
+
+    debrief_row.report_json = report_copy
+    await db.commit()
+    return {"note": new_note, "dictated_notes": notes}
 
 
 @router.delete("/{session_id}")

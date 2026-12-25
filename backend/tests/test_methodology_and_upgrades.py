@@ -561,7 +561,7 @@ async def test_debrief_methodology_scorecard_followup_stack_rag_audit_and_legacy
                 assert secret not in leaked_blob
 
             stack = report["sarvam_stack_used"]
-            assert len(stack) == 7
+            assert len(stack) == 8
             assert {item["key"] for item in stack} == {
                 "llm",
                 "token_factory",
@@ -570,6 +570,7 @@ async def test_debrief_methodology_scorecard_followup_stack_rag_audit_and_legacy
                 "tts",
                 "translate",
                 "doc_ai",
+                "dictate",
             }
 
             rag_audit = report["behind_the_curtain"]["rag_audit"]

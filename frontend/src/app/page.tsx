@@ -1126,7 +1126,7 @@ export default function HomePage() {
           className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.07] bg-[#12131c]/80 px-4 py-3 text-[11px]"
         >
           <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
-            Sarvam AI Stack · 7 Active
+            Sarvam AI Stack · 8 Active
           </span>
           {(
             [
@@ -1137,6 +1137,7 @@ export default function HomePage() {
               { label: "Bulbul TTS", count: status?.sarvam_telemetry?.tts_requests, unit: "reqs" },
               { label: "Mayura v1 Translate", count: status?.sarvam_telemetry?.translate_requests, unit: "reqs" },
               { label: "Document AI", count: status?.sarvam_telemetry?.doc_ai_pages, unit: "pgs" },
+              { label: "Dictate (v2/dictate)", count: status?.sarvam_telemetry?.dictate_requests, unit: "notes" },
             ] as const
           ).map((item) => (
             <span
