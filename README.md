@@ -1,37 +1,63 @@
 # PitchCraft — Voice-First AI Sales & Negotiation Coach
 
+![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-105B_%7C_Saaras_v4_%7C_Bulbul_%7C_Mayura-6366f1)
+![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
+![Tests](https://img.shields.io/badge/Tests-63%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+
 > **Sarvam AI Year-End Hackathon · Resolution 04: "Learn a New Skill"**  
-> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against autonomous AI buyers — with emotion-driven voices, two-way interrupts, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine.)*
+> Practice real-world sales, objection handling, and negotiation across **11 Indian languages** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, live coaching hints, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.3.0-empirically-calibrated`.)*
 
 ---
 
 ## Live Demo & Guest Access
 
 - **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
+- **Health / Readiness:** https://pitchcraft.rezyona.cv/health/ready
 - **Guest Account (Limited, Quota-Protected):**
   - **Username:** `demo`
   - **Password:** `Demo-PIXKhckN14ullT3T`
-  - **Enforced Daily Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max.
+  - **Enforced Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max · `100`-credit Sarvam auto-lock safety cap.
   - Password changes and `/admin` endpoints are disabled for the shared guest account. Full-API Admin credentials are kept private.
+
+---
+
+## 2-Minute Judge Walkthrough
+
+1. Sign in at **https://pitchcraft.rezyona.cv/login** using `demo` / `Demo-PIXKhckN14ullT3T`.
+2. On **Studio (`/`)**, inspect the **5-Skill Mastery Matrix**, pick a language (e.g., **Hinglish**, **Hindi**, **Tamil**, or **English**), toggle **Expressive** vs **Fast** TTS mode, and choose the built-in **RankBoost Live (₹25,000)** playbook (or create a custom product).
+3. Click **Start Voice Call** (select **Browser 0 API credits** for instant free testing, or **Sarvam AI** for live voice within the guest quota).
+4. During the **Live Call (`/call/[sessionId]`)**:
+   - Notice the buyer starts guarded with a pinned voice, hidden budget, and live **Coach Whisper**.
+   - Try slashing price immediately (e.g., *"Take it for ₹15,000 today"*) — watch trust drop and the close gate stay locked.
+   - Try interrupting mid-sentence — polite clarifications stay calm, abrupt cuts lower patience.
+   - Observe SSE token streaming with speculative micro-pause pre-warming (`TTFA ~130–260ms` in live browser QA).
+5. Click **End Call** to open the **4-Part Behind-the-Curtain Debrief (`/debrief/[sessionId]`)**:
+   - Inspect *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, and the *Claim vs. Hidden Reality* diff table + psychology trajectory chart.
+   - Translate the coaching report in 1 click across **9 Indian languages** via **Sarvam Mayura v1** (cached per language after the first click).
+   - Test **Retry from any turn** (isolated practice branch) or **Follow-Up Call (3 Days Later)** (cross-call memory).
+   - Click **Delete Session → Delete Permanently** to verify 1-click DPDP purge (`404`).
 
 ---
 
 ## Why This Exists
 
-New sales reps, founders, counselors, and freelancers usually learn by burning real leads on live phone calls. **SalesSim AI** turns that into a safe, repeatable skill-building loop: pitch realistic Indian prospects who have hidden budgets, competitor bluffs, past bad experiences, personal memories, and real walk-away patience — then inspect *what they were actually thinking behind the curtain*.
+New sales reps, founders, counselors, and freelancers usually learn by burning real leads on live phone calls. **PitchCraft** turns that into a safe, repeatable skill-building loop: pitch realistic Indian prospects who have hidden budgets, competitor bluffs, past bad experiences, personal memories, and real walk-away patience — then inspect *what they were actually thinking behind the curtain*.
 
 ---
 
 ## Powered by Sarvam AI
 
-| Layer | Sarvam Model / API | How SalesSim Uses It |
+| Layer | Sarvam Model / API | How PitchCraft Uses It |
 | :--- | :--- | :--- |
 | **Conversational Brain (LLM)** | `sarvam-105b-conversations` (`POST /v2/chat/completions`) | Primary real-time prospect dialogue with SSE token streaming, `x-session-affinity` prompt caching, and Groq/Gemini/offline fallback |
-| **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 11 Indian languages with dynamic product & competitor `keyterms` |
-| **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`) |
-| **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages |
+| **Speech-to-Text (STT)** | `saaras:v4` (`POST /speech-to-text`) | `mode="codemix"` / `"transcribe"` across 11 Indian languages with `ffmpeg` 16 kHz mono WAV normalization and dynamic `keyterms` |
+| **Text-to-Speech (TTS)** | `bulbul:v4-flash` + optional **Sarvam's latest TTS model** (`bulbul:v3` fallback) | Pinned persona voices per customer with emotion-driven prosody (`pace`, `pitch`, `loudness`, `temperature`), parallel ordered FIFO audio chunking, and 60s failure cooldowns |
+| **Translation** | `mayura:v1` (`POST /translate`) | 1-click native-language translation of the post-call coaching debrief across 9 Indian languages, cached per session/language |
 
-> **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call, with parallel ordered audio chunking.
+> **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call.
 
 ---
 
@@ -41,19 +67,27 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 - **5-Skill Sales Mastery Matrix:** Tracks *Discovery & Listening*, *Value Framing*, *Objection & Misconception Handling*, *Price & Margin Defense*, and *Ethical Qualification & Closing* (`0–100`), plus practice streaks and level progression.
 - **Recommended Next Drill:** Automatically selects the best archetype and difficulty to train your weakest skill with one click.
 - **In-Call Coach Whisper:** Toggleable 1-line live learning cue (`Coach: ON/OFF`) that stays strictly qualitative — never leaking hidden customer secrets.
-- **4-Part "Behind the Curtain" Debrief:** *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead*, and the *Claim vs. Hidden Reality* diff table + turn-by-turn trajectory chart — translatable via **Sarvam Mayura**.
+- **4-Part "Behind the Curtain" Debrief:** *What You Did Well*, *Mistakes & Missed Opportunities*, *What You Could Have Said Instead* (with chronology & grounding rules), and the *Claim vs. Hidden Reality* diff table + turn-by-turn trajectory chart — translatable via **Sarvam Mayura**.
 
-### 2. Realistic Autonomous Buyers (Deterministic World Model)
-- **3-Price Reservation Logic:** Every buyer tracks `expected_price`, `comfortable_price`, `current_reservation_price`, and `hard_budget_cap` in Python — reacting instantaneously (`<5ms`) to discounts, spoken Hindi/English numbers (`"18k"`, `"pandrah hazaar"`, `"half price"`), and quality-buyer discount suspicion.
-- **Sanitized Disclosure Barrier:** Raw hidden budgets, competitor prices, and unconvertible reasons **never** enter the speaking LLM's prompt.
-- **12-State Mood Gradient & Emotion-Driven Voice:** Smoothly shifts across `done_hanging_up` → `frustrated_ready_to_end` → `irritated_and_impatient` → `mildly_annoyed` → `suspicious_and_defensive` → `skeptical_and_probing` → `guarded_but_listening` → `curious_and_warming_up` → `interested_but_careful` → `impressed_and_leaning_in` → `convinced_and_engaged`, driving both dialogue cadence and Sarvam Bulbul voice prosody.
-- **Context-Aware Two-Way Interrupts:**
-  - *Trainee → Customer:* Mid-stream & mid-playback barge-in (`Tap to Interrupt` / `Hold to Interrupt` / text). Interruptions are graded as **`polite`**, **`neutral`**, or **`abrupt`** — polite clarifications never unfairly tank the customer's mood.
-  - *Customer → Trainee:* Patient-scaled monologue detection lets impatient buyers cut in if you ramble, strictly mutually exclusive with trainee interrupts so the two never collide.
-- **Persona Self-Memory, Cross-Call Follow-Ups & Retry Branching:** Buyers keep a consistent personal dossier across turns, remember prior calls on **Day +3 Follow-Up**, and let you **Retry from any turn** in an isolated branch without mutating history.
+### 2. Empirically Calibrated Buyers (Deterministic World Model)
+- **Dataset-Calibrated Engine (`v2.3.0-empirically-calibrated`):** Benchmarks extracted via [calibrate_from_datasets.py](backend/scripts/calibrate_from_datasets.py) into [calibration_profile.json](backend/app/engines/calibration_profile.json) from three open human-to-human datasets:
+  - `stanfordnlp/craigslist_bargains` (597 validation dialogues) — anchor ratio `0.85×`, accepted deal ratio `0.844×`, walk-away rate `17.2%`.
+  - `kchawla123/casino` (200 dialogues) — median `13` turns, cooperative vs. non-cooperative satisfaction tracking.
+  - `gwenshap/sales-transcripts` (200 transcripts) — median rep turn `32w` (`p90 = 46w`), setting the empirical **monologue threshold at `50` words**.
+- **10 Buyer Archetypes × 15 Indian Personas:** Distinct `speaking_style` profiles from `bargain_hunter` and `quality_skeptic` to `committee_deferrer`, `status_quo_loyalist`, `friendly_time_waster`, `hostile_cold_call`, `analytical_comparer`, and `unconvertible_already_enrolled`.
+- **Anti-Sycophancy `ConvictionFlags` Gate:** Convertible buyers cannot agree to buy until `need_discovered`, `value_proven`, `objections_resolved`, `price_accepted`, `authority_aligned`, `risk_addressed` (for hard buyers), and `trainee_turns_completed >= 2` are all satisfied.
+- **Hard-Buyer Objection Persistence:** `hard_convertible` prospects track `objection_progress` and keep an objection open after a single bare proof hit unless paired with empathy/risk-reversal or addressed twice.
+- **3-Price Reservation Logic & Cross-Chunk Leak Barrier:** Synchronous parser (`<5ms`) catches English/Hindi/code-mixed numbers (`"18k"`, `"pandrah hazaar"`, `"half price"`); `SanitizedSpeakerPromptState` + rolling-tail cross-chunk sanitization prevent hidden budgets, meta-leaks, or premature-buy phrases from reaching the caller.
+- **12-State Mood Gradient & Two-Way Interrupts:** Smoothly shifts across `done_hanging_up` → `convinced_and_engaged`, driving both dialogue cadence and Sarvam Bulbul voice prosody. Trainee interrupts are graded (`polite` / `neutral` / `abrupt`), mutually exclusive with customer monologue cut-ins.
+- **Persona Self-Memory, Follow-Ups & Retry Branching:** Consistent personal dossiers across turns, **Day +3 Follow-Up** cross-call memory, and isolated **Retry from any turn** branching.
 
-### 3. 11 Indian Languages End-to-End
-`Hinglish` · `English (India)` · `Hindi` · `Tamil` · `Telugu` · `Kannada` · `Bengali` · `Marathi` · `Gujarati` · `Malayalam` · `Punjabi` — with native greetings, code-mixed phone cadence, regional persona city affinity, and pinned Sarvam voices.
+### 3. Low-Latency Voice Pipeline
+- **Speculative Micro-Pause Pre-Warming:** Starts LLM token generation on trainee micro-pauses (`>= 4` words) before end-of-turn submission (`speculative_hit: true` verified live, `TTFA ~130–260ms`).
+- **Parallel Ordered TTS Pipelining:** Concurrent chunk synthesis drained in strict FIFO order with `SentenceChunker(clause_min_words=4)` supporting price decimals and Devanagari `।`.
+- **Client & Server Resilience:** 20s HTMLAudio safety timer, 25s SSE read-stall watchdog, 30s default `apiFetch` timeout, 12s latest-TTS timeout with 60s model/speaker failure cooldowns, and React App Router error boundaries.
+
+### 4. 11 Indian Languages End-to-End
+`Hinglish` · `English (India)` · `Hindi` · `Tamil` · `Telugu` · `Kannada` · `Bengali` · `Marathi` · `Gujarati` · `Malayalam` · `Punjabi` — with native greetings, language-safe friction anchors, code-mixed phone cadence, regional persona city affinity, and pinned Sarvam voices.
 
 ---
 
@@ -61,13 +95,13 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 
 ```mermaid
 flowchart LR
-    Mic["Trainee Mic (Tap / Hold / Auto)<br/>11 Indian Languages + Hinglish"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>mode=codemix / transcribe"]
-    STT -->|"transcript"| Gate["Sync Offer Parser & Gates (<5ms)<br/>+ Mood Gradient & Interrupt Grader"]
-    Gate -->|"sanitized prompt +<br/>x-session-affinity"| LLM["Sarvam 105B Conversations<br/>SSE Streaming"]
-    LLM -->|"sentence chunks"| TTS["Sarvam Bulbul TTS<br/>(Latest TTS / v4-flash / v3)<br/>Emotion Prosody"]
-    TTS -->|"FIFO audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Two-Way Barge-In"]
+    Mic["Trainee Mic (Tap / Hold / Auto)<br/>11 Indian Languages + Hinglish"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>ffmpeg 16kHz WAV + codemix"]
+    STT -->|"transcript"| Gate["Sync Offer Parser & Gates (<5ms)<br/>+ ConvictionFlags & Mood Gradient"]
+    Gate -->|"sanitized prompt +<br/>x-session-affinity"| LLM["Sarvam 105B Conversations<br/>SSE Streaming + Speculation"]
+    LLM -->|"sentence chunks"| TTS["Sarvam Bulbul TTS<br/>(Latest TTS / v4-flash / v3)<br/>FIFO Pipelining + Prosody"]
+    TTS -->|"audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Two-Way Barge-In"]
     Gate -->|"end of call"| Debrief["4-Part Debrief + 5-Skill Matrix<br/>+ Behind the Curtain Diff"]
-    Debrief -->|"1-click translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
+    Debrief -->|"cached translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
 ```
 
 ---
@@ -101,15 +135,20 @@ Open **http://localhost:3000** in Chrome or Edge.
 
 ---
 
-## Automated Verification (0 Paid Voice Credits)
+## Automated Verification & CI (0 Paid Voice Credits)
+
+Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
 
 ```powershell
-# Full backend unit, auth/RBAC, security, streaming, memory & Sarvam stack suite (44 tests)
+# Full backend unit, auth/RBAC, security, streaming, memory, calibration & Sarvam stack suite (63 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
-# Automated Adversary Salesperson Bot (secret-leak, discount suspicion, hang-up & unconvertible gates)
+# Automated Adversary Salesperson Bot (20/20 sweeps: secret-leak, discount suspicion, hang-up & unconvertible gates)
 .\.venv\Scripts\python.exe scripts/run_adversary_suite.py --runs 5
+
+# Empirical Replay & Divergence Benchmark (4/4 calibration guardrails)
+.\.venv\Scripts\python.exe scripts/run_replay_divergence.py
 
 # Frontend TypeScript check
 cd ..\frontend
@@ -118,14 +157,14 @@ npm run typecheck
 
 ---
 
-## Security & Privacy
-- **Two-Tier Auth & Hardening:** PBKDF2-HMAC-SHA256 password hashing (`600,000` iterations), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, `token_version` revocation, CSRF `Origin` checks, sliding-window brute-force & burst rate limiters, pure-ASGI security headers (`HSTS`, `DENY`, `nosniff`), and Admin vs. Limited quota isolation. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- **DPDP Controls:** Explicit microphone consent gate + 1-click full session purge (`DELETE /api/sessions/{id}`).
-- **Anti-Injection Hardening:** Deterministic Python achievements, XML-delimited untrusted speech/transcript tags, grounded quote verification, and `409 Conflict` blocking debrief reads on active calls.
-- **Credit Safety Caps:** Built-in character and daily turn ledger (`CreditUsageLedger`) with configurable limits in `.env`.
+## Security & Production Hardening
+- **Two-Tier Auth & Admin Panel:** PBKDF2-HMAC-SHA256 hashing (`600,000` iterations, offloaded via `asyncio.to_thread`), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, `token_version` revocation, Admin (`/admin`) vs. Limited quota isolation, and **100-credit Sarvam auto-lock** for guest accounts. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **API & Transport Hardening:** Strict CSRF `Origin`/`Referer` enforcement (including `/logout`), loopback-trusted proxy IP parsing, sliding-window rate limiters, bounded 64 KB chunked uploads, pure-ASGI security headers (`HSTS`, `DENY`, `nosniff`, `Referrer-Policy`), SQLite `PRAGMA foreign_keys=ON`, `/health/ready` DB readiness probe, and **Next.js `15.5.31`**.
+- **DPDP Controls:** Explicit microphone consent gate + 1-click full session purge (`DELETE /api/sessions/{id}`, including `ProactiveEvent` cleanup).
+- **Anti-Injection Hardening:** Deterministic Python achievements, XML-delimited untrusted speech/transcript tags, grounded quote verification, cross-chunk sanitization, and `409 Conflict` blocking debrief reads on active calls.
 
 ---
 
 ## Roadmap & License
-- Upcoming milestones (Multi-user auth, In-call RAG document sharing, UI refresh): see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Shipped & upcoming milestones (Auth shipped; In-call RAG document sharing and UI refresh next): see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Licensed under the [MIT License](LICENSE).

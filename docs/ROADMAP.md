@@ -1,17 +1,14 @@
-# SalesSim AI — Upcoming Roadmap
+# PitchCraft (SalesSim AI) — Roadmap
 
-Status: **Planned** (no application code for these items is merged yet).
+## 1. Login & Multi-User Account System — **Shipped**
+Two-tier authentication, per-user isolation, admin quota controls, and the 100-credit Sarvam auto-lock are live in production:
 
-## 1. Login & Multi-User Account System
-**Goal:** Replace the single solo-learner stub with real authentication and per-user data isolation (keeping dormant `org_id` / `role` hooks for future B2B team workspaces).
+- `backend/app/models/entities.py` — `username`, `email`, `password_hash`, `auth_provider`, `access_tier`, `token_version`, daily quota caps, and `sarvam_credit_limit` / `sarvam_credits_reset_at`.
+- `backend/app/auth.py` & `backend/app/security.py` — Async PBKDF2-SHA256 (`600k` iters), `HttpOnly; SameSite=Lax; Secure` HS256 JWT cookies, CSRF `Origin` enforcement, rate limiters, and pure-ASGI security headers.
+- `backend/app/api/auth.py` — `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/change-password`, and `/api/admin/users` (with Enable & Reset credit lock).
+- `frontend/src/app/login/page.tsx` & `frontend/src/app/admin/page.tsx` — Login screen, auth redirect guard, and Admin management panel.
 
-- `backend/app/models/entities.py` — Add `email`, `password_hash`, and `auth_provider` columns to `User` (keep nullable `org_id` and `role`).
-- `backend/app/auth.py` `[NEW]` — Password hashing (`argon2`/`bcrypt`), JWT or `HttpOnly` session cookie helpers, and `get_current_user` dependency.
-- `backend/app/api/auth.py` `[NEW]` — `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me` (+ optional Google OAuth).
-- `backend/app/api/system.py`, `products.py`, `sessions.py` — Replace `get_or_create_solo_learner()` with `current_user` scoping so products, sessions, debriefs, credit usage, skill mastery, and streaks are isolated per user.
-- `frontend/src/app/login/page.tsx` & `signup/page.tsx` `[NEW]` — Login/signup screens, auth redirect guard, and account menu.
-
-## 2. In-Call Document Sharing & RAG System
+## 2. In-Call Document Sharing & RAG System — **Planned**
 **Goal:** Let trainees upload brochures, pricing sheets, SLA/refund PDFs, or ROI case studies (pre-call OR live mid-call) so the AI customer can read and react to them as real evidence.
 
 - `backend/app/models/entities.py` — Add `Document` and `DocumentChunk` tables (linked to `product_id` / optional `session_id`, page/section metadata).
