@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import shutil
 import time
 import httpx
@@ -63,18 +64,18 @@ _V4_SPEAKER_MAP: dict[tuple[str, str], str] = {
 
 
 _EMOTION_PROSODY_MAP: dict[str, dict[str, float]] = {
-    "done_hanging_up": {"pace": 1.13, "temperature": 0.82, "pitch": -0.06, "loudness": 1.12},
-    "frustrated_ready_to_end": {"pace": 1.12, "temperature": 0.84, "pitch": 0.05, "loudness": 1.12},
-    "irritated_and_impatient": {"pace": 1.09, "temperature": 0.80, "pitch": 0.03, "loudness": 1.08},
-    "mildly_annoyed": {"pace": 1.05, "temperature": 0.76, "pitch": 0.01, "loudness": 1.03},
-    "suspicious_and_defensive": {"pace": 0.94, "temperature": 0.72, "pitch": -0.05, "loudness": 0.96},
-    "skeptical_and_probing": {"pace": 0.97, "temperature": 0.72, "pitch": -0.02, "loudness": 0.98},
-    "guarded_but_listening": {"pace": 1.00, "temperature": 0.72, "pitch": 0.0, "loudness": 1.00},
-    "curious_and_warming_up": {"pace": 1.00, "temperature": 0.74, "pitch": 0.01, "loudness": 1.01},
-    "interested_but_careful": {"pace": 0.99, "temperature": 0.75, "pitch": 0.02, "loudness": 1.02},
+    "done_hanging_up": {"pace": 1.16, "temperature": 0.82, "pitch": -0.06, "loudness": 1.12},
+    "frustrated_ready_to_end": {"pace": 1.15, "temperature": 0.84, "pitch": 0.05, "loudness": 1.12},
+    "irritated_and_impatient": {"pace": 1.12, "temperature": 0.80, "pitch": 0.03, "loudness": 1.08},
+    "mildly_annoyed": {"pace": 1.08, "temperature": 0.76, "pitch": 0.01, "loudness": 1.03},
+    "suspicious_and_defensive": {"pace": 1.00, "temperature": 0.72, "pitch": -0.05, "loudness": 0.96},
+    "skeptical_and_probing": {"pace": 1.02, "temperature": 0.72, "pitch": -0.02, "loudness": 0.98},
+    "guarded_but_listening": {"pace": 1.04, "temperature": 0.72, "pitch": 0.0, "loudness": 1.00},
+    "curious_and_warming_up": {"pace": 1.04, "temperature": 0.74, "pitch": 0.01, "loudness": 1.01},
+    "interested_but_careful": {"pace": 1.03, "temperature": 0.75, "pitch": 0.02, "loudness": 1.02},
     "impressed_and_leaning_in": {"pace": 1.02, "temperature": 0.78, "pitch": 0.04, "loudness": 1.04},
     "convinced_and_engaged": {"pace": 1.04, "temperature": 0.80, "pitch": 0.05, "loudness": 1.06},
-    "respectful_appreciative": {"pace": 0.97, "temperature": 0.70, "pitch": 0.03, "loudness": 1.00},
+    "respectful_appreciative": {"pace": 1.02, "temperature": 0.70, "pitch": 0.03, "loudness": 1.00},
 }
 
 
@@ -108,17 +109,17 @@ def emotion_to_bulbul_prosody(emotion: str) -> dict[str, float]:
     return dict(_EMOTION_PROSODY_MAP["guarded_but_listening"])
 
 
-def emotion_to_expressive_tags(emotion: str) -> str:
+def emotion_to_expressive_tags(emotion: str, allow_sound_tags: bool = True) -> str:
     """Map customer mood gradient to official English emotion/sound tags for Sarvam's latest TTS model."""
     em = (emotion or "").strip().lower()
     if not em:
         return ""
     if "hanging_up" in em or "frustrated" in em:
-        return "<angry>[SIGH] "
+        return "<angry>[SIGH] " if allow_sound_tags else "<angry>"
     if "irritated" in em or "impatient" in em:
         return "<angry>"
     if "annoyed" in em:
-        return "[SIGH] "
+        return ""
     if "suspicious" in em or "defensive" in em or "skeptical" in em:
         return "<confused>"
     if "impressed" in em or "convinced" in em or "respectful" in em or "appreciative" in em:
@@ -342,6 +343,7 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         language_code: str = "hi-IN",
         emotion: str = "guarded",
         tts_mode: str = "quality",
+        allow_sound_tags: bool = True,
     ) -> TTSResult:
         start = time.perf_counter()
         prosody = emotion_to_bulbul_prosody(emotion)
@@ -386,12 +388,13 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
             # Newest model generation takes a single `text` field with optional emotion/sound tags
             # (temperature & enable_preprocessing have no effect on it); earlier models take untagged `inputs`.
             if is_beta:
-                tag_prefix = emotion_to_expressive_tags(emotion)
-                if snippet.strip() and tag_prefix:
+                beta_text = re.sub(r"\s*(?:\.{3,}|…)\s*", ", ", snippet)
+                tag_prefix = emotion_to_expressive_tags(emotion, allow_sound_tags=allow_sound_tags)
+                if beta_text.strip() and tag_prefix:
                     max_body = max(1, 500 - len(tag_prefix))
-                    tagged_text = f"{tag_prefix}{snippet[:max_body]}"
+                    tagged_text = f"{tag_prefix}{beta_text[:max_body]}"
                 else:
-                    tagged_text = snippet
+                    tagged_text = beta_text[:500]
                 payload["text"] = tagged_text
                 payload["output_audio_codec"] = "mp3"
                 req_timeout = 12.0

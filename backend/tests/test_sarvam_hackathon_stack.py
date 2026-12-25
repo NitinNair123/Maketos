@@ -68,10 +68,10 @@ def test_emotion_to_bulbul_prosody_mapping():
     assert mild["pace"] < irr["pace"] and mild["pace"] > 1.0
 
     sus = emotion_to_bulbul_prosody("suspicious_and_defensive")
-    assert sus["pace"] < 0.98 and sus["pitch"] < 0
+    assert sus["pace"] == 1.00 and sus["pitch"] < 0
 
     skep = emotion_to_bulbul_prosody("skeptical_and_probing")
-    assert sus["pace"] < skep["pace"] < 1.0
+    assert sus["pace"] < skep["pace"] <= 1.04
 
     conv = emotion_to_bulbul_prosody("convinced_and_engaged")
     assert conv["pace"] > 1.0 and conv["pitch"] > 0 and conv["loudness"] > 1.0
@@ -295,9 +295,10 @@ async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
 
     sp._tts_cooldowns.clear()
 
-    assert emotion_to_expressive_tags("frustrated_ready_to_end") == "<angry>[SIGH] "
+    assert emotion_to_expressive_tags("frustrated_ready_to_end", allow_sound_tags=True) == "<angry>[SIGH] "
+    assert emotion_to_expressive_tags("frustrated_ready_to_end", allow_sound_tags=False) == "<angry>"
     assert emotion_to_expressive_tags("irritated_and_impatient") == "<angry>"
-    assert emotion_to_expressive_tags("mildly_annoyed") == "[SIGH] "
+    assert emotion_to_expressive_tags("mildly_annoyed") == ""
     assert emotion_to_expressive_tags("skeptical_and_probing") == "<confused>"
     assert emotion_to_expressive_tags("convinced_and_engaged") == "<happy>"
     assert emotion_to_expressive_tags("guarded_but_listening") == ""

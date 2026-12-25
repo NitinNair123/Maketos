@@ -159,7 +159,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [selfMemoryActive, setSelfMemoryActive] = useState<boolean>(false);
 
   const [micMode, setMicMode] = useState<"ptt" | "toggle" | "auto">("toggle");
-  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("quality");
+  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [autoListenActive, setAutoListenActive] = useState<boolean>(false);
   const [speculatingDraft, setSpeculatingDraft] = useState<boolean>(false);
   const [micLevel, setMicLevel] = useState<number>(0);

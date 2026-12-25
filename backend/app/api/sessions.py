@@ -951,7 +951,8 @@ async def process_conversation_turn_stream(
         )
 
         # 2. Stream LLM tokens (from pre-warmed slot OR live stream) + parallel ordered TTS chunks OUTSIDE lock!
-        chunker = SentenceChunker(clause_min_words=4)
+        safe_tts_mode = "fast" if tts_mode == "fast" else "quality"
+        chunker = SentenceChunker(clause_min_words=10 if safe_tts_mode == "quality" else 5)
         raw_parts: list[str] = []
         sanitized_chunks: list[str] = []
         provider_used = "local_rule_fallback"
@@ -960,7 +961,6 @@ async def process_conversation_turn_stream(
         total_tts_ms = 0
         voice_provider_used = "browser_fallback"
         leak_aborted = False
-        safe_tts_mode = "fast" if tts_mode == "fast" else "quality"
         pending_tts_tasks: list[asyncio.Task] = []
 
         async def _synth_chunk(c_idx: int, safe_chunk: str):
@@ -977,6 +977,7 @@ async def process_conversation_turn_stream(
                     user_tts_char_limit=user_tts_limit,
                     allow_elevenlabs=allow_eleven,
                     tts_mode=safe_tts_mode,
+                    allow_sound_tags=(c_idx == 0),
                 )
                 await tts_db.commit()
             total_tts_ms += tts_res.latency_ms

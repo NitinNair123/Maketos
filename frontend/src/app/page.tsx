@@ -61,7 +61,7 @@ export default function HomePage() {
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
-  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("quality");
+  const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [savingConsent, setSavingConsent] = useState(false);
