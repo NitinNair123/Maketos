@@ -78,7 +78,7 @@ export default function LoginPage() {
         <div className="rounded-2xl border border-violet-500/25 bg-gradient-to-br from-violet-500/[0.08] to-indigo-500/[0.04] p-4 shadow-lg">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
-              Sarvam AI Stack · Judge Overview
+              Sarvam AI Stack · Powered by Sarvam AI
             </span>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
               v2.4
@@ -126,7 +126,7 @@ export default function LoginPage() {
               {/* Prominent 1-Click Judge / Guest Demo Launcher */}
               <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/[0.08] p-3">
                 <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-semibold text-emerald-300">Hackathon Judge &amp; Guest Fast-Track</span>
+                  <span className="font-semibold text-emerald-300">Instant Guest Access</span>
                   <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
                     No Password Needed
                   </span>

@@ -69,7 +69,6 @@ export default function HomePage() {
   const [selectedArchetype, setSelectedArchetype] = useState<string>("");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
-  const [judgeDemoVoice, setJudgeDemoVoice] = useState<"silent_dev" | "sarvam">("silent_dev");
   const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
@@ -601,99 +600,6 @@ export default function HomePage() {
           <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
             Learn real-world sales &amp; negotiation across 10 Indian languages + Hinglish &amp; English (12 modes) with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
           </p>
-        </section>
-
-        {/* 1-Click Judge Demo Launcher */}
-        <section
-          aria-label="2-Minute Judge Demo Launcher"
-          className="animate-fade-up mb-7 rounded-3xl border border-emerald-500/30 bg-gradient-to-r from-emerald-500/[0.09] via-teal-500/[0.06] to-violet-500/[0.08] p-5 shadow-xl"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  2-Minute Judge Demo
-                </span>
-                <span className="text-xs font-semibold text-white">
-                  1-Click Pre-Tuned Walkthrough
-                </span>
-              </div>
-              <p className="text-xs text-zinc-300">
-                Jump straight into a calibrated Medium call with hidden objections, live RAG doc verification, and full SPIN/MEDDIC/BATNA debrief.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Judge Demo Voice Mode"
-                className="flex rounded-xl border border-white/[0.1] bg-[#0a0b10]/90 p-1 text-[11px]"
-              >
-                <button
-                  type="button"
-                  aria-pressed={judgeDemoVoice === "silent_dev"}
-                  onClick={() => setJudgeDemoVoice("silent_dev")}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                    judgeDemoVoice === "silent_dev"
-                      ? "bg-emerald-500/20 text-emerald-200"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  Browser 0-Credit
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={judgeDemoVoice === "sarvam"}
-                  onClick={() => setJudgeDemoVoice("sarvam")}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
-                    judgeDemoVoice === "sarvam"
-                      ? "bg-violet-500/25 text-violet-200"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  Sarvam AI
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={launching || !selectedProductId}
-                onClick={() => {
-                  setDifficulty("medium");
-                  setSelectedArchetype("quality_skeptic");
-                  userPickedVoiceRef.current = true;
-                  setVoiceStrategy(judgeDemoVoice);
-                  handleStartClick({
-                    archetypeOverride: "quality_skeptic",
-                    difficultyOverride: "medium",
-                    voiceStrategyOverride: judgeDemoVoice,
-                  });
-                }}
-                className="rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
-              >
-                Launch: Quality Skeptic →
-              </button>
-
-              <button
-                type="button"
-                disabled={launching || !selectedProductId}
-                onClick={() => {
-                  setDifficulty("medium");
-                  setSelectedArchetype("bargain_hunter");
-                  userPickedVoiceRef.current = true;
-                  setVoiceStrategy(judgeDemoVoice);
-                  handleStartClick({
-                    archetypeOverride: "bargain_hunter",
-                    difficultyOverride: "medium",
-                    voiceStrategyOverride: judgeDemoVoice,
-                  });
-                }}
-                className="rounded-xl border border-amber-400/40 bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30 disabled:opacity-40"
-              >
-                Launch: Bargain Hunter →
-              </button>
-            </div>
-          </div>
         </section>
 
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
