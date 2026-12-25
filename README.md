@@ -20,7 +20,7 @@
 - **1-Click Guest Access:** Click **"Try Demo Account (1-Click Guest)"** on `/login` — or sign in manually with:
   - **Username:** `demo`
   - **Password:** `Demo-PIXKhckN14ullT3T`
-  - **Enforced Limits:** `3` calls/day · `20` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max · `100`-credit Sarvam auto-lock safety cap.
+  - **Enforced Limits:** `15` calls/day · `80` turns/day · `3,000` TTS chars/day (auto-degrades to browser TTS) · `2` translations/day · `1` custom playbook max · `100`-credit Sarvam auto-lock safety cap.
   - Password changes and `/admin` endpoints are disabled for the shared guest account. Full-API Admin credentials are kept private.
 
 ---

@@ -61,8 +61,8 @@ class Settings(BaseSettings):
     limited_password: str = ""
 
     # Default Quotas for Limited Account Tier
-    limited_daily_session_limit: int = 3
-    limited_daily_turn_limit: int = 20
+    limited_daily_session_limit: int = 15
+    limited_daily_turn_limit: int = 80
     limited_daily_tts_char_limit: int = 3_000
     limited_daily_translate_limit: int = 2
     limited_max_custom_products: int = 1
