@@ -8,7 +8,7 @@ from app.engines.offer_parser import SyncTurnSignals
 from app.models.domain import CustomerWorldState
 
 
-TERMINAL_OUTCOMES = ("purchased", "hung_up", "disqualified_cleanly")
+TERMINAL_OUTCOMES = ("deferred_followup", "purchased", "hung_up", "disqualified_cleanly")
 
 
 def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_mood: str) -> str:
@@ -233,6 +233,14 @@ def evaluate_pricing_and_gates(
     psych.current_emotion = derive_emotion_from_psych(
         psych.trust_score, psych.patience_score, psych.perceived_value_score, psych.initial_mood
     )
+    # Limit sudden warming. Negative signals and terminal decisions remain immediate.
+    warmth = ("suspicious_and_defensive", "skeptical_and_probing", "guarded_but_listening",
+              "curious_and_warming_up", "interested_but_careful", "impressed_and_leaning_in",
+              "convinced_and_engaged")
+    if (psych.deal_outcome == "in_progress" and previous_emotion in warmth
+            and psych.current_emotion in warmth and not psych.can_purchase_gate):
+        psych.current_emotion = warmth[min(warmth.index(previous_emotion) + 1,
+                                           warmth.index(psych.current_emotion))]
     # A low initial trust score is not itself a new offense. Preserve a guarded
     # opening through a neutral first exchange, while retaining real penalties,
     # inherently hostile personas, and low-patience reactions.

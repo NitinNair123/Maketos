@@ -74,7 +74,7 @@ def test_between_meetings_is_brief_buyer_context():
     history = [{"role": "assistant", "content": "I'm driving right now"}] + [
         {"role": "assistant", "content": "Go ahead."} for _ in range(3)
     ]
-    assert recent_buyer_situation(history) is None
+    assert recent_buyer_situation(history) == "driving"
 
 
 def test_neutral_opening_does_not_create_new_suspicion_but_pressure_does():

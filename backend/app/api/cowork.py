@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy
+import re
 import json
 import uuid
 from contextlib import nullcontext
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import flag_modified
+from app.engines.followup import parse_slot, duration_minutes
 
 from app.api.sessions_runtime import _get_owned_session, _get_session_lock, _read_upload_bounded
 from app.auth import (
@@ -30,10 +30,12 @@ from app.engines.cowork_mcp import (
     MCP_TOOLS,
     MCP_TOOL_NAMES,
     build_cowork_manifest,
+    infer_cowork_channel,
     draft_cowork_client_action,
     verify_cowork_auth,
 )
 from app.engines.cowork_vault import (
+    command_kind,
     list_shared_vault_docs,
     match_vault_docs,
     read_vault_doc_text,
@@ -388,103 +390,17 @@ async def create_cowork_session_action(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Draft, persist, and optionally notify the active AI buyer of a Cowork client action."""
-    sim_session = await _get_owned_session(db, session_id, current_user)
-    customer = await db.get(Customer, sim_session.customer_id)
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found for session")
-    product = await db.get(Product, sim_session.product_id)
-
-    turns_res = await db.execute(
-        select(SessionTurn)
-        .where(SessionTurn.session_id == sim_session.id)
-        .order_by(SessionTurn.turn_index.desc())
-        .limit(8)
+    """Use the same intent routing for sidebar, debrief and voice."""
+    session = await _get_owned_session(db, session_id, current_user)
+    customer = await db.get(Customer, session.customer_id)
+    product = await db.get(Product, session.product_id)
+    if not customer or not product:
+        raise HTTPException(status_code=404, detail="Session entities not found")
+    result = await execute_cowork_voice_vault_command(
+        db, sim_session=session, customer=customer, product=product, current_user=current_user,
+        raw_transcript=body.instruction, channel=body.channel, recipient_email=body.recipient_email,
     )
-    recent_turns = list(reversed(list(turns_res.scalars().all())))
-    recent_transcript = [
-        {"speaker": t.speaker, "transcript": t.transcript} for t in recent_turns
-    ]
-
-    raw_ws = customer.world_state_json if isinstance(customer.world_state_json, dict) else {}
-    identity = raw_ws.get("identity") if isinstance(raw_ws.get("identity"), dict) else {}
-    recipient_name = str(identity.get("full_name") or customer.full_name or "Prospect").strip()
-    recipient_profession = str(identity.get("profession") or "").strip() or None
-    recipient_city = str(identity.get("city") or "").strip() or None
-
-    draft = await draft_cowork_client_action(
-        instruction=body.instruction,
-        channel=body.channel,
-        recipient_name=recipient_name,
-        recipient_email=body.recipient_email,
-        recipient_profession=recipient_profession,
-        recipient_city=recipient_city,
-        product_name=product.name if product else "the offer",
-        product_price=product.selling_price if product else None,
-        product_currency=product.currency if product else "INR",
-        product_summary=product.short_description if product else "",
-        product_verified_facts=product.verified_facts_json if product else None,
-        recent_transcript=recent_transcript,
-    )
-
-    resolved_channel = draft["channel"]
-    action_id = str(uuid.uuid4())
-    now_dt = datetime.now(timezone.utc)
-    created_at = now_dt.isoformat()
-    buyer_notified = False
-
-    async with _get_session_lock(session_id):
-        await db.refresh(sim_session)
-        await db.refresh(customer)
-        if sim_session.status == "active" and isinstance(customer.world_state_json, dict):
-            ws_copy = copy.deepcopy(customer.world_state_json)
-            truth = ws_copy.setdefault("truth", {})
-            claims = list(truth.get("claims_made_to_rep") or [])
-            claims.append(
-                f"Salesperson just sent you a {resolved_channel} via Cowork: {draft['summary_for_buyer']}"
-            )
-            truth["claims_made_to_rep"] = claims[-12:]
-            customer.world_state_json = ws_copy
-            flag_modified(customer, "world_state_json")
-            buyer_notified = True
-
-        action_payload = {
-            "id": action_id,
-            "channel": resolved_channel,
-            "recipient_name": draft["recipient_name"],
-            "recipient_email": draft["recipient_email"],
-            "subject": draft["subject"],
-            "body": draft["body"],
-            "summary_for_buyer": draft["summary_for_buyer"],
-            "mailto_url": draft["mailto_url"],
-            "whatsapp_url": draft["whatsapp_url"],
-            "ics_content": draft["ics_content"],
-            "provider": draft["provider"],
-            "buyer_notified": buyer_notified,
-            "created_at": created_at,
-        }
-
-        db.add(
-            ProactiveEvent(
-                id=action_id,
-                customer_id=sim_session.customer_id,
-                event_type=f"cowork_{resolved_channel}",
-                channel_type=resolved_channel,
-                message_payload=json.dumps(action_payload, ensure_ascii=False),
-                trigger_at=now_dt,
-                is_consumed=buyer_notified,
-            )
-        )
-        await log_credit_usage(
-            db=db,
-            provider="sarvam",
-            unit_type="cowork_mcp_calls",
-            units_used=1,
-            session_id=sim_session.id,
-            user_id=current_user.id,
-        )
-        await db.commit()
-    return action_payload
+    return result["action"]
 
 
 @router.get("/sessions/{session_id}/actions")
@@ -514,6 +430,8 @@ async def list_cowork_session_actions(
                 payload = {}
         except Exception:
             payload = {}
+        if payload.get("session_id") != session_id:
+            continue
         payload.setdefault("id", ev.id)
         payload.setdefault("channel", ev.channel_type)
         payload.setdefault("created_at", ev.trigger_at.isoformat() if ev.trigger_at else None)
@@ -546,6 +464,74 @@ async def execute_cowork_voice_vault_command(
     """Match a vault doc from a Cowork voice/text command, share into RAG, draft packet, and notify buyer."""
     session_id = sim_session.id
     clean_command = strip_cowork_wake_phrase(raw_transcript) if raw_transcript else f"Share {filename}"
+    kind = command_kind(clean_command)
+    cancel = re.fullmatch(r"cancel (?:that|(?:the )?(?:last )?draft)", clean_command.strip(" .!"), re.I)
+    change = re.fullmatch(r"(?:actually[, ]+)?(?:make it|move it to) (.+)", clean_command.strip(" .!"), re.I)
+    if cancel or change:
+        async with (_get_session_lock(session_id) if acquire_lock else nullcontext()):
+            rows = (await db.execute(select(ProactiveEvent).where(
+                ProactiveEvent.customer_id == sim_session.customer_id,
+                ProactiveEvent.event_type.like("cowork_%"),
+            ).order_by(ProactiveEvent.trigger_at.desc()))).scalars()
+            for row in rows:
+                try:
+                    action = json.loads(row.message_payload)
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(action, dict) or action.get("session_id") != session_id:
+                    continue
+                if action.get("status") != "draft":
+                    break
+                if cancel:
+                    action.update(status="cancelled", ics_content=None, mailto_url=None, whatsapp_url=None)
+                elif action.get("start"):
+                    old = datetime.fromisoformat(action["start"])
+                    try:
+                        updated = parse_slot(f"{old.date()} {change[1]}", old)
+                    except ValueError as exc:
+                        raise HTTPException(422, str(exc)) from exc
+                    if updated <= datetime.now(timezone.utc):
+                        raise HTTPException(422, "Choose a future time.")
+                    draft = await draft_cowork_client_action(
+                        instruction=action["subject"], channel="calendar", product_name=product.name,
+                        recipient_name=action["recipient_name"], recipient_email=action["recipient_email"],
+                        slot=updated, minutes=action["minutes"], agenda=action.get("agenda"),
+                    )
+                    action.update(draft, start=updated.isoformat())
+                else:
+                    break
+                row.message_payload = json.dumps(action, ensure_ascii=False)
+                await db.commit()
+                return {"matched_docs": [], "shared_rag_docs": [], "buyer_notified": False, "action": action}
+        raise HTTPException(422, "No matching private draft to change. Shared files cannot be recalled.")
+    if kind == "blocked":
+        raise HTTPException(422, "No action taken. Nothing was shared or scheduled.")
+    if recipient_email and not re.fullmatch(r"[^@\s,;:]+@[^@\s,;:]+\.[^@\s,;:]+", recipient_email):
+        raise HTTPException(422, "Enter a valid recipient email.")
+    turns = (await db.execute(
+        select(SessionTurn).where(SessionTurn.session_id == session_id)
+        .order_by(SessionTurn.turn_index.desc()).limit(12)
+    )).scalars().all()
+    buyer_lines = [t.transcript for t in turns if t.speaker == "customer"]
+    explicit_channel = channel in ("email", "whatsapp", "calendar")
+    if not filename and not explicit_channel and kind == "unknown":
+        raise HTTPException(422, "Specify an action, e.g. share pricing, draft an email or schedule a demo.")
+    if not filename and not explicit_channel and kind == "lookup":
+        docs = match_vault_docs(clean_command, product.name, 3)
+        if re.search(r"\bbudget\b", clean_command, re.I):
+            answer = next((line for line in buyer_lines if re.search(r"\bbudget\b", line, re.I)),
+                          "No budget statement found in recent buyer turns.")
+        elif re.search(r"\b(?:recap|summari[sz]e)\b", clean_command, re.I):
+            answer = "\n".join(reversed(buyer_lines[:3])) or "No buyer statements yet."
+        else:
+            answer = "\n".join(d["title"] + " — " + d["preview"] for d in docs)
+        if not answer:
+            raise HTTPException(422, "No clear match. Specify a document topic or ask for a recap.")
+        return {"matched_docs": [], "shared_rag_docs": [], "buyer_notified": False,
+                "action": {"id": str(uuid.uuid4()), "channel": "private", "status": "private",
+                           "subject": "Private lookup", "body": answer, "buyer_notified": False}}
+    sharing = bool(filename) or (kind == "share" and (not explicit_channel or
+                  (sim_session.status == "active" and re.search(r"\bshare\b", clean_command, re.I) is not None)))
     matched_docs: list[dict[str, Any]] = []
     if (filename or "").strip():
         try:
@@ -566,11 +552,19 @@ async def execute_cowork_voice_vault_command(
                 "score": 100.0,
             }
         ]
-    else:
-        matched_docs = match_vault_docs(clean_command, product_name=product.name, top_k=1)
-
-    if not matched_docs:
-        raise HTTPException(status_code=404, detail="No matching document found in the shared Cowork vault")
+    elif sharing:
+        matched_docs = match_vault_docs(clean_command, product.name, 3)
+        if not matched_docs and re.fullmatch(r"(?:send|share) (?:him |her )?(?:that|it|that document|that sheet)", clean_command.strip(" .!"), re.I):
+            for line in buyer_lines:
+                if re.search(r"\b(?:never mind|no need|already have|got it|received)\b", line, re.I):
+                    break
+                if re.search(r"\b(?:share|send|show)\b", line, re.I):
+                    matched_docs = match_vault_docs(line, product.name, 3)
+                    break
+    if sharing and not matched_docs:
+        raise HTTPException(422, "No clear match for this product. Choose a vault file or specify the topic.")
+    if sharing and sim_session.status != "active":
+        raise HTTPException(409, "This call has ended. Choose email or WhatsApp to prepare a private draft.")
 
     # Build doc-grounded instruction for Cowork draft (zero hidden buyer secrets)
     doc_snippets = "\n".join(
@@ -584,23 +578,36 @@ async def execute_cowork_voice_vault_command(
 
     ws = customer.world_state_json if isinstance(customer.world_state_json, dict) else {}
     identity = ws.get("identity") if isinstance(ws.get("identity"), dict) else {}
-    turns = (
-        await db.execute(
-            select(SessionTurn)
-            .where(SessionTurn.session_id == session_id)
-            .order_by(SessionTurn.turn_index.desc())
-            .limit(8)
-        )
-    ).scalars().all()
     recent_transcript = [
         {"speaker": t.speaker, "transcript": t.transcript} for t in reversed(turns)
     ]
-    safe_channel = channel.strip().lower() if channel else "auto"
-    if safe_channel not in ("auto", "email", "whatsapp", "calendar"):
-        safe_channel = "auto"
+    safe_channel = infer_cowork_channel(clean_command, channel)
+    if not explicit_channel and kind == "calendar":
+        safe_channel = "calendar"
+    if sharing:
+        safe_channel = "whatsapp" if channel == "whatsapp" else "email"
+    slot, minutes, agenda = None, 30, None
+    if safe_channel == "calendar":
+        now = datetime.now(timezone.utc)
+        try:
+            if re.fullmatch(r"(?:schedule|book|prepare) (?:what we (?:just )?agreed|(?:the )?agreed callback)", clean_command.strip(" .!"), re.I):
+                agreed = next(((t.state_snapshot_json or {}).get("_callback") for t in turns
+                               if t.speaker == "customer" and (t.state_snapshot_json or {}).get("_callback")), None)
+                if not agreed:
+                    raise ValueError("No confirmed callback found. Specify a day and time in IST.")
+                slot, minutes = datetime.fromisoformat(agreed["start"]), agreed["minutes"]
+                agenda = agreed.get("agenda")
+            else:
+                slot = parse_slot(clean_command, now)
+                minutes = duration_minutes(clean_command)
+            if slot <= now:
+                raise ValueError("That time has passed. Specify a future time in IST.")
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     draft = await draft_cowork_client_action(
-        instruction=enriched_instruction,
+        instruction=enriched_instruction if sharing else clean_command,
+        slot=slot, minutes=minutes, agenda=agenda,
         channel=safe_channel,
         recipient_name=str(identity.get("full_name") or customer.full_name or "Prospect").strip(),
         recipient_email=recipient_email,
@@ -626,6 +633,8 @@ async def execute_cowork_voice_vault_command(
         await db.refresh(sim_session)
         await db.refresh(customer)
 
+        if sharing and sim_session.status != "active":
+            raise HTTPException(409, "Call ended before sharing. No document was shared.")
         # Share each matched vault doc into SessionDocument (In-Call RAG) if not already shared
         existing_names = {
             row[0]
@@ -660,20 +669,13 @@ async def execute_cowork_voice_vault_command(
                 }
             )
 
-        if sim_session.status == "active" and isinstance(customer.world_state_json, dict):
-            ws_copy = copy.deepcopy(customer.world_state_json)
-            truth = ws_copy.setdefault("truth", {})
-            claims = list(truth.get("claims_made_to_rep") or [])
-            doc_list = ", ".join(d["filename"] for d in matched_docs)
-            claims.append(
-                f"Salesperson just shared '{doc_list}' via Cowork ({resolved_channel}): {draft['summary_for_buyer']}"
-            )
-            truth["claims_made_to_rep"] = claims[-12:]
-            customer.world_state_json = ws_copy
-            flag_modified(customer, "world_state_json")
-            buyer_notified = True
-
+        buyer_notified = bool(shared_rag_docs)
         action_payload = {
+            "session_id": session_id,
+            "agenda": agenda,
+            "start": slot.isoformat() if slot else None,
+            "minutes": minutes if slot else None,
+            "status": ("shared" if buyer_notified else "already_shared") if sharing else "draft",
             "id": action_id,
             "channel": resolved_channel,
             "recipient_name": draft["recipient_name"],
@@ -686,6 +688,7 @@ async def execute_cowork_voice_vault_command(
             "ics_content": draft["ics_content"],
             "provider": draft["provider"],
             "buyer_notified": buyer_notified,
+            "shared_rag_docs": shared_rag_docs,
             "shared_files": [d["filename"] for d in matched_docs],
             "created_at": created_at,
         }
@@ -698,7 +701,7 @@ async def execute_cowork_voice_vault_command(
                 channel_type=resolved_channel,
                 message_payload=json.dumps(action_payload, ensure_ascii=False),
                 trigger_at=now_dt,
-                is_consumed=buyer_notified,
+                is_consumed=True,
             )
         )
         await log_credit_usage(

@@ -129,6 +129,14 @@ function getCustomerInterruptThresholdSec(mood: string): number {
   return 13.0;
 }
 
+function coworkFeedback(action?: CoworkActionItem) {
+  if (action?.status === "cancelled") return "Draft cancelled";
+  if (action?.status === "private") return "Private answer in Cowork";
+  if (action?.status === "already_shared") return "Already shared on this call";
+  if (action?.buyer_notified) return "Shared in simulation · " + action.shared_files?.join(", ");
+  return action?.channel === "calendar" ? "Calendar draft ready · " + action.body : "Draft ready · Nothing sent";
+}
+
 export default function LiveCallPage({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
   const router = useRouter();
@@ -254,10 +262,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         if (res.action?.id) {
           setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
         }
-        const docName = res.matched_docs?.[0]?.filename || "document";
-        setCoworkToast(
-          `Cowork shared "${docName}"${res.buyer_notified ? " — RAG active & buyer notified" : ""}`
-        );
+        setCoworkToast(coworkFeedback(res.action));
         setTimeout(() => setCoworkToast(null), 5000);
       } catch (err) {
         setCoworkError(err instanceof Error ? err.message : "Cowork voice command failed.");
@@ -398,6 +403,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setCoworkActions(res.actions);
       } else if (res.action?.id) {
         setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
+      }
+      if (res.action?.shared_rag_docs?.length) {
+        const added = res.action.shared_rag_docs;
+        setSharedDocs(prev => [...added.filter(d => !prev.some(old => old.filename === d.filename)), ...prev]);
       }
       if (!instructionOverride) setCoworkInstruction("");
     } catch (err) {
@@ -766,11 +775,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             if (cwAction?.id) {
               setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
             }
-            const matched = cw.matched_docs as Array<{ filename?: string }> | undefined;
-            const docName = matched?.[0]?.filename || "document";
-            setCoworkToast(
-              `Cowork shared "${docName}"${cw.buyer_notified ? " — RAG active & buyer notified" : ""}`
-            );
+            setCoworkToast(coworkFeedback(cwAction));
             setTimeout(() => setCoworkToast(null), 5000);
           }
           return true;
@@ -959,11 +964,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               if (cwAction?.id) {
                 setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
               }
-              const matched = payload.matched_docs as Array<{ filename?: string }> | undefined;
-              const docName = matched?.[0]?.filename || "document";
-              setCoworkToast(
-                `Cowork shared "${docName}"${payload.buyer_notified ? " — RAG active & buyer notified" : ""}`
-              );
+              setCoworkToast(coworkFeedback(cwAction));
               setTimeout(() => setCoworkToast(null), 5000);
             }
             return;
@@ -3051,6 +3052,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </span>
             </div>
 
+            <p className="text-[11px] text-zinc-300">Only shared files reach the simulated buyer. Messages and invites stay as drafts. Times use IST.</p>
             <div className="flex flex-wrap gap-1">
               {(
                 [
@@ -3065,8 +3067,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     channel: "whatsapp" as const,
                   },
                   {
-                    label: "Schedule 15m demo",
-                    instruction: `Create a 15-minute demo calendar invite for ${firstName} tomorrow.`,
+                    label: "Plan 15m demo",
+                    instruction: "Schedule a 15-minute demo tomorrow at ",
                     channel: "calendar" as const,
                   },
                 ] as const
@@ -3075,7 +3077,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   key={chip.label}
                   type="button"
                   disabled={coworkSending}
-                  onClick={() => void handleRunCoworkAction(chip.instruction, chip.channel)}
+                  onClick={() => chip.channel === "calendar" ? setCoworkInstruction(chip.instruction) : void handleRunCoworkAction(chip.instruction, chip.channel)}
                   className="rounded-lg border border-sky-200/[0.22] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-white disabled:opacity-40"
                 >
                   {chip.label}
@@ -3095,7 +3097,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 value={coworkInstruction}
                 onChange={(e) => setCoworkInstruction(e.target.value)}
                 disabled={coworkSending}
-                placeholder={`Tell Cowork what to send to ${firstName}...`}
+                placeholder={`Share pricing, draft email or schedule at 6 pm IST...`}
                 className="w-full rounded-lg border border-sky-200/[0.22] bg-[#071f3b]/65 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
               />
               <div className="flex gap-1.5">
@@ -3112,7 +3114,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   disabled={coworkSending || !coworkInstruction.trim()}
                   className="shrink-0 rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-2.5 py-1.5 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
                 >
-                  {coworkSending ? "Sending..." : "Send via Cowork"}
+                  {coworkSending ? "Working..." : "Run Cowork"}
                 </button>
               </div>
             </form>

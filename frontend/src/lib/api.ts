@@ -133,6 +133,9 @@ export interface CoworkManifestResponse {
 }
 
 export interface CoworkActionItem {
+  status?: "draft" | "shared" | "already_shared" | "private" | "cancelled";
+  shared_files?: string[];
+  shared_rag_docs?: SessionDocumentItem[];
   id: string;
   channel: "email" | "whatsapp" | "calendar" | string;
   recipient_name: string;

@@ -191,11 +191,12 @@ def build_ics_content(
     description: str,
     attendee_name: str,
     attendee_email: str | None = None,
+    *, start: datetime, minutes: int,
 ) -> str:
-    """Generate a minimal valid RFC 5545 .ics calendar invite for a 30-minute follow-up."""
+    """Generate a minimal valid RFC 5545 .ics calendar invite for an explicit follow-up."""
     now = datetime.now(timezone.utc)
-    start = (now + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
-    end = start + timedelta(minutes=30)
+    start = start.astimezone(timezone.utc)
+    end = start + timedelta(minutes=minutes)
     dtstamp = now.strftime("%Y%m%dT%H%M%SZ")
     dtstart = start.strftime("%Y%m%dT%H%M%SZ")
     dtend = end.strftime("%Y%m%dT%H%M%SZ")
@@ -214,7 +215,7 @@ def build_ics_content(
         f"DTEND:{dtend}",
         f"SUMMARY:{_ics_escape(title)}",
         f"DESCRIPTION:{_ics_escape(description)}",
-        "STATUS:CONFIRMED",
+        "STATUS:TENTATIVE",
     ]
     if attendee_email and attendee_email.strip():
         lines.append(
@@ -248,9 +249,6 @@ def _build_offline_cowork_draft(
     product_currency: str,
     product_summary: str,
 ) -> dict[str, str]:
-    short_instruction = " ".join((instruction or "").strip().split())
-    if len(short_instruction) > 120:
-        short_instruction = short_instruction[:117].rstrip() + "..."
     first_name = (recipient_name or "there").strip().split()[0]
     price_text = _format_public_price(product_price, product_currency)
     offer_line = f"{product_name} ({price_text})" if price_text else product_name
@@ -266,25 +264,12 @@ def _build_offline_cowork_draft(
     if channel == "whatsapp":
         subject = f"{product_name} — Quick Follow-Up"
         body_parts = [f"Hi {first_name}, thanks for speaking with me today!"]
-        body_parts.append(f"As requested ({short_instruction}), here is the quick recap for {offer_line}.")
+        body_parts.append(f"As requested, here is the quick recap for {offer_line}.")
         if summary_line:
             body_parts.append(summary_line)
         body_parts.append("Let me know a good time if you have any questions.")
         body = "\n\n".join(body_parts)
-        summary_for_buyer = f"Shared a quick WhatsApp follow-up on {offer_line}: {short_instruction}"
-        return {"subject": subject, "body": body, "summary_for_buyer": summary_for_buyer}
-
-    if channel == "calendar":
-        subject = f"{product_name} Follow-Up Call — {recipient_name}"
-        body_parts = [
-            f"Scheduled follow-up with {recipient_name}{context_note}.",
-            f"Agenda: {short_instruction}",
-            f"Offer discussed: {offer_line}",
-        ]
-        if summary_line:
-            body_parts.append(f"Overview: {summary_line}")
-        body = "\n".join(body_parts)
-        summary_for_buyer = f"Sent a calendar invite for a 30-min {product_name} follow-up ({short_instruction})."
+        summary_for_buyer = f"WhatsApp draft for {offer_line}"
         return {"subject": subject, "body": body, "summary_for_buyer": summary_for_buyer}
 
     # email
@@ -292,7 +277,7 @@ def _build_offline_cowork_draft(
     lines = [
         f"Hi {first_name},",
         "",
-        f"Thank you for your time on our call. Following up on your note ({short_instruction}), here are the details for {offer_line}{context_note}:",
+        f"Thank you for your time on our call. As discussed, here are the details for {offer_line}{context_note}:",
     ]
     if summary_line:
         lines.extend(["", summary_line])
@@ -305,7 +290,7 @@ def _build_offline_cowork_draft(
         ]
     )
     body = "\n".join(lines)
-    summary_for_buyer = f"Emailed details for {offer_line} regarding: {short_instruction}"
+    summary_for_buyer = f"Email draft for {offer_line}"
     return {"subject": subject, "body": body, "summary_for_buyer": summary_for_buyer}
 
 
@@ -323,6 +308,9 @@ async def draft_cowork_client_action(
     product_summary: str = "",
     product_verified_facts: dict[str, Any] | None = None,
     recent_transcript: list[dict[str, str]] | None = None,
+    slot: datetime | None = None,
+    agenda: str | None = None,
+    minutes: int = 30,
 ) -> dict[str, Any]:
     """Draft a grounded, zero-secret-leak client action for email, whatsapp, or calendar.
 
@@ -332,6 +320,20 @@ async def draft_cowork_client_action(
     resolved_channel = infer_cowork_channel(instruction, channel)
     clean_name = (recipient_name or "Prospect").strip()
     clean_email = (recipient_email or "").strip() or None
+
+    if resolved_channel == "calendar":
+        if slot is None:
+            raise ValueError("Calendar drafts require a start time")
+        subject = f"{product_name} — {'Demo' if 'demo' in instruction.lower() else 'Follow-up'}"
+        body = f"{slot:%d %b %Y, %I:%M %p} IST · {minutes} minutes"
+        if agenda:
+            body += f" · Review {agenda}"
+        return {
+            "channel": "calendar", "recipient_name": clean_name, "recipient_email": clean_email,
+            "subject": subject, "body": body, "summary_for_buyer": body,
+            "mailto_url": None, "whatsapp_url": None, "provider": "local_calendar",
+            "ics_content": build_ics_content(subject, body, clean_name, clean_email, start=slot, minutes=minutes),
+        }
 
     public_facts: dict[str, Any] = {}
     if isinstance(product_verified_facts, dict):
@@ -416,11 +418,7 @@ async def draft_cowork_client_action(
 
     mailto_url = build_mailto_url(clean_email, subject, body) if resolved_channel == "email" else None
     whatsapp_url = build_whatsapp_url(body) if resolved_channel == "whatsapp" else None
-    ics_content = (
-        build_ics_content(subject, body, clean_name, clean_email)
-        if resolved_channel == "calendar"
-        else None
-    )
+    ics_content = None
 
     return {
         "channel": resolved_channel,

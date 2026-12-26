@@ -80,3 +80,8 @@ def trim_native_callback_question(reply: str, language: str) -> str:
             prefix = source[:index].rstrip(" ,;—-।.")
             return prefix + "."
     return reply
+
+
+def explicit_native_acceptance(answer: str) -> bool:
+    """Only whole affirmative responses, never substrings of a counteroffer."""
+    return any(_normalized(answer) in map(_normalized, cues[1]) for cues in _CUES.values())

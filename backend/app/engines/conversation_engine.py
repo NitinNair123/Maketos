@@ -11,7 +11,7 @@ from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
 from app.engines.pricing_decision import evaluate_pricing_and_gates
 from app.engines.prism_evaluator import evaluate_turn_with_prism
 from app.engines.rubric_scorer import apply_bounded_rubric_update, heuristic_rubric_fallback
-from app.engines.situational_context import recent_buyer_situation, situation_prompt
+from app.engines.situational_context import buyer_context, conversation_guidance, situation_prompt
 from app.models.domain import CustomerWorldState
 from app.prompts.registry import RUBRIC_JUDGE_SYSTEM_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
 
@@ -441,7 +441,18 @@ def prepare_fast_speaking_turn(
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
-    context_instruction = situation_prompt(recent_buyer_situation(conversation_history))
+    system_prompt += (
+        "\nReact to the last thing you actually heard. Keep one thought per breath. "
+        "Remember the caller’s stated name and company. If you missed the purpose, ask only for that. "
+        "When busy or wary, a fragment or a brief answer is enough. Don't fill every pause "
+        "with another question. Let your established personality and language guide phrasing. "
+        "If a concern has been answered, move on or explain the remaining doubt. "
+        "A proposed callback is your choice. Accept with a time and brief goodbye, "
+        "counter with another time, or decline. Never accept and restart discovery."
+    )
+    context = buyer_context(conversation_history, state.psych.conviction_flags)
+    system_prompt += "\n" + conversation_guidance(context, shared_document_context or "")
+    context_instruction = situation_prompt(context.situation)
     if context_instruction:
         system_prompt += "\n\n=== RECENT BUYER CIRCUMSTANCES ===\n" + context_instruction
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]

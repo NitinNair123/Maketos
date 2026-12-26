@@ -121,6 +121,13 @@ async def test_callback_acceptance_is_consistent_in_stream_and_audio(monkeypatch
         assert text == expected
         assert audio == text
         assert done["customer_turn"]["transcript"] == text
+        if language == "english":
+            assert done["call_ended"] and done["outcome"] == "deferred_followup"
+            follow = await client.post(f"/api/cowork/sessions/{sid}/action",
+                                       json={"instruction": "Schedule what we agreed"})
+            assert follow.status_code == 200, follow.text
+            assert "06:00 PM" in follow.json()["body"]
+            assert follow.json()["buyer_notified"] is False
 
 
 @pytest.mark.asyncio

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, SessionTurn, SimulationSession
-from app.engines.situational_context import recent_buyer_situation
+from app.engines.situational_context import buyer_context
 
 _SKILL_SUMMARY_CACHE_TTL_SECONDS = 30.0
 _SKILL_SUMMARY_CACHE_MAX_USERS = 256
@@ -328,9 +328,17 @@ def compute_coach_whisper(state: CustomerWorldState, turn_count: int, conversati
     if psych.deal_outcome == "disqualified_cleanly":
         return "Clean disqualification! Protecting trust on bad-fit leads boosts your ethical closing score."
 
-    if recent_buyer_situation(conversation_history):
+    if psych.deal_outcome == "deferred_followup":
+        return "Follow-up agreed. Review the time and prepare a reminder in Cowork."
+    context = buyer_context(conversation_history, psych.conviction_flags)
+    if context.situation:
+        last = (conversation_history or [{}])[-1].get("content", "").lower()
+        if any(phrase in last for phrase in ("tell me quickly", "make it quick", "go ahead", "i can talk")):
+            return "They have a moment. Answer briefly and let them choose whether to continue or take a callback."
         return "The prospect is occupied — keep it brief and offer a convenient callback."
 
+    if context.requested_topic and psych.patience_score >= 35:
+        return f"Check the {context.requested_topic} request in Cowork. Confirm receipt before moving on."
     if psych.patience_score < 35:
         return "Patience is running thin — apologize briefly, get straight to the point, and stop pitching."
     if psych.can_purchase_gate:
@@ -630,11 +638,11 @@ def build_followup_artifacts(
     if outcome == "purchased":
         whatsapp_raw = (
             f"Hi {first_name}, great speaking with you! Confirming your onboarding at {price_text} "
-            f"tailored for {known_req}. I've shared the written terms and kickoff schedule—reply here anytime if you need help."
+            f"tailored for {known_req}. I can walk you through the written terms and kickoff schedule—reply here anytime if you need help."
         )
         email_subject = f"Welcome aboard, {first_name} — Onboarding & Terms Summary ({price_text})"
         bullet_1 = f"Confirmed plan for {known_req} at {price_text} with full onboarding support."
-        bullet_2 = "Written SLA, milestone checklist, and support contacts attached for your records."
+        bullet_2 = "Written SLA, milestone checklist, and support contacts can be reviewed together."
         bullet_3 = "Kickoff session ready to schedule at your preferred time slot this week."
         next_step = "Reply with two convenient slots for your kickoff walkthrough."
     elif outcome == "disqualified_cleanly":
@@ -661,6 +669,17 @@ def build_followup_artifacts(
             if final_state.authority.approval_required and final_state.authority.final_decision_maker != "self"
             else "Would a brief 10-minute walkthrough on Thursday or Friday work to answer remaining questions?"
         )
+
+    agreement = (turns[-1].state_snapshot_json or {}).get("_callback") if turns else None
+    if agreement and outcome == "deferred_followup":
+        slot = datetime.fromisoformat(agreement["start"]).strftime("%d %b %Y at %I:%M %p IST")
+        confirmation = f"Hi {first_name}, thanks for your time. I’ll call you on {slot} as agreed."
+        if agreement.get("agenda"):
+            confirmation += f" We’ll go over the {agreement['agenda']} then."
+        return {
+            "recommended_drill": recommended_drill, "whatsapp_recap": confirmation,
+            "email_subject": f"Callback on {slot}", "email_body": confirmation,
+        }
 
     if len(whatsapp_raw) > 480:
         whatsapp_recap = whatsapp_raw[:477].rsplit(" ", 1)[0].rstrip(",;:- ") + "..."
