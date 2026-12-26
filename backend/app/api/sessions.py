@@ -17,6 +17,7 @@ from app.auth import (
     get_current_user,
     is_admin_user,
 )
+from app.api.cowork import execute_cowork_voice_vault_command
 from app.api.sessions_debrief import TranslateDebriefRequest, debrief_router
 from app.api.sessions_runtime import (
     MAX_AUDIO_UPLOAD_BYTES,
@@ -39,6 +40,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, get_db
 from app.security import session_create_limiter, speculate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
+from app.engines.cowork_vault import is_cowork_wake_command
 from app.engines.dictate_engine import dictate_post_call_note  # noqa: F401 (re-exported for test patches)
 from app.engines.rag_engine import (
     format_rag_context_for_prompt,
@@ -597,6 +599,26 @@ async def process_conversation_turn(
         if not rep_text:
             raise HTTPException(status_code=400, detail="No speech or text detected in turn")
 
+        # Hands-free "Hey Cowork, ..." interception — routes to vault/RAG without burning a buyer turn
+        if is_cowork_wake_command(rep_text) and product_row is not None:
+            try:
+                cowork_res = await execute_cowork_voice_vault_command(
+                    db=db,
+                    sim_session=sim_session,
+                    customer=customer,
+                    product=product_row,
+                    current_user=current_user,
+                    raw_transcript=rep_text,
+                    acquire_lock=False,
+                )
+            except HTTPException as exc:
+                cowork_res = {"error": str(exc.detail), "transcript": rep_text}
+            return {
+                "cowork_intercepted": True,
+                "cowork": cowork_res,
+                "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
+            }
+
         # 2. Load prior conversation history (strictly monotonic turn_index under session lock)
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -1010,6 +1032,41 @@ async def process_conversation_turn_stream(
 
     if not rep_text:
         raise HTTPException(status_code=400, detail="No speech or text detected in turn")
+
+    # Hands-free "Hey Cowork, ..." interception (works for Browser STT, Sarvam Saaras v4 STT, and typed text)
+    if is_cowork_wake_command(rep_text) and product_row is not None:
+        speculator.clear_session(session_id)
+        try:
+            cowork_result = await execute_cowork_voice_vault_command(
+                db=db,
+                sim_session=sim_session,
+                customer=customer,
+                product=product_row,
+                current_user=current_user,
+                raw_transcript=rep_text,
+            )
+        except HTTPException as exc:
+            cowork_result = {"error": str(exc.detail), "transcript": rep_text}
+
+        async def cowork_event_generator():
+            yield _sse_event("cowork_command", cowork_result)
+            yield _sse_event(
+                "done",
+                {
+                    "cowork_intercepted": True,
+                    "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
+                },
+            )
+
+        return StreamingResponse(
+            cowork_event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     # Check in-call shared documents (RAG) — if docs are attached, bypass stale speculation so buyer checks live docs!
     rag_context, doc_verification_status, doc_citations, doc_summary = await _build_session_rag_context(

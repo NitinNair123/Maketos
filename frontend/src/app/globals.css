@@ -100,6 +100,160 @@ body {
   }
 }
 
+@keyframes meshDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.06);
+  }
+}
+
+@keyframes slideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideUpSoft {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes ringPulseOut {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.58);
+    opacity: 0;
+  }
+}
+
+@keyframes drawStrike {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.ambient-mesh {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.ambient-mesh::before,
+.ambient-mesh::after {
+  content: "";
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(88px);
+  opacity: 0.32;
+  animation: meshDrift 18s ease-in-out infinite;
+}
+
+.ambient-mesh::before {
+  width: 38vw;
+  height: 38vw;
+  top: -12vw;
+  left: -8vw;
+  background: radial-gradient(circle, rgba(124, 58, 237, 0.45), transparent 70%);
+}
+
+.ambient-mesh::after {
+  width: 34vw;
+  height: 34vw;
+  bottom: -14vw;
+  right: -8vw;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.32), transparent 70%);
+  animation-delay: -9s;
+}
+
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    var(--spotlight-color, rgba(16, 185, 129, 0.14)),
+    transparent 42%
+  );
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.btn-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  pointer-events: none;
+}
+
+.btn-shimmer:hover::after {
+  animation: shimmerSweep 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 .animate-fade-up {
   animation: fadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -112,10 +266,39 @@ body {
   animation: pulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
 
+.animate-ring-pulse {
+  animation: ringPulseOut 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-slide-in-right {
+  animation: slideInRight 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slide-up {
+  animation: slideUpSoft 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-scale-in {
+  animation: scaleIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-draw-strike {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: drawStrike 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .animate-wave-bar {
   animation: waveBar 0.9s ease-in-out infinite;
   transform-origin: center;
 }
+
+.stagger-1 { animation-delay: 50ms; }
+.stagger-2 { animation-delay: 100ms; }
+.stagger-3 { animation-delay: 150ms; }
+.stagger-4 { animation-delay: 200ms; }
+.stagger-5 { animation-delay: 250ms; }
+.stagger-6 { animation-delay: 300ms; }
 
 /* Native <dialog> modal polish */
 dialog:modal {
@@ -134,7 +317,15 @@ dialog::backdrop {
   .animate-fade-up,
   .animate-message-in,
   .animate-pulse-ring,
+  .animate-ring-pulse,
+  .animate-slide-in-right,
+  .animate-slide-up,
+  .animate-scale-in,
+  .animate-draw-strike,
   .animate-wave-bar,
+  .ambient-mesh::before,
+  .ambient-mesh::after,
+  .btn-shimmer:hover::after,
   dialog:modal {
     animation: none !important;
   }

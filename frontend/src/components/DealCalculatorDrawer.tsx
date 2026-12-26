@@ -69,14 +69,14 @@ export function DealCalculatorDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[3px] transition-opacity"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Deal Calculator"
     >
       <div
-        className="flex h-full w-full max-w-[400px] flex-col border-l border-white/[0.1] bg-[#0e1017] p-5 text-zinc-100 shadow-2xl"
+        className="animate-slide-in-right flex h-full w-full max-w-[400px] flex-col border-l border-white/[0.12] bg-[#0e1017]/95 p-5 text-zinc-100 shadow-2xl backdrop-blur-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-3.5">

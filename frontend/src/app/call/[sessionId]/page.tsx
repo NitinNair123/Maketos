@@ -27,6 +27,7 @@ import {
 } from "@/lib/api";
 import { CoworkActionList } from "@/components/StudioVoiceAndCoworkPanel";
 import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
+import { VoiceAuraOrb } from "@/components/VoiceAuraOrb";
 import {
   AudioPlayerQueue,
   BrowserSpeechHandle,
@@ -41,6 +42,8 @@ import {
   playHangupTone,
   playIndianRingback,
 } from "@/lib/telephony-audio";
+
+const COWORK_WAKE_RE = /^\s*(?:hey|hi|ok(?:ay)?|yo|hello|excuse me)?[,\s]*co[\s-]?work(?:er)?\b/i;
 
 type TurnItem = SessionTurnRecord & {
   optimistic_id?: string;
@@ -677,6 +680,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       utteranceId?: string | null;
     }): Promise<boolean> => {
       if (processingTurnRef.current || callEnded) return false;
+
+      // Hands-free "Hey Cowork, ..." interception for Browser STT & typed text (zero buyer turn burned!)
+      if (opts.transcript && COWORK_WAKE_RE.test(opts.transcript)) {
+        setLiveDraft("");
+        await submitCoworkVoiceResult({ transcript: opts.transcript });
+        return true;
+      }
+
       processingTurnRef.current = true;
       setProcessingTurn(true);
       setStreamingReplyActive(false);
@@ -737,6 +748,32 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           throw new Error(await extractApiError(res, "Turn failed"));
         }
         const data = await res.json();
+        if (data.cowork_intercepted) {
+          setTurns((prev) => prev.filter((item) => item.optimistic_id !== optimisticId));
+          const cw = (data.cowork || {}) as Record<string, unknown>;
+          if (typeof cw.error === "string" && cw.error) {
+            setCoworkError(cw.error);
+          } else {
+            const cwShared = cw.shared_rag_docs as SessionDocumentItem[] | undefined;
+            if (Array.isArray(cwShared) && cwShared.length > 0) {
+              setSharedDocs((prev) => {
+                const seen = new Set(prev.map((d) => d.filename));
+                return [...cwShared.filter((d) => !seen.has(d.filename)), ...prev];
+              });
+            }
+            const cwAction = cw.action as CoworkActionItem | undefined;
+            if (cwAction?.id) {
+              setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
+            }
+            const matched = cw.matched_docs as Array<{ filename?: string }> | undefined;
+            const docName = matched?.[0]?.filename || "document";
+            setCoworkToast(
+              `Cowork shared "${docName}"${cw.buyer_notified ? " — RAG active & buyer notified" : ""}`
+            );
+            setTimeout(() => setCoworkToast(null), 5000);
+          }
+          return true;
+        }
         const turnProvider: string | undefined =
           data.llm_provider ?? data.customer_turn?.llm_provider;
         const turnIsFallback = Boolean(
@@ -905,8 +942,38 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             return;
           }
 
+          if (eventName === "cowork_command") {
+            setTurns((prev) => prev.filter((item) => item.optimistic_id !== optimisticId));
+            if (typeof payload.error === "string" && payload.error) {
+              setCoworkError(payload.error);
+            } else {
+              const cwShared = payload.shared_rag_docs as SessionDocumentItem[] | undefined;
+              if (Array.isArray(cwShared) && cwShared.length > 0) {
+                setSharedDocs((prev) => {
+                  const seen = new Set(prev.map((d) => d.filename));
+                  return [...cwShared.filter((d) => !seen.has(d.filename)), ...prev];
+                });
+              }
+              const cwAction = payload.action as CoworkActionItem | undefined;
+              if (cwAction?.id) {
+                setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
+              }
+              const matched = payload.matched_docs as Array<{ filename?: string }> | undefined;
+              const docName = matched?.[0]?.filename || "document";
+              setCoworkToast(
+                `Cowork shared "${docName}"${payload.buyer_notified ? " — RAG active & buyer notified" : ""}`
+              );
+              setTimeout(() => setCoworkToast(null), 5000);
+            }
+            return;
+          }
+
           if (eventName === "done") {
             receivedDone = true;
+            if (payload.cowork_intercepted) {
+              setTurns((prev) => prev.filter((item) => item.optimistic_id !== optimisticId));
+              return;
+            }
             const ct = (payload.customer_turn || {}) as Record<string, unknown>;
             const turnProvider =
               typeof payload.llm_provider === "string"
@@ -1107,7 +1174,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         }
       }
     },
-    [callEnded, pinnedVoice?.language_code, pinnedVoice?.provider, playVoice, router, sessionId, silentDevVoice, ttsMode]
+    [callEnded, pinnedVoice?.language_code, pinnedVoice?.provider, playVoice, router, sessionId, silentDevVoice, submitCoworkVoiceResult, ttsMode]
   );
 
   const stopMicCapture = useCallback((abortWithoutSend = false) => {
@@ -1827,35 +1894,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </span>
               </div>
 
-              {/* Caller Avatar + Pulse */}
-              <div className="relative mt-8 flex h-28 w-28 items-center justify-center">
-                {(isAiSpeaking || isRinging) && (
-                  <>
-                    <span
-                      className={`animate-pulse-ring absolute inset-0 rounded-full border-2 ${
-                        isRinging ? "border-amber-400/70" : "border-violet-400/70"
-                      }`}
-                    />
-                    <span
-                      className={`animate-pulse-ring absolute -inset-3 rounded-full border ${
-                        isRinging ? "border-amber-400/35" : "border-violet-400/35"
-                      } [animation-delay:300ms]`}
-                    />
-                  </>
-                )}
-                <div
-                  className={`flex h-24 w-24 items-center justify-center rounded-full border-2 text-2xl font-bold transition-all ${
-                    isRinging
-                      ? "border-amber-400/80 bg-gradient-to-br from-amber-500/30 to-orange-600/30 text-amber-100"
-                      : isAiSpeaking
-                      ? "border-violet-400/80 bg-gradient-to-br from-violet-600/40 to-indigo-600/40 text-white shadow-[0_0_32px_rgba(139,92,246,0.45)]"
-                      : isRecording
-                      ? "border-rose-400/80 bg-gradient-to-br from-rose-500/30 to-pink-600/25 text-white"
-                      : "border-white/[0.15] bg-white/[0.06] text-zinc-100"
-                  }`}
-                >
-                  {getInitials(leadCard?.full_name)}
-                </div>
+              {/* Caller Avatar + Animated Voice Aura Orb */}
+              <div className="mt-8 flex items-center justify-center">
+                <VoiceAuraOrb
+                  initials={getInitials(leadCard?.full_name)}
+                  isAiSpeaking={isAiSpeaking}
+                  isRecording={isRecording}
+                  coworkListening={coworkListening}
+                  isRinging={isRinging}
+                  micLevel={micLevel}
+                  size="lg"
+                />
               </div>
 
               {/* Caller Name & Status */}
@@ -2028,20 +2077,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           {/* Prospect Live Presence Strip */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] bg-[#0c0d14]/70 px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3.5">
-              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
-                {isAiSpeaking && (
-                  <span className="animate-pulse-ring absolute inset-0 rounded-full border-2 border-violet-400/70" />
-                )}
-                <div
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border text-xs font-bold transition-all ${
-                    isAiSpeaking
-                      ? "border-violet-400/70 bg-gradient-to-br from-violet-600/40 to-indigo-600/40 text-white shadow-[0_0_24px_rgba(139,92,246,0.4)]"
-                      : "border-white/[0.1] bg-white/[0.05] text-zinc-200"
-                  }`}
-                >
-                  {getInitials(leadCard?.full_name)}
-                </div>
-              </div>
+              <VoiceAuraOrb
+                initials={getInitials(leadCard?.full_name)}
+                isAiSpeaking={isAiSpeaking}
+                isRecording={isRecording}
+                coworkListening={coworkListening}
+                isRinging={isRinging}
+                micLevel={micLevel}
+                size="sm"
+              />
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -2611,20 +2655,37 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
 
               {(coworkListening || coworkToast) && (
-                <div className="flex justify-center">
+                <div className="animate-slide-up flex justify-center">
                   <span
-                    className={`rounded-full border px-3 py-0.5 text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11px] font-medium shadow-lg backdrop-blur-md ${
                       coworkListening
                         ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
-                        : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                        : "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
                     }`}
                   >
-                    {coworkListening
-                      ? "Listening for Cowork... Say 'Hey Cowork, share the pricing doc' then click Send"
-                      : `✓ ${coworkToast}`}
+                    {coworkListening ? (
+                      <>
+                        <span className="flex h-3 items-center gap-0.5" aria-hidden="true">
+                          {[0, 120, 240].map((delay, i) => (
+                            <span
+                              key={i}
+                              style={{ animationDelay: `${delay}ms` }}
+                              className="animate-wave-bar h-3 w-0.5 rounded-full bg-cyan-300"
+                            />
+                          ))}
+                        </span>
+                        Listening for Cowork... Say &lsquo;Hey Cowork, share the pricing doc&rsquo; then click Send
+                      </>
+                    ) : (
+                      `✓ ${coworkToast}`
+                    )}
                   </span>
                 </div>
               )}
+
+              <p className="text-center text-[10px] text-zinc-500">
+                Tip: Just say <span className="font-semibold text-cyan-300/90">&ldquo;Hey Cowork, share the pricing doc&rdquo;</span> anytime while speaking — no button needed.
+              </p>
 
               {customerCutInBanner && (
                 <div className="flex justify-center">

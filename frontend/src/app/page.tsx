@@ -27,6 +27,8 @@ import {
 } from "@/lib/api";
 import { StudioCustomVoicePanel } from "@/components/StudioVoiceAndCoworkPanel";
 import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
+import { AnimatedScoreRing } from "@/components/AnimatedScoreRing";
+import { SpotlightCard } from "@/components/SpotlightCard";
 
 const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
   { code: "hinglish", label: "Hinglish" },
@@ -643,7 +645,8 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="bg-dot-grid relative min-h-screen">
+      <div className="ambient-mesh" aria-hidden="true" />
       {/* Top Studio Navbar */}
       <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#090a0f]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
@@ -783,22 +786,32 @@ export default function HomePage() {
         {status?.skill_summary && (
           <section className="animate-fade-up mb-7 rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#121420]/95 to-[#0d0e16]/95 p-5 shadow-xl">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-violet-300">
-                    Skill Mastery
-                  </span>
-                  <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                    {status.skill_summary.level_title} · {status.skill_summary.overall_mastery}/100
-                  </span>
-                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-                    Streak: {status.skill_summary.practice_streak_days}d · {status.skill_summary.completed_sessions} calls
-                  </span>
+              <div className="flex items-center gap-4">
+                <AnimatedScoreRing
+                  score={status.skill_summary.overall_mastery}
+                  size={76}
+                  strokeWidth={6}
+                  label="Mastery"
+                  tone="violet"
+                  className="shrink-0"
+                />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-violet-300">
+                      Skill Mastery
+                    </span>
+                    <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      {status.skill_summary.level_title} · {status.skill_summary.overall_mastery}/100
+                    </span>
+                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+                      Streak: {status.skill_summary.practice_streak_days}d · {status.skill_summary.completed_sessions} calls
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400">
+                    <strong className="text-zinc-200">{status.skill_summary.recommended_next_drill.title}:</strong>{" "}
+                    {status.skill_summary.recommended_next_drill.goal_tip}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-400">
-                  <strong className="text-zinc-200">{status.skill_summary.recommended_next_drill.title}:</strong>{" "}
-                  {status.skill_summary.recommended_next_drill.goal_tip}
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -929,42 +942,49 @@ export default function HomePage() {
                   </button>
                 </div>
               ) : (
-                products.map((prod) => {
+                products.map((prod, prodIdx) => {
                   const active = prod.id === selectedProductId;
+                  const staggerClass = `stagger-${Math.min(6, (prodIdx % 6) + 1)}`;
                   return (
-                    <button
+                    <SpotlightCard
                       key={prod.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setSelectedProductId(prod.id)}
-                      className={`group relative w-full rounded-2xl border p-5 text-left transition-all duration-200 ${
+                      active={active}
+                      accentColor={active ? "rgba(139, 92, 246, 0.22)" : "rgba(16, 185, 129, 0.14)"}
+                      className={`animate-fade-up ${staggerClass} ${
                         active
                           ? "border-violet-500/60 bg-gradient-to-b from-violet-500/[0.11] to-[#12131c] shadow-[0_0_0_1px_rgba(139,92,246,0.2),0_12px_32px_-12px_rgba(124,58,237,0.35)]"
                           : "border-white/[0.07] bg-[#11121a]/80 hover:border-white/[0.14] hover:bg-[#141620]"
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-medium uppercase tracking-wider text-violet-300/90">
-                              {prod.category}
-                            </span>
-                            {active && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
-                                Selected
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedProductId(prod.id)}
+                        className="group relative w-full p-5 text-left"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-medium uppercase tracking-wider text-violet-300/90">
+                                {prod.category}
                               </span>
-                            )}
+                              {active && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
+                                  Selected
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="break-words text-base font-semibold text-white">{prod.name}</h3>
                           </div>
-                          <h3 className="break-words text-base font-semibold text-white">{prod.name}</h3>
+                          <span className="shrink-0 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-emerald-300">
+                            ₹{prod.selling_price.toLocaleString("en-IN")}
+                          </span>
                         </div>
-                        <span className="shrink-0 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-semibold text-emerald-300">
-                          ₹{prod.selling_price.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                      <p className="mt-2.5 break-words text-xs leading-relaxed text-zinc-400">
-                        {prod.short_description}
-                      </p>
-                    </button>
+                        <p className="mt-2.5 break-words text-xs leading-relaxed text-zinc-400">
+                          {prod.short_description}
+                        </p>
+                      </button>
+                    </SpotlightCard>
                   );
                 })
               )}
@@ -1346,7 +1366,7 @@ export default function HomePage() {
                 type="button"
                 disabled={launching || !selectedProductId}
                 onClick={() => handleStartClick()}
-                className="group relative flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-[0_8px_28px_-6px_rgba(124,58,237,0.65)] transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
+                className="btn-shimmer group relative flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-[0_8px_28px_-6px_rgba(124,58,237,0.65)] transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-50"
               >
                 {launching ? (
                   <>

@@ -9,7 +9,11 @@ SHARED_DOCS_DIR = Path(__file__).resolve().parents[2] / "shared_docs"
 _ALLOWED_SUFFIXES = {".txt", ".md"}
 
 _WAKE_PREFIX_RE = re.compile(
-    r"^\s*(?:hey|hi|ok(?:ay)?|yo|please|hello)?[,.\s]*\bco[\s-]?work\b[,:\s.-]*",
+    r"^\s*(?:hey|hi|ok(?:ay)?|yo|please|hello|excuse me)?[,.\s]*\bco[\s-]?work(?:er)?\b[,:\s.-]*",
+    re.I,
+)
+_WAKE_DETECT_RE = re.compile(
+    r"^\s*(?:hey|hi|ok(?:ay)?|yo|hello|excuse me)?[,\s]*co[\s-]?work(?:er)?\b",
     re.I,
 )
 _STOPWORDS = {
@@ -99,6 +103,11 @@ def read_vault_doc_text(filename: str) -> tuple[str, str]:
     """Safely read a document from the shared vault directory."""
     path = _safe_resolve_doc(filename)
     return path.name, path.read_text(encoding="utf-8", errors="replace")
+
+
+def is_cowork_wake_command(text: str) -> bool:
+    """Return True when an utterance starts with a Cowork wake phrase like 'Hey Cowork, ...'."""
+    return bool(_WAKE_DETECT_RE.match(text or ""))
 
 
 def strip_cowork_wake_phrase(text: str) -> str:

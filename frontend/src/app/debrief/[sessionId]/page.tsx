@@ -32,6 +32,7 @@ import {
   translateDebrief,
 } from "@/lib/api";
 import { DebriefIntegrationsCard } from "@/components/DebriefIntegrationsCard";
+import { AnimatedScoreRing } from "@/components/AnimatedScoreRing";
 
 const TRANSLATE_LANGUAGES = [
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
@@ -978,7 +979,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               </div>
               <div className="flex items-center gap-3">
                 <span
-                  className={`hidden -rotate-6 select-none rounded-lg border-2 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest sm:inline-block ${
+                  className={`animate-scale-in hidden -rotate-6 select-none rounded-lg border-2 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest sm:inline-block ${
                     report.outcome === "purchased"
                       ? "border-emerald-400/70 bg-emerald-500/10 text-emerald-300"
                       : report.outcome === "disqualified_cleanly"
@@ -1000,13 +1001,12 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                     ? "SOLID PITCH"
                     : "NEEDS DRILL"}
                 </span>
-                <div className="rounded-2xl border border-white/[0.1] bg-[#0a0b10] px-4 py-2 text-right">
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">Overall Score</div>
-                  <div className="font-mono text-xl font-bold text-white">
-                    {report.methodology_scorecard.overall_score}
-                    <span className="text-xs font-normal text-zinc-400">/100</span>
-                  </div>
-                </div>
+                <AnimatedScoreRing
+                  score={report.methodology_scorecard.overall_score}
+                  size={84}
+                  strokeWidth={6}
+                  label="Score"
+                />
                 <div
                   className={`flex h-12 w-12 items-center justify-center rounded-2xl border text-lg font-extrabold ${
                     report.methodology_scorecard.grade === "S" || report.methodology_scorecard.grade === "A"
@@ -1741,14 +1741,27 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                     </div>
                     <div className="break-words text-zinc-400">
                       Instead of:{" "}
-                      <span
-                        className={`italic transition ${
-                          practiced
-                            ? "text-rose-300/80 line-through decoration-rose-500 decoration-2"
-                            : "text-zinc-300"
-                        }`}
-                      >
-                        &ldquo;{alt.original_quote}&rdquo;
+                      <span className="relative inline italic transition">
+                        <span className={practiced ? "text-rose-300/75" : "text-zinc-300"}>
+                          &ldquo;{alt.original_quote}&rdquo;
+                        </span>
+                        {practiced && (
+                          <svg
+                            viewBox="0 0 100 6"
+                            preserveAspectRatio="none"
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0 top-1/2 h-2 w-full -translate-y-1/2 overflow-visible"
+                          >
+                            <path
+                              d="M0 3 Q 30 1.5, 55 3.5 T 100 2.5"
+                              fill="none"
+                              stroke="#f43f5e"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              className="animate-draw-strike"
+                            />
+                          </svg>
+                        )}
                       </span>
                     </div>
                     <div
@@ -1875,7 +1888,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         const baseScore = report.methodology_scorecard?.overall_score ?? 0;
         const projected = Math.min(100, baseScore + doneFixes * 6);
         return (
-          <div className="sticky bottom-0 z-20 border-t border-white/[0.1] bg-[#0b0d14]/95 px-5 py-3 backdrop-blur-xl">
+          <div className="animate-slide-up sticky bottom-0 z-20 border-t border-white/[0.1] bg-[#0b0d14]/95 px-5 py-3 backdrop-blur-xl">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-semibold text-white">

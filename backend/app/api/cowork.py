@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -529,49 +530,21 @@ async def list_cowork_vault_documents(
     return {"docs": list_shared_vault_docs()}
 
 
-@router.post("/sessions/{session_id}/voice-command")
-async def cowork_voice_command(
-    session_id: str,
-    transcript: str | None = Form(default=None),
-    channel: str = Form(default="auto"),
-    recipient_email: str | None = Form(default=None),
-    filename: str | None = Form(default=None),
-    audio_file: UploadFile | None = File(default=None),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+async def execute_cowork_voice_vault_command(
+    db: AsyncSession,
+    *,
+    sim_session: SimulationSession,
+    customer: Customer,
+    product: Product,
+    current_user: User,
+    raw_transcript: str,
+    filename: str | None = None,
+    channel: str = "auto",
+    recipient_email: str | None = None,
+    acquire_lock: bool = True,
 ) -> dict[str, Any]:
-    """Wake Cowork vocally (or via text/quick-pick) to find & share a vault doc directly on the live call."""
-    sim_session = await _get_owned_session(db, session_id, current_user)
-    customer = await db.get(Customer, sim_session.customer_id)
-    product = await db.get(Product, sim_session.product_id)
-    if not customer or not product:
-        raise HTTPException(status_code=404, detail="Session entities not found")
-
-    raw_transcript = (transcript or "").strip()
-    if not raw_transcript and audio_file is not None:
-        audio_bytes = await _read_upload_bounded(audio_file)
-        if not audio_bytes:
-            raise HTTPException(status_code=400, detail="Empty audio recording for Cowork command")
-        ws_lang = "hinglish"
-        if isinstance(customer.world_state_json, dict):
-            ws_lang = str(((customer.world_state_json.get("psych") or {}).get("language_style")) or "hinglish")
-        try:
-            stt_res = await transcribe_trainee_audio(
-                db=db,
-                audio_bytes=audio_bytes,
-                filename=audio_file.filename or "cowork.webm",
-                language_hint=ws_lang,
-                session_id=session_id,
-                user_id=current_user.id,
-            )
-            await db.commit()
-        except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
-        raw_transcript = (stt_res.transcript or "").strip()
-
-    if not raw_transcript and not (filename or "").strip():
-        raise HTTPException(status_code=400, detail="No voice command or document filename provided")
-
+    """Match a vault doc from a Cowork voice/text command, share into RAG, draft packet, and notify buyer."""
+    session_id = sim_session.id
     clean_command = strip_cowork_wake_phrase(raw_transcript) if raw_transcript else f"Share {filename}"
     matched_docs: list[dict[str, Any]] = []
     if (filename or "").strip():
@@ -648,7 +621,8 @@ async def cowork_voice_command(
     buyer_notified = False
     shared_rag_docs: list[dict[str, Any]] = []
 
-    async with _get_session_lock(session_id):
+    lock_ctx = _get_session_lock(session_id) if acquire_lock else nullcontext()
+    async with lock_ctx:
         await db.refresh(sim_session)
         await db.refresh(customer)
 
@@ -753,3 +727,59 @@ async def cowork_voice_command(
         "action": action_payload,
         "buyer_notified": buyer_notified,
     }
+
+
+@router.post("/sessions/{session_id}/voice-command")
+async def cowork_voice_command(
+    session_id: str,
+    transcript: str | None = Form(default=None),
+    channel: str = Form(default="auto"),
+    recipient_email: str | None = Form(default=None),
+    filename: str | None = Form(default=None),
+    audio_file: UploadFile | None = File(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Wake Cowork vocally (or via text/quick-pick) to find & share a vault doc directly on the live call."""
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    customer = await db.get(Customer, sim_session.customer_id)
+    product = await db.get(Product, sim_session.product_id)
+    if not customer or not product:
+        raise HTTPException(status_code=404, detail="Session entities not found")
+
+    raw_transcript = (transcript or "").strip()
+    if not raw_transcript and audio_file is not None:
+        audio_bytes = await _read_upload_bounded(audio_file)
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio recording for Cowork command")
+        ws_lang = "hinglish"
+        if isinstance(customer.world_state_json, dict):
+            ws_lang = str(((customer.world_state_json.get("psych") or {}).get("language_style")) or "hinglish")
+        try:
+            stt_res = await transcribe_trainee_audio(
+                db=db,
+                audio_bytes=audio_bytes,
+                filename=audio_file.filename or "cowork.webm",
+                language_hint=ws_lang,
+                session_id=session_id,
+                user_id=current_user.id,
+            )
+            await db.commit()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raw_transcript = (stt_res.transcript or "").strip()
+
+    if not raw_transcript and not (filename or "").strip():
+        raise HTTPException(status_code=400, detail="No voice command or document filename provided")
+
+    return await execute_cowork_voice_vault_command(
+        db,
+        sim_session=sim_session,
+        customer=customer,
+        product=product,
+        current_user=current_user,
+        raw_transcript=raw_transcript,
+        filename=filename,
+        channel=channel,
+        recipient_email=recipient_email,
+    )

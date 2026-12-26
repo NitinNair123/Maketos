@@ -6,13 +6,14 @@ from sqlalchemy import select
 
 from app.database import AsyncSessionLocal
 from app.engines.cowork_vault import (
+    is_cowork_wake_command,
     list_shared_vault_docs,
     match_vault_docs,
     read_vault_doc_text,
     strip_cowork_wake_phrase,
 )
 from app.main import app
-from app.models.entities import Customer, ProactiveEvent, SessionDocument
+from app.models.entities import Customer, ProactiveEvent, SessionDocument, SessionTurn
 from tests.auth_helpers import login_as_admin
 
 
@@ -31,6 +32,12 @@ def test_vault_docs_present_and_path_traversal_blocked():
 
 
 def test_wake_phrase_stripping_and_doc_matching():
+    assert is_cowork_wake_command("Hey Cowork, share the pricing doc") is True
+    assert is_cowork_wake_command("ok co-work send security sheet") is True
+    assert is_cowork_wake_command("Cowork share ROI guide") is True
+    assert is_cowork_wake_command("My coworker uses Razorpay") is False
+    assert is_cowork_wake_command("Let's work together on pricing") is False
+
     assert strip_cowork_wake_phrase("Hey Cowork, please share the pricing doc") == "please share the pricing doc"
     assert strip_cowork_wake_phrase("ok cowork share refund policy") == "share refund policy"
 
@@ -103,3 +110,58 @@ async def test_cowork_voice_command_shares_vault_doc_to_rag_and_notifies_buyer()
             ).scalar_one()
             claims = (cust.world_state_json.get("truth") or {}).get("claims_made_to_rep") or []
             assert any("shieldpay_smart_pos_pricing_and_settlement.txt" in c for c in claims)
+
+
+@pytest.mark.asyncio
+async def test_turn_stream_intercepts_hands_free_hey_cowork_without_buyer_turn():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await login_as_admin(client)
+
+        products = (await client.get("/api/products")).json()
+        shield = next(p for p in products if "shieldpay" in p["name"].lower())
+        sess = (
+            await client.post(
+                "/api/sessions",
+                json={
+                    "product_id": shield["id"],
+                    "language_style": "hinglish",
+                    "difficulty": "medium",
+                    "voice_strategy": "silent_dev",
+                    "call_type": "cold_call",
+                },
+            )
+        ).json()
+        sid = sess["session_id"]
+
+        async with AsyncSessionLocal() as db:
+            turns_before = (
+                await db.execute(select(SessionTurn).where(SessionTurn.session_id == sid))
+            ).scalars().all()
+            count_before = len(turns_before)
+
+        res = await client.post(
+            f"/api/sessions/{sid}/turn/stream",
+            data={
+                "transcript": "Hey Cowork, please share the ShieldPay pricing sheet",
+                "silent_dev": "true",
+            },
+        )
+        assert res.status_code == 200
+        body = res.text
+        assert "event: cowork_command" in body
+        assert "event: done" in body
+        assert '"cowork_intercepted": true' in body
+        assert "shieldpay_smart_pos_pricing_and_settlement.txt" in body
+
+        async with AsyncSessionLocal() as db:
+            turns_after = (
+                await db.execute(select(SessionTurn).where(SessionTurn.session_id == sid))
+            ).scalars().all()
+            assert len(turns_after) == count_before
+
+            rag_rows = (
+                await db.execute(select(SessionDocument).where(SessionDocument.session_id == sid))
+            ).scalars().all()
+            assert len(rag_rows) == 1
+            assert rag_rows[0].filename == "shieldpay_smart_pos_pricing_and_settlement.txt"
