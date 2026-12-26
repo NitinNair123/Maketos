@@ -1503,15 +1503,30 @@ async def start_followup_session(
         prior_call_num = len(existing_mem) + 1
 
         # Build compact non-secret summary of the completed call for both Speaking LLM and Lead Info rail
-        summary_bits = [
-            f"Call #{prior_call_num} ({body.days_elapsed} days ago): ended as {parent_session.final_outcome.replace('_', ' ')}"
-        ]
-        if world_state.price.lowest_rep_offered_price is not None:
-            summary_bits.append(f"lowest price discussed ₹{int(round(world_state.price.lowest_rep_offered_price)):,}")
-        if world_state.truth.unresolved_misconceptions:
-            summary_bits.append(f"still unresolved: {world_state.truth.unresolved_misconceptions[0]}")
+        had_product_discussion = (
+            bool(world_state.truth.claims_made_to_rep)
+            or world_state.price.lowest_rep_offered_price is not None
+            or (
+                world_state.psych.conviction_flags.need_discovered
+                or world_state.psych.conviction_flags.value_proven
+                or world_state.psych.conviction_flags.objections_resolved
+            )
+        )
+        outcome_label = parent_session.final_outcome.replace("_", " ")
+        if not had_product_discussion and parent_session.final_outcome in ("hung_up", "deferred_followup"):
+            summary_bits = [
+                f"Call #{prior_call_num} ({body.days_elapsed} days ago): brief call ended as {outcome_label} before product details were discussed"
+            ]
         else:
-            summary_bits.append("main product doubts were addressed")
+            summary_bits = [
+                f"Call #{prior_call_num} ({body.days_elapsed} days ago): ended as {outcome_label}"
+            ]
+            if world_state.price.lowest_rep_offered_price is not None:
+                summary_bits.append(f"lowest price discussed ₹{int(round(world_state.price.lowest_rep_offered_price)):,}")
+            if world_state.truth.unresolved_misconceptions:
+                summary_bits.append(f"still unresolved: {world_state.truth.unresolved_misconceptions[0]}")
+            else:
+                summary_bits.append("main product doubts were addressed")
 
         new_entry = {
             "call_number": prior_call_num,

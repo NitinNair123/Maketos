@@ -65,18 +65,18 @@ _V4_SPEAKER_MAP: dict[tuple[str, str], str] = {
 
 
 _EMOTION_PROSODY_MAP: dict[str, dict[str, float]] = {
-    "done_hanging_up": {"pace": 1.16, "temperature": 0.64, "pitch": -0.06, "loudness": 1.12},
-    "frustrated_ready_to_end": {"pace": 1.15, "temperature": 0.66, "pitch": 0.05, "loudness": 1.12},
-    "irritated_and_impatient": {"pace": 1.12, "temperature": 0.64, "pitch": 0.03, "loudness": 1.08},
-    "mildly_annoyed": {"pace": 1.08, "temperature": 0.62, "pitch": 0.01, "loudness": 1.03},
-    "suspicious_and_defensive": {"pace": 1.00, "temperature": 0.58, "pitch": -0.04, "loudness": 0.98},
-    "skeptical_and_probing": {"pace": 1.03, "temperature": 0.58, "pitch": -0.02, "loudness": 0.99},
-    "guarded_but_listening": {"pace": 1.04, "temperature": 0.58, "pitch": 0.0, "loudness": 1.00},
+    "done_hanging_up": {"pace": 1.12, "temperature": 0.62, "pitch": -0.02, "loudness": 1.06},
+    "frustrated_ready_to_end": {"pace": 1.11, "temperature": 0.64, "pitch": -0.01, "loudness": 1.07},
+    "irritated_and_impatient": {"pace": 1.09, "temperature": 0.62, "pitch": 0.0, "loudness": 1.06},
+    "mildly_annoyed": {"pace": 1.06, "temperature": 0.60, "pitch": 0.0, "loudness": 1.03},
+    "suspicious_and_defensive": {"pace": 1.00, "temperature": 0.58, "pitch": -0.02, "loudness": 0.98},
+    "skeptical_and_probing": {"pace": 1.02, "temperature": 0.58, "pitch": -0.01, "loudness": 0.99},
+    "guarded_but_listening": {"pace": 1.03, "temperature": 0.58, "pitch": 0.0, "loudness": 1.00},
     "curious_and_warming_up": {"pace": 1.04, "temperature": 0.60, "pitch": 0.01, "loudness": 1.01},
-    "interested_but_careful": {"pace": 1.03, "temperature": 0.62, "pitch": 0.02, "loudness": 1.02},
-    "impressed_and_leaning_in": {"pace": 1.02, "temperature": 0.64, "pitch": 0.04, "loudness": 1.04},
-    "convinced_and_engaged": {"pace": 1.04, "temperature": 0.68, "pitch": 0.05, "loudness": 1.06},
-    "respectful_appreciative": {"pace": 1.02, "temperature": 0.60, "pitch": 0.03, "loudness": 1.00},
+    "interested_but_careful": {"pace": 1.03, "temperature": 0.61, "pitch": 0.01, "loudness": 1.02},
+    "impressed_and_leaning_in": {"pace": 1.03, "temperature": 0.63, "pitch": 0.02, "loudness": 1.04},
+    "convinced_and_engaged": {"pace": 1.04, "temperature": 0.66, "pitch": 0.02, "loudness": 1.05},
+    "respectful_appreciative": {"pace": 1.02, "temperature": 0.60, "pitch": 0.01, "loudness": 1.00},
 }
 
 
@@ -110,13 +110,21 @@ def emotion_to_bulbul_prosody(emotion: str) -> dict[str, float]:
     return dict(_EMOTION_PROSODY_MAP["guarded_but_listening"])
 
 
-def emotion_to_expressive_tags(emotion: str, allow_sound_tags: bool = True) -> str:
-    """Map customer mood gradient to clean English emotion tags (never prepend sigh sounds)."""
+_CALM_OPENER_RE = re.compile(
+    r"^\s*(?:sorry|hmm+|accha|achha|honestly|theek\s+hai|ok(?:ay)?|wait|dekhiye)\b",
+    re.I,
+)
+
+
+def emotion_to_expressive_tags(emotion: str, allow_sound_tags: bool = True, text: str = "") -> str:
+    """Map customer mood gradient to tone-aligned English emotion tags (never sigh or shout over calm openers)."""
     del allow_sound_tags  # Never inject [SIGH] pre-speech artifacts
     em = (emotion or "").strip().lower()
     if not em:
         return ""
     if any(k in em for k in ("hanging_up", "frustrated", "irritated", "impatient")):
+        if text and _CALM_OPENER_RE.search(text):
+            return ""
         return "<angry>"
     if "impressed" in em or "convinced" in em or "respectful" in em or "appreciative" in em:
         return "<happy>"
@@ -417,7 +425,11 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
             # (temperature & enable_preprocessing have no effect on it); earlier models take untagged `inputs`.
             if is_beta:
                 beta_text = re.sub(r"\s*(?:\.{3,}|…)\s*", ", ", snippet)
-                tag_prefix = emotion_to_expressive_tags(emotion, allow_sound_tags=allow_sound_tags)
+                tag_prefix = emotion_to_expressive_tags(
+                    emotion,
+                    allow_sound_tags=allow_sound_tags,
+                    text=beta_text,
+                )
                 if beta_text.strip() and tag_prefix:
                     max_body = max(1, 500 - len(tag_prefix))
                     tagged_text = f"{tag_prefix}{beta_text[:max_body]}"

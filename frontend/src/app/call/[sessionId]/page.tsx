@@ -1473,9 +1473,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   async function handleQuickMove(promptText: string) {
     const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
     if (!promptText.trim() || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
-    const wasInterrupted = interruptCustomerNow();
+    interruptCustomerNow();
     setInterruptedBanner(false);
-    await submitTurnToBackend({ transcript: promptText, interrupted: wasInterrupted });
+    // Quick-move clicks stop local audio cleanly without stacking phantom voice-barge-in penalties
+    await submitTurnToBackend({ transcript: promptText, interrupted: false });
   }
 
   async function handleTextSubmit(e: React.FormEvent) {
@@ -1483,10 +1484,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     const trimmed = textInput.trim();
     const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
     if (!trimmed || (processingTurnRef.current && !canInterrupt) || callEnded) return;
-    const wasInterrupted = interruptCustomerNow();
+    interruptCustomerNow();
     setInterruptedBanner(false);
     setTextInput("");
-    const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: wasInterrupted });
+    // Typed turns stop local audio cleanly without stacking phantom voice-barge-in penalties
+    const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: false });
     if (!ok) {
       // Restore draft so user does not lose their typed pitch on network/backend error
       setTextInput((current) => current || trimmed);

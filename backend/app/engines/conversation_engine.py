@@ -402,7 +402,7 @@ def prepare_fast_speaking_turn(
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
-    recent_msgs = [*conversation_history[-12:], {"role": "user", "content": rep_transcript}]
+    recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]
     return state, sync_signals, system_prompt, recent_msgs
 
 
@@ -455,6 +455,52 @@ async def run_fast_speaking_turn(
     )
 
 
+_CLAIM_HINT_RE = re.compile(
+    r"(?:₹\s*[\d,]+|rs\.?\s*[\d,]+|\b\d{1,3}\s*(?:k|hazaar|hazar|thousand|lakh)\b|"
+    r"\b(?:tally|zoho|pw|physics\s*wallah|allen|fiitjee|salesforce|freshworks|sap|soundbox|"
+    r"competitor|doosra\s+option|co-?founder|spouse|wife|husband|partner|father|dad|boss|manager|finance|"
+    r"written|refund|exit\s+policy|next\s+month|weekend)\b)",
+    re.I,
+)
+_SELF_FACT_HINT_RE = re.compile(
+    r"\b(?:monthly\s+inquiries|inquiries|spreadsheets?|excel|whatsapp|manual\s+follow-?ups?|"
+    r"drop\s+year|percentile|self-?study|team\s+of|employees|store|shop|d2c|branch|clients?|"
+    r"students?|doctors?|clinic|reporting\s+delay|currently\s+using|abhi\s+ham|mera\s+beta|meri\s+beti)\b",
+    re.I,
+)
+
+
+def _compact_fact_snippet(text: str, max_words: int = 14) -> str:
+    words = re.sub(r"\s+", " ", (text or "").strip()).split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words]).rstrip(",.;:-") + "..."
+
+
+def _extract_deterministic_memory_facts(
+    customer_reply: str,
+    state: CustomerWorldState,
+) -> tuple[str | None, str | None]:
+    """Deterministically extract customer claims & disclosed self-facts when System-1 Prism runs."""
+    reply = (customer_reply or "").strip()
+    if not reply:
+        return None, None
+    # Do not split mid-sentence on spoken ellipses ("...")
+    sentences = [s.strip() for s in re.split(r"(?<!\.\.)(?<=[!?।])\s+|(?<!\.)\.\s+", reply) if s.strip()]
+    new_claim: str | None = None
+    new_self_fact: str | None = None
+
+    for s in sentences:
+        if new_claim is None and _CLAIM_HINT_RE.search(s):
+            if s.lower() not in " ".join(state.truth.claims_made_to_rep).lower():
+                new_claim = _compact_fact_snippet(s, max_words=20)
+        if new_self_fact is None and _SELF_FACT_HINT_RE.search(s):
+            if s.lower() not in " ".join(state.self_memory.personal_facts_disclosed).lower():
+                new_self_fact = _compact_fact_snippet(s, max_words=20)
+
+    return new_claim, new_self_fact
+
+
 async def evaluate_rubric_delta(
     state: CustomerWorldState,
     rep_transcript: str,
@@ -502,12 +548,13 @@ async def evaluate_rubric_delta(
     if settings.sarvam_api_key.strip():
         prism_res = await evaluate_turn_with_prism(state, rep_transcript, customer_reply)
         if prism_res is not None:
+            det_claim, det_self_fact = _extract_deterministic_memory_facts(customer_reply, state)
             return RubricDeltaResult(
                 tags=prism_res["tags"],
                 resolved_misconceptions=prism_res["resolved_misconceptions"],
-                new_customer_claim=None,
+                new_customer_claim=det_claim,
                 approval_satisfied=bool(prism_res["approval_satisfied"]),
-                new_self_fact=None,
+                new_self_fact=det_self_fact,
                 provider="sarvam_prism",
                 prism_scores=dict(prism_res.get("prism_scores") or {}),
             )
