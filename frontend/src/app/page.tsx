@@ -29,6 +29,7 @@ import { StudioCustomVoicePanel } from "@/components/StudioVoiceAndCoworkPanel";
 import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
 import { AnimatedScoreRing } from "@/components/AnimatedScoreRing";
 import { SpotlightCard } from "@/components/SpotlightCard";
+import { Hero3DOrb } from "@/components/Hero3DOrb";
 
 const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
   { code: "hinglish", label: "Hinglish" },
@@ -46,11 +47,11 @@ const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: s
 ];
 
 function creditTone(used: number, limit: number): string {
-  if (limit <= 0) return "text-slate-900";
+  if (limit <= 0) return "text-zinc-200";
   const ratio = used / limit;
-  if (ratio >= 1) return "text-rose-700";
-  if (ratio >= 0.8) return "text-amber-700";
-  return "text-slate-900";
+  if (ratio >= 1) return "text-rose-300";
+  if (ratio >= 0.8) return "text-amber-300";
+  return "text-zinc-200";
 }
 
 type LaunchCallOptions = {
@@ -92,6 +93,7 @@ export default function HomePage() {
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
   const [showCalcDrawer, setShowCalcDrawer] = useState(false);
+  const [showUsagePopover, setShowUsagePopover] = useState(false);
   const [coachBriefingLoading, setCoachBriefingLoading] = useState(false);
   const [coachBriefingScript, setCoachBriefingScript] = useState<string | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
@@ -645,12 +647,12 @@ export default function HomePage() {
   }
 
   return (
-    <div className="relative min-h-screen text-slate-900">
+    <div className="relative min-h-screen">
       {/* Top Studio Navbar */}
-      <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur-md">
+      <nav className="sticky top-0 z-20 border-b border-sky-200/18 bg-[#08213f]/55 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-slate-900 text-white shadow-sm ring-1 ring-slate-900/10">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-gradient-to-br from-sky-300 via-sky-400 to-blue-500 shadow-[0_0_24px_rgba(56,189,248,0.45)] ring-1 ring-white/40">
               {[0, 120, 240, 80, 180].map((delay, i) => (
                 <span
                   key={i}
@@ -664,80 +666,37 @@ export default function HomePage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight text-slate-900">PitchCraft</span>
-                <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-700">
+                <span className="text-sm font-bold tracking-tight text-white">PitchCraft</span>
+                <span className="rounded-md border border-sky-300/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-200">
                   Voice AI
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">Live Customer Psychology Simulator</p>
+              <p className="text-[11px] text-zinc-400">Live Customer Psychology Simulator</p>
             </div>
           </div>
 
           {status ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-700">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                {activeLlm}
-              </span>
-              <span
-                title={status.credits_meter.elevenlabs_license_note}
-                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono tabular-nums text-slate-500"
-              >
-                11Labs{" "}
-                <strong
-                  className={creditTone(
-                    status.credits_meter.elevenlabs_chars_used,
-                    status.credits_meter.elevenlabs_chars_limit
-                  )}
-                >
-                  {status.credits_meter.elevenlabs_chars_used.toLocaleString()}
-                </strong>
-                /{(status.credits_meter.elevenlabs_chars_limit / 1000).toFixed(0)}k
-              </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono tabular-nums text-slate-500">
-                Sarvam{" "}
-                <strong
-                  className={creditTone(
-                    status.credits_meter.sarvam_chars_used,
-                    status.credits_meter.sarvam_chars_limit
-                  )}
-                >
-                  {status.credits_meter.sarvam_chars_used.toLocaleString()}
-                </strong>
-                /{(status.credits_meter.sarvam_chars_limit / 1000).toFixed(0)}k
-              </span>
-              <span className="hidden rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono tabular-nums text-slate-500 sm:inline-flex">
-                Turns{" "}
-                <strong
-                  className={`ml-1 ${creditTone(
-                    status.credits_meter.llm_turns_used,
-                    status.credits_meter.daily_llm_turn_limit
-                  )}`}
-                >
-                  {status.credits_meter.llm_turns_used}
-                </strong>
-                /{status.credits_meter.daily_llm_turn_limit}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${
-                  status.learner.access_tier === "full"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                    : "border-amber-200 bg-amber-50 text-amber-800"
-                }`}
-              >
-                {status.learner.access_tier === "full" ? "Admin · Full API" : "Limited Access"}
-              </span>
+            <div className="relative flex items-center gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => setShowCalcDrawer(true)}
-                className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 transition hover:bg-emerald-100"
+                className="rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 font-medium text-white backdrop-blur-md transition hover:bg-white/20"
               >
                 Deal Calc
+              </button>
+              <button
+                type="button"
+                aria-expanded={showUsagePopover}
+                onClick={() => setShowUsagePopover((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.06] px-3.5 py-1.5 font-medium text-sky-50 backdrop-blur-md transition hover:bg-white/15"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                Usage
               </button>
               {status.account?.permissions.can_access_admin && (
                 <Link
                   href="/admin"
-                  className="rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                  className="rounded-full border border-sky-200/25 bg-white/[0.06] px-3.5 py-1.5 font-medium text-sky-50 backdrop-blur-md transition hover:bg-white/15"
                 >
                   Admin
                 </Link>
@@ -747,16 +706,66 @@ export default function HomePage() {
                 onClick={() => {
                   void logoutUser().then(() => router.replace("/login"));
                 }}
-                className="rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                className="rounded-full border border-white/15 bg-transparent px-3 py-1.5 font-medium text-sky-100/80 transition hover:bg-white/10 hover:text-white"
               >
                 Sign out
               </button>
+
+              {showUsagePopover && (
+                <div className="glass-panel animate-scale-in absolute right-0 top-12 z-40 w-72 rounded-2xl p-4 text-xs text-sky-50 shadow-2xl">
+                  <div className="mb-3 flex items-center justify-between border-b border-white/15 pb-2">
+                    <span className="font-semibold text-white">Account &amp; Usage</span>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                        status.learner.access_tier === "full"
+                          ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
+                          : "border-amber-400/40 bg-amber-400/15 text-amber-200"
+                      }`}
+                    >
+                      {status.learner.access_tier === "full" ? "Admin · Full" : "Guest"}
+                    </span>
+                  </div>
+                  <div className="space-y-2.5 font-mono text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="font-sans text-sky-100/75">Active LLM</span>
+                      <span className="font-semibold text-white">{activeLlm}</span>
+                    </div>
+                    <div className="flex items-center justify-between" title={status.credits_meter.elevenlabs_license_note}>
+                      <span className="font-sans text-sky-100/75">ElevenLabs</span>
+                      <span>
+                        <strong className={creditTone(status.credits_meter.elevenlabs_chars_used, status.credits_meter.elevenlabs_chars_limit)}>
+                          {status.credits_meter.elevenlabs_chars_used.toLocaleString()}
+                        </strong>
+                        /{(status.credits_meter.elevenlabs_chars_limit / 1000).toFixed(0)}k
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-sans text-sky-100/75">Sarvam TTS</span>
+                      <span>
+                        <strong className={creditTone(status.credits_meter.sarvam_chars_used, status.credits_meter.sarvam_chars_limit)}>
+                          {status.credits_meter.sarvam_chars_used.toLocaleString()}
+                        </strong>
+                        /{(status.credits_meter.sarvam_chars_limit / 1000).toFixed(0)}k
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-sans text-sky-100/75">Daily Turns</span>
+                      <span>
+                        <strong className={creditTone(status.credits_meter.llm_turns_used, status.credits_meter.daily_llm_turn_limit)}>
+                          {status.credits_meter.llm_turns_used}
+                        </strong>
+                        /{status.credits_meter.daily_llm_turn_limit}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
-            <span className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-600">
+            <span className="flex items-center gap-1.5 rounded-full border border-sky-200/[0.18] bg-white/[0.03] px-3 py-1 text-[11px] text-zinc-400">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  loadingInitial ? "animate-pulse bg-amber-500" : "bg-rose-500"
+                  loadingInitial ? "animate-pulse bg-amber-400" : "bg-rose-400"
                 }`}
               />
               {activeLlm}
@@ -766,33 +775,65 @@ export default function HomePage() {
       </nav>
 
       <main className="relative z-10 mx-auto max-w-6xl px-5 py-8 sm:py-10">
-        {/* Hero */}
-        <section className="animate-fade-up mb-7 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm sm:p-7">
-          <div className="max-w-3xl">
-            <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 font-semibold text-sky-800">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                Powered by Sarvam AI
-              </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-slate-600">
-                {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts_beta_active ? "Sarvam's latest TTS model" : status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
-              </span>
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
-                10 Indian Languages + Hinglish &amp; English (12 Modes)
-              </span>
+        {/* Cinematic 3D Split Hero */}
+        <section className="glass-panel animate-fade-up mb-8 rounded-3xl p-6 sm:p-8">
+          <div className="grid items-center gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 font-semibold text-white">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
+                  Powered by Sarvam AI · 12 Voice Modes
+                </span>
+              </div>
+              <h1 className="text-3xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl">
+                Practice closing <span className="text-gradient-animated">before the real call.</span>
+              </h1>
+              <p className="max-w-xl text-sm leading-relaxed text-sky-100/80 sm:text-[15px]">
+                Rehearse real-world sales calls with autonomous AI buyers, hidden budgets, live RAG document checks, and hands-free <strong className="text-white">&ldquo;Hey Cowork&rdquo;</strong> assistance.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={launching || !selectedProductId}
+                  onClick={() => handleStartClick()}
+                  className="btn-primary btn-shimmer inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm disabled:opacity-50"
+                >
+                  {launching ? "Dialing Prospect..." : "Start Voice Call"}
+                </button>
+                <button
+                  type="button"
+                  disabled={coachBriefingLoading}
+                  onClick={() => void handlePlayCoachBriefing()}
+                  className="rounded-2xl border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20 disabled:opacity-50"
+                >
+                  {coachBriefingLoading ? "Preparing Briefing..." : "Voice Coach Briefing"}
+                </button>
+              </div>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-              Practice closing <span className="text-sky-600">before the real call.</span>
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
-              Learn real-world sales &amp; negotiation across 10 Indian languages + Hinglish &amp; English (12 modes) with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
-            </p>
+
+            <div className="relative flex flex-col items-center justify-center lg:col-span-5">
+              <div className="relative flex items-center justify-center">
+                <Hero3DOrb size={220} />
+                {status?.skill_summary && (
+                  <div className="glass-panel absolute -bottom-1 right-0 flex items-center gap-2.5 rounded-2xl px-3.5 py-2">
+                    <div className="text-right">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/85">
+                        {status.skill_summary.level_title}
+                      </div>
+                      <div className="font-mono text-sm font-bold text-white tabular-nums">
+                        {status.skill_summary.overall_mastery}/100 Mastery
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </section>
 
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
         {status?.skill_summary && (
-          <section className="animate-fade-up stagger-1 mb-7 rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm">
+          <section className="glass-panel animate-fade-up stagger-1 mb-7 rounded-3xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <AnimatedScoreRing
@@ -805,18 +846,18 @@ export default function HomePage() {
                 />
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-sky-700">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                       Skill Mastery
                     </span>
-                    <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-900">
+                    <span className="rounded-full border border-sky-200/[0.22] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-semibold text-white">
                       {status.skill_summary.level_title} · {status.skill_summary.overall_mastery}/100
                     </span>
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-amber-800">
+                    <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
                       Streak: {status.skill_summary.practice_streak_days}d · {status.skill_summary.completed_sessions} calls
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">
-                    <strong className="text-slate-900">{status.skill_summary.recommended_next_drill.title}:</strong>{" "}
+                  <p className="text-xs text-zinc-400">
+                    <strong className="text-zinc-200">{status.skill_summary.recommended_next_drill.title}:</strong>{" "}
                     {status.skill_summary.recommended_next_drill.goal_tip}
                   </p>
                 </div>
@@ -826,7 +867,7 @@ export default function HomePage() {
                   type="button"
                   disabled={coachBriefingLoading}
                   onClick={() => void handlePlayCoachBriefing()}
-                  className="shrink-0 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-900 transition hover:bg-sky-100 disabled:opacity-40"
+                  className="shrink-0 rounded-xl border border-cyan-300/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-400/25 disabled:opacity-40"
                 >
                   {coachBriefingLoading ? "Briefing..." : "Voice Coach Briefing"}
                 </button>
@@ -843,15 +884,15 @@ export default function HomePage() {
                       difficultyOverride: drill.difficulty,
                     });
                   }}
-                  className="shrink-0 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-40"
+                  className="shrink-0 rounded-xl border border-sky-300/40 bg-sky-400/15 px-3.5 py-2 text-xs font-semibold text-sky-100 transition hover:bg-sky-400/25 disabled:opacity-40"
                 >
                   Practice Recommended Drill →
                 </button>
               </div>
             </div>
             {coachBriefingScript && (
-              <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-slate-800">
-                <span className="mr-2 rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-700">
+              <div className="mt-3 rounded-xl border border-cyan-300/25 bg-cyan-400/[0.08] px-3.5 py-2.5 text-xs text-indigo-100">
+                <span className="mr-2 rounded bg-cyan-400/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-100">
                   Samvaad Coach
                 </span>
                 {coachBriefingScript}
@@ -859,14 +900,14 @@ export default function HomePage() {
             )}
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {status.skill_summary.skills.map((sk) => (
-                <div key={sk.key} className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5">
+                <div key={sk.key} className="rounded-xl border border-sky-200/[0.15] bg-[#082242]/60 p-2.5">
                   <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <span className="truncate font-medium text-slate-700">{sk.short_label}</span>
-                    <span className="font-mono tabular-nums text-slate-500">{sk.rated ? sk.score : "—"}</span>
+                    <span className="truncate font-medium text-zinc-300">{sk.short_label}</span>
+                    <span className="font-mono text-zinc-400">{sk.rated ? sk.score : "—"}</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 transition-all"
+                      className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all"
                       style={{ width: `${sk.rated ? Math.max(4, sk.score) : 0}%` }}
                     />
                   </div>
@@ -879,7 +920,7 @@ export default function HomePage() {
         {errorMsg && (
           <div
             role="alert"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
           >
             <span>{errorMsg}</span>
             <div className="flex items-center gap-2">
@@ -887,7 +928,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => void loadBootstrap()}
-                  className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-semibold text-rose-700 transition hover:bg-rose-100"
+                  className="rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 font-semibold text-white transition hover:bg-rose-500/30"
                 >
                   Retry Connection
                 </button>
@@ -895,7 +936,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setErrorMsg(null)}
-                className="font-medium text-rose-600 transition hover:text-rose-900"
+                className="text-rose-300 transition hover:text-white"
               >
                 Dismiss
               </button>
@@ -908,10 +949,10 @@ export default function HomePage() {
           <section className="animate-fade-up space-y-4 lg:col-span-7">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 font-mono text-[11px] font-semibold text-white">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[11px] font-semibold text-zinc-300">
                   1
                 </span>
-                <h2 className="text-sm font-semibold tracking-tight text-slate-900">Choose Your Pitch</h2>
+                <h2 className="text-sm font-semibold tracking-tight text-zinc-100">Choose Your Pitch</h2>
               </div>
               <button
                 type="button"
@@ -919,7 +960,7 @@ export default function HomePage() {
                   setCustomError(null);
                   customDialogRef.current?.showModal();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/[0.22] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-sky-300/50 hover:bg-sky-400/10 hover:text-white active:scale-[0.98]"
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -934,17 +975,17 @@ export default function HomePage() {
                   {[0, 1].map((idx) => (
                     <div
                       key={idx}
-                      className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white/80 p-5"
+                      className="h-28 animate-pulse rounded-2xl border border-sky-200/[0.15] bg-[#0c2d52]/56 p-5"
                     />
                   ))}
                 </div>
               ) : products.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500 shadow-sm">
+                <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0c2d52]/56 p-6 text-center text-xs text-zinc-400">
                   <p>No product playbooks loaded yet.</p>
                   <button
                     type="button"
                     onClick={() => void loadBootstrap()}
-                    className="mt-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                    className="mt-3 rounded-xl border border-sky-200/[0.22] bg-white/[0.05] px-3.5 py-2 font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
                   >
                     Reload Playbooks
                   </button>
@@ -957,11 +998,11 @@ export default function HomePage() {
                     <SpotlightCard
                       key={prod.id}
                       active={active}
-                      accentColor={active ? "rgba(14, 165, 233, 0.12)" : "rgba(15, 23, 42, 0.05)"}
+                      accentColor={active ? "rgba(125, 211, 252, 0.26)" : "rgba(16, 185, 129, 0.20)"}
                       className={`animate-fade-up ${staggerClass} ${
                         active
-                          ? "border-sky-400 bg-sky-50/50 shadow-sm ring-1 ring-sky-500/20"
-                          : "border-slate-200/90 bg-white shadow-sm hover:border-slate-300 hover:bg-slate-50/60"
+                          ? "border-sky-300/60 bg-gradient-to-b from-sky-300/[0.20] to-[#12131c] shadow-[0_0_0_1px_rgba(125,211,252,0.2),0_12px_32px_-12px_rgba(56,189,248,0.35)]"
+                          : "border-sky-200/[0.16] bg-[#0c2d52]/56 hover:border-sky-200/[0.26] hover:bg-[#0f3660]/64"
                       }`}
                     >
                       <button
@@ -973,22 +1014,22 @@ export default function HomePage() {
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[11px] font-medium uppercase tracking-wider text-sky-700">
+                              <span className="text-[11px] font-medium uppercase tracking-wider text-sky-200/90">
                                 {prod.category}
                               </span>
                               {active && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
                                   Selected
                                 </span>
                               )}
                             </div>
-                            <h3 className="break-words text-base font-semibold text-slate-900">{prod.name}</h3>
+                            <h3 className="break-words text-base font-semibold text-white">{prod.name}</h3>
                           </div>
-                          <span className="shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-emerald-700">
+                          <span className="shrink-0 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-emerald-300">
                             ₹{prod.selling_price.toLocaleString("en-IN")}
                           </span>
                         </div>
-                        <p className="mt-2.5 break-words text-xs leading-relaxed text-slate-600">
+                        <p className="mt-2.5 break-words text-xs leading-relaxed text-zinc-400">
                           {prod.short_description}
                         </p>
                       </button>
@@ -1038,17 +1079,17 @@ export default function HomePage() {
                 if (verifiedEntries.length === 0 && assumptionNotes.length === 0) return null;
 
                 return (
-                  <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                  <div className="space-y-3 rounded-2xl border border-sky-200/[0.16] bg-[#0c2d52]/60/70 p-5">
                     {verifiedEntries.length > 0 && (
                       <div>
                         <div className="mb-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                            <svg className="h-4 w-4 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                            <svg className="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                               <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                             Verified Pitch Facts
                           </div>
-                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                          <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                             Confirmed
                           </span>
                         </div>
@@ -1056,12 +1097,12 @@ export default function HomePage() {
                           {verifiedEntries.map((entry, idx) => (
                             <div
                               key={`${entry.label}-${idx}`}
-                              className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3 text-xs"
+                              className="rounded-xl border border-emerald-500/15 bg-white/[0.02] p-3 text-xs"
                             >
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/80">
                                 {entry.label}
                               </div>
-                              <div className="mt-1 break-words leading-relaxed text-slate-700">
+                              <div className="mt-1 break-words leading-relaxed text-zinc-300">
                                 {entry.value}
                               </div>
                             </div>
@@ -1071,23 +1112,23 @@ export default function HomePage() {
                     )}
 
                     {assumptionNotes.length > 0 && (
-                      <div className="border-t border-slate-200 pt-3.5">
+                      <div className="border-t border-sky-200/[0.15] pt-3.5">
                         <div className="mb-2.5 flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-amber-900">
+                          <span className="text-xs font-semibold text-amber-200">
                             AI-Inferred Assumptions
                           </span>
-                          <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                          <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                             Unconfirmed · Simulation Defaults
                           </span>
                         </div>
-                        <ul className="space-y-1.5 text-xs text-slate-600">
+                        <ul className="space-y-1.5 text-xs text-zinc-400">
                           {assumptionNotes.map((note, idx) => (
                             <li
                               key={idx}
-                              className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3 py-2"
+                              className="flex items-start gap-2 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-3 py-2"
                             >
-                              <span className="mt-0.5 text-amber-600">•</span>
-                              <span className="break-words leading-relaxed text-slate-700">{note}</span>
+                              <span className="mt-0.5 text-amber-400">•</span>
+                              <span className="break-words leading-relaxed text-zinc-300">{note}</span>
                             </li>
                           ))}
                         </ul>
@@ -1099,27 +1140,27 @@ export default function HomePage() {
           </section>
 
           {/* Right: Call Setup Studio Card */}
-          <section className="animate-fade-up stagger-2 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm lg:sticky lg:top-20 lg:col-span-5">
+          <section className="glass-panel animate-fade-up stagger-2 rounded-3xl p-6 lg:sticky lg:top-20 lg:col-span-5">
             <div className="mb-5 flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 font-mono text-[11px] font-semibold text-white">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[11px] font-semibold text-zinc-300">
                 2
               </span>
-              <h2 className="text-sm font-semibold tracking-tight text-slate-900">Call Setup</h2>
+              <h2 className="text-sm font-semibold tracking-tight text-zinc-100">Call Setup</h2>
             </div>
 
             <div className="space-y-5">
               {/* Language */}
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-slate-600">Language &amp; Cadence</span>
-                  <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                  <span className="text-xs font-medium text-zinc-400">Language &amp; Cadence</span>
+                  <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
                     10 Indian Languages + Hinglish &amp; English (12 Modes)
                   </span>
                 </div>
                 <div
                   role="group"
                   aria-label="Select call language"
-                  className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-1.5"
+                  className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1.5"
                 >
                   {ALL_STUDIO_LANGUAGES.map((lang) => (
                     <button
@@ -1127,17 +1168,15 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={languageStyle === lang.code}
                       onClick={() => setLanguageStyle(lang.code)}
-                      className={`rounded-lg border px-2 py-1.5 text-left transition-all ${
+                      className={`rounded-lg px-2 py-1.5 text-left transition-all ${
                         languageStyle === lang.code
-                          ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                          ? "border border-sky-300/45 bg-sky-400/20 text-white shadow-sm"
+                          : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                       }`}
                     >
                       <span className="block text-[11px] font-semibold leading-tight">{lang.label}</span>
                       {lang.native && (
-                        <span className={`block text-[10px] leading-tight ${languageStyle === lang.code ? "text-sky-700" : "text-slate-400"}`}>
-                          {lang.native}
-                        </span>
+                        <span className="block text-[10px] text-zinc-500 leading-tight">{lang.native}</span>
                       )}
                     </button>
                   ))}
@@ -1146,11 +1185,11 @@ export default function HomePage() {
 
               {/* Call Type */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-600">Call Type</span>
+                <span className="mb-2 block text-xs font-medium text-zinc-400">Call Type</span>
                 <div
                   role="group"
                   aria-label="Select call type"
-                  className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-1"
+                  className="grid grid-cols-2 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1"
                 >
                   {(
                     [
@@ -1163,10 +1202,10 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={callType === ct.id}
                       onClick={() => setCallType(ct.id)}
-                      className={`rounded-lg border px-2.5 py-2 text-[11px] leading-tight transition-all ${
+                      className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold leading-tight transition-all ${
                         callType === ct.id
-                          ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                          : "border-transparent bg-transparent font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+                          ? "bg-white/[0.1] text-white shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       {ct.label}
@@ -1177,13 +1216,13 @@ export default function HomePage() {
 
               {/* Difficulty */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-600">Prospect Resistance</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-1">
+                <span className="mb-2 block text-xs font-medium text-zinc-400">Prospect Resistance</span>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1">
                   {(
                     [
-                      { id: "easy", label: "Easy", dot: "bg-emerald-500" },
-                      { id: "medium", label: "Medium", dot: "bg-amber-500" },
-                      { id: "hard", label: "Hard", dot: "bg-rose-500" },
+                      { id: "easy", label: "Easy", dot: "bg-emerald-400" },
+                      { id: "medium", label: "Medium", dot: "bg-amber-400" },
+                      { id: "hard", label: "Hard", dot: "bg-rose-400" },
                     ] as const
                   ).map((lvl) => (
                     <button
@@ -1191,10 +1230,10 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={difficulty === lvl.id}
                       onClick={() => setDifficulty(lvl.id)}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs transition-all ${
+                      className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
                         difficulty === lvl.id
-                          ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                          : "border-transparent bg-transparent font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+                          ? "bg-white/[0.1] text-white shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       <span className={`h-1.5 w-1.5 rounded-full ${lvl.dot}`} />
@@ -1202,7 +1241,7 @@ export default function HomePage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">
+                <p className="mt-1.5 text-[11px] text-zinc-400">
                   Medium &amp; Hard add competitor bluffs, stakeholder excuses, and occasional unconvertible leads.
                 </p>
               </div>
@@ -1210,10 +1249,10 @@ export default function HomePage() {
               {/* Buyer Persona / Archetype */}
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <label htmlFor="buyer-archetype" className="text-xs font-medium text-slate-600">
+                  <label htmlFor="buyer-archetype" className="text-xs font-medium text-zinc-400">
                     Buyer Persona / Archetype
                   </label>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-[10px] text-zinc-500">
                     {status?.archetypes?.length ? `${status.archetypes.length} calibrated` : "Auto"}
                   </span>
                 </div>
@@ -1221,7 +1260,7 @@ export default function HomePage() {
                   id="buyer-archetype"
                   value={selectedArchetype}
                   onChange={(e) => setSelectedArchetype(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-white/[0.09] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-200 focus:border-sky-400 focus:outline-none"
                 >
                   <option value="">Auto (by Difficulty)</option>
                   {(status?.archetypes || []).map((arch) => (
@@ -1234,8 +1273,8 @@ export default function HomePage() {
                   const chosen = status.archetypes.find((a) => a.key === selectedArchetype);
                   if (!chosen) return null;
                   return (
-                    <p className="mt-1.5 text-[11px] text-slate-600">
-                      <strong className="capitalize text-sky-700">
+                    <p className="mt-1.5 text-[11px] text-sky-100/90">
+                      <strong className="capitalize text-sky-200">
                         {chosen.convertibility.replace(/_/g, " ")}:
                       </strong>{" "}
                       {chosen.summary}
@@ -1246,18 +1285,18 @@ export default function HomePage() {
 
               {/* Lead Card Detail */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-600">CRM Lead Info</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-1">
+                <span className="mb-2 block text-xs font-medium text-zinc-400">CRM Lead Info</span>
+                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1">
                   {(["minimal", "basic", "detailed"] as const).map((info) => (
                     <button
                       key={info}
                       type="button"
                       aria-pressed={leadInfoLevel === info}
                       onClick={() => setLeadInfoLevel(info)}
-                      className={`rounded-lg border px-3 py-2 text-xs capitalize transition-all ${
+                      className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition-all ${
                         leadInfoLevel === info
-                          ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                          : "border-transparent bg-transparent font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+                          ? "bg-white/[0.1] text-white shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       {info}
@@ -1268,7 +1307,7 @@ export default function HomePage() {
 
               {/* Voice Engine */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-slate-600">AI Voice Engine</span>
+                <span className="mb-2 block text-xs font-medium text-zinc-400">AI Voice Engine</span>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     {
@@ -1308,19 +1347,19 @@ export default function HomePage() {
                         }}
                         className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
                           active
-                            ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                            ? "border-sky-300/60 bg-sky-400/15 text-white"
+                            : "border-sky-200/[0.16] bg-[#082242]/58/70 text-zinc-400 hover:border-sky-200/[0.26] hover:text-zinc-200"
                         }`}
                       >
                         <div className="text-xs font-semibold">{v.label}</div>
-                        <div className={`text-[10px] ${active ? "text-sky-700" : "text-slate-500"}`}>{v.sub}</div>
+                        <div className="text-[10px] text-zinc-400">{v.sub}</div>
                       </button>
                     );
                   })}
                 </div>
                 {voiceStrategy !== "silent_dev" && voiceStrategy !== "elevenlabs" && (
                   <div className="mt-2.5">
-                    <span className="mb-1.5 block text-[11px] font-medium text-slate-600">
+                    <span className="mb-1.5 block text-[11px] font-medium text-zinc-400">
                       Voice Speed / Quality
                     </span>
                     <div className="grid grid-cols-2 gap-2">
@@ -1337,12 +1376,12 @@ export default function HomePage() {
                             onClick={() => updateTtsMode(m.id)}
                             className={`rounded-xl border px-3 py-2 text-left transition-all ${
                               active
-                                ? "border-emerald-400 bg-emerald-50 font-semibold text-emerald-900 ring-1 ring-emerald-500/20"
-                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                                ? "border-emerald-500/50 bg-emerald-500/12 text-white"
+                                : "border-sky-200/[0.16] bg-[#082242]/58/70 text-zinc-400 hover:border-sky-200/[0.26] hover:text-zinc-200"
                             }`}
                           >
                             <div className="text-xs font-semibold">{m.label}</div>
-                            <div className={`text-[10px] ${active ? "text-emerald-700" : "text-slate-500"}`}>{m.sub}</div>
+                            <div className="text-[10px] text-zinc-400">{m.sub}</div>
                           </button>
                         );
                       })}
@@ -1371,16 +1410,16 @@ export default function HomePage() {
                 onDeleteClonedVoice={(voiceId) => void handleDeleteClonedVoice(voiceId)}
               />
 
-              {/* Primary Dial CTA */}
+              {/* Primary Dial CTA — High-contrast Pure White against Sky-Blue Glass */}
               <button
                 type="button"
                 disabled={launching || !selectedProductId}
                 onClick={() => handleStartClick()}
-                className="group relative flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-slate-900 px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50"
+                className="btn-primary btn-shimmer group relative flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl px-5 py-3.5 text-sm disabled:opacity-50"
               >
                 {launching ? (
                   <>
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-900/25 border-t-slate-950" />
                     Dialing Prospect...
                   </>
                 ) : (
@@ -1399,9 +1438,9 @@ export default function HomePage() {
         {/* Live 11-Product Sarvam AI Stack Strip */}
         <section
           aria-label="Active Sarvam AI products"
-          className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-[11px] shadow-sm"
+          className="glass-panel mt-6 flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-[11px]"
         >
-          <span className="mr-1 font-semibold uppercase tracking-wider text-slate-700">
+          <span className="mr-1 font-semibold uppercase tracking-wider text-sky-200">
             Sarvam AI Stack · 11 Active
           </span>
           {(
@@ -1421,11 +1460,11 @@ export default function HomePage() {
           ).map((item) => (
             <span
               key={item.label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-800"
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
             >
               <span>{item.label}</span>
               {typeof item.count === "number" && (
-                <span className="font-mono text-[10px] tabular-nums text-emerald-700">
+                <span className="font-mono text-[10px] text-emerald-300/90">
                   · {item.count} {item.unit}
                 </span>
               )}
@@ -1447,14 +1486,14 @@ export default function HomePage() {
           if (customDialogRef.current) customDialogRef.current.returnValue = "";
           setCustomError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl"
+        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id={customModalTitleId} className="text-lg font-bold text-slate-900">
+            <h2 id={customModalTitleId} className="text-lg font-bold text-white">
               Pitch Your Own Product
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-zinc-400">
               Add your product manually or answer 3–4 tailored AI questions to separate verified facts from assumptions.
             </p>
           </div>
@@ -1463,7 +1502,7 @@ export default function HomePage() {
             aria-label="Close modal"
             disabled={creatingProduct || loadingQuestions}
             onClick={() => customDialogRef.current?.close()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
           >
             ✕
           </button>
@@ -1473,7 +1512,7 @@ export default function HomePage() {
         <div
           role="tablist"
           aria-label="Product onboarding mode"
-          className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 p-1 text-xs"
+          className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1 text-xs"
         >
           <button
             type="button"
@@ -1484,10 +1523,8 @@ export default function HomePage() {
               setModalTab("quick");
               setCustomError(null);
             }}
-            className={`rounded-lg border px-3 py-2 transition ${
-              modalTab === "quick"
-                ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                : "border-transparent font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+            className={`rounded-lg px-3 py-2 font-semibold transition ${
+              modalTab === "quick" ? "bg-white/[0.1] text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
             Quick Form
@@ -1501,10 +1538,10 @@ export default function HomePage() {
               setModalTab("guided");
               setCustomError(null);
             }}
-            className={`rounded-lg border px-3 py-2 transition ${
+            className={`rounded-lg px-3 py-2 font-semibold transition ${
               modalTab === "guided"
-                ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-                : "border-transparent font-medium text-slate-600 hover:bg-white hover:text-slate-900"
+                ? "bg-sky-400/25 text-violet-100 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
             AI Guided (3–4 Qs)
@@ -1514,7 +1551,7 @@ export default function HomePage() {
         {customError && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+            className="mt-4 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200"
           >
             {customError}
           </div>
@@ -1522,17 +1559,17 @@ export default function HomePage() {
 
         {modalTab === "quick" ? (
           <form onSubmit={handleCreateProduct} className="mt-5 space-y-3.5 text-xs">
-            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+            <div className="rounded-xl border border-sky-300/25 bg-sky-400/[0.07] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold text-slate-900">
+                  <p className="font-semibold text-violet-100">
                     Import PDF Brochure / Pricing Sheet
                   </p>
-                  <p className="text-[11px] text-slate-600">
+                  <p className="text-[11px] text-zinc-400">
                     Powered by Sarvam Document AI (`doc-ai/v1`) — auto-fills product facts below.
                   </p>
                 </div>
-                <label className="cursor-pointer rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-sky-800 shadow-sm transition hover:bg-sky-50">
+                <label className="cursor-pointer rounded-lg border border-sky-200/40 bg-sky-400/20 px-3 py-1.5 text-[11px] font-semibold text-violet-100 transition hover:bg-sky-400/30">
                   {parsingDoc ? "Parsing..." : "Upload File"}
                   <input
                     type="file"
@@ -1544,11 +1581,11 @@ export default function HomePage() {
                 </label>
               </div>
               {docParseStatus && (
-                <p className="mt-2 text-[11px] font-medium text-emerald-700">{docParseStatus}</p>
+                <p className="mt-2 text-[11px] text-emerald-300">{docParseStatus}</p>
               )}
             </div>
             <div>
-              <label htmlFor="custom-prod-name" className="mb-1.5 block font-medium text-slate-700">
+              <label htmlFor="custom-prod-name" className="mb-1.5 block font-medium text-zinc-300">
                 Product / Service Name *
               </label>
               <input
@@ -1560,13 +1597,13 @@ export default function HomePage() {
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 placeholder="e.g., CloudCRM Pro Annual Plan"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="custom-prod-cat" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="custom-prod-cat" className="mb-1.5 block font-medium text-zinc-300">
                   Category
                 </label>
                 <input
@@ -1575,11 +1612,11 @@ export default function HomePage() {
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                   placeholder="e.g., EdTech / B2B SaaS"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="custom-prod-price" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="custom-prod-price" className="mb-1.5 block font-medium text-zinc-300">
                   Selling Price (₹ INR) *
                 </label>
                 <input
@@ -1591,14 +1628,14 @@ export default function HomePage() {
                   value={customPrice}
                   onChange={(e) => setCustomPrice(e.target.value)}
                   placeholder="e.g., 15000"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="custom-prod-desc" className="mb-1.5 block font-medium text-slate-700">
-                What does it do? * <span className="font-normal text-slate-500">(min 8 chars)</span>
+              <label htmlFor="custom-prod-desc" className="mb-1.5 block font-medium text-zinc-300">
+                What does it do? * <span className="font-normal text-zinc-500">(min 8 chars)</span>
               </label>
               <textarea
                 id="custom-prod-desc"
@@ -1609,12 +1646,12 @@ export default function HomePage() {
                 value={customDesc}
                 onChange={(e) => setCustomDesc(e.target.value)}
                 placeholder="Core features, delivery format, and promise..."
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
             <div>
-              <label htmlFor="custom-prod-usp" className="mb-1.5 block font-medium text-slate-700">
+              <label htmlFor="custom-prod-usp" className="mb-1.5 block font-medium text-zinc-300">
                 Strongest Proof / Guarantee / USP
               </label>
               <input
@@ -1622,13 +1659,13 @@ export default function HomePage() {
                 value={customUsp}
                 onChange={(e) => setCustomUsp(e.target.value)}
                 placeholder="e.g., 14-day refund + dedicated onboarding manager"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="custom-comp-name" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="custom-comp-name" className="mb-1.5 block font-medium text-zinc-300">
                   Main Competitor
                 </label>
                 <input
@@ -1636,11 +1673,11 @@ export default function HomePage() {
                   value={customCompName}
                   onChange={(e) => setCustomCompName(e.target.value)}
                   placeholder="e.g., Zoho / Cheaper Alternative"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="custom-comp-price" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="custom-comp-price" className="mb-1.5 block font-medium text-zinc-300">
                   Competitor Price (₹)
                 </label>
                 <input
@@ -1651,7 +1688,7 @@ export default function HomePage() {
                   value={customCompPrice}
                   onChange={(e) => setCustomCompPrice(e.target.value)}
                   placeholder="e.g., 9000"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
             </div>
@@ -1661,14 +1698,14 @@ export default function HomePage() {
                 type="button"
                 disabled={creatingProduct}
                 onClick={() => customDialogRef.current?.close()}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                className="rounded-xl border border-sky-200/[0.22] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creatingProduct}
-                className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+                className="rounded-xl bg-sky-500 px-4 py-2 font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
               >
                 {creatingProduct ? "Saving..." : "Save & Select"}
               </button>
@@ -1676,11 +1713,11 @@ export default function HomePage() {
           </form>
         ) : guidedStep === 1 ? (
           <form onSubmit={handleGenerateGuidedQuestions} className="mt-5 space-y-3.5 text-xs">
-            <p className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-sky-900">
+            <p className="rounded-xl border border-sky-300/20 bg-sky-400/[0.07] px-3.5 py-2.5 text-[11px] leading-relaxed text-sky-100">
               <strong>Step 1 of 2:</strong> Enter your product basics and we&apos;ll generate tailored discovery questions to verify proof, pricing anchors, and objections.
             </p>
             <div>
-              <label htmlFor="guided-prod-name" className="mb-1.5 block font-medium text-slate-700">
+              <label htmlFor="guided-prod-name" className="mb-1.5 block font-medium text-zinc-300">
                 Product / Service Name *
               </label>
               <input
@@ -1691,13 +1728,13 @@ export default function HomePage() {
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 placeholder="e.g., FlowSync B2B CRM Annual"
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor="guided-prod-cat" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="guided-prod-cat" className="mb-1.5 block font-medium text-zinc-300">
                   Category
                 </label>
                 <input
@@ -1706,11 +1743,11 @@ export default function HomePage() {
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                   placeholder="e.g., B2B SaaS / Health / EdTech"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="guided-prod-price" className="mb-1.5 block font-medium text-slate-700">
+                <label htmlFor="guided-prod-price" className="mb-1.5 block font-medium text-zinc-300">
                   Selling Price (₹ INR) *
                 </label>
                 <input
@@ -1722,14 +1759,14 @@ export default function HomePage() {
                   value={customPrice}
                   onChange={(e) => setCustomPrice(e.target.value)}
                   placeholder="e.g., 45000"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 font-mono tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="guided-prod-desc" className="mb-1.5 block font-medium text-slate-700">
-                What does it do? * <span className="font-normal text-slate-500">(min 8 chars)</span>
+              <label htmlFor="guided-prod-desc" className="mb-1.5 block font-medium text-zinc-300">
+                What does it do? * <span className="font-normal text-zinc-500">(min 8 chars)</span>
               </label>
               <textarea
                 id="guided-prod-desc"
@@ -1740,7 +1777,7 @@ export default function HomePage() {
                 value={customDesc}
                 onChange={(e) => setCustomDesc(e.target.value)}
                 placeholder="Core problem solved, target buyer, and deliverables..."
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
 
@@ -1749,14 +1786,14 @@ export default function HomePage() {
                 type="button"
                 disabled={loadingQuestions}
                 onClick={() => customDialogRef.current?.close()}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                className="rounded-xl border border-sky-200/[0.22] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={loadingQuestions}
-                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
               >
                 {loadingQuestions ? (
                   <>
@@ -1771,12 +1808,12 @@ export default function HomePage() {
           </form>
         ) : (
           <form onSubmit={handleFinalizeGuidedProduct} className="mt-5 space-y-3.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] text-emerald-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[11px] text-emerald-200">
               <span>
                 <strong>Step 2 of 2:</strong> Answers become <strong>Verified Facts</strong>; blank fields become clearly labeled <strong>AI Assumptions</strong>.
               </span>
               {guidedIsFallback && (
-                <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200">
                   Template Qs
                 </span>
               )}
@@ -1785,7 +1822,7 @@ export default function HomePage() {
             <div className="max-h-[45vh] space-y-3 overflow-y-auto pr-1">
               {guidedQuestions.map((q, idx) => (
                 <div key={q.id}>
-                  <label htmlFor={`guided-q-${q.id}`} className="mb-1.5 block font-medium text-slate-800">
+                  <label htmlFor={`guided-q-${q.id}`} className="mb-1.5 block font-medium text-zinc-200">
                     {idx + 1}. {q.question}
                   </label>
                   <input
@@ -1795,7 +1832,7 @@ export default function HomePage() {
                       setGuidedAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
                     }
                     placeholder={q.placeholder}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
               ))}
@@ -1809,7 +1846,7 @@ export default function HomePage() {
                   setGuidedStep(1);
                   setCustomError(null);
                 }}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                className="rounded-xl border border-sky-200/[0.22] px-3.5 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
               >
                 ← Back
               </button>
@@ -1818,14 +1855,14 @@ export default function HomePage() {
                   type="button"
                   disabled={creatingProduct}
                   onClick={() => customDialogRef.current?.close()}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+                  className="rounded-xl border border-sky-200/[0.22] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creatingProduct}
-                  className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
                 >
                   {creatingProduct ? "Building Playbook..." : "Save Verified Playbook"}
                 </button>
@@ -1849,10 +1886,10 @@ export default function HomePage() {
           pendingLaunchOptsRef.current = null;
           setConsentError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 id={consentModalTitleId} className="text-lg font-bold text-slate-900">
+          <h2 id={consentModalTitleId} className="text-lg font-bold text-white">
             Microphone &amp; Transcript Consent
           </h2>
           <button
@@ -1860,18 +1897,18 @@ export default function HomePage() {
             aria-label="Close modal"
             disabled={savingConsent}
             onClick={() => consentDialogRef.current?.close()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
           >
             ✕
           </button>
         </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-600">
+        <p className="mt-2 text-xs leading-relaxed text-zinc-400">
           Your spoken audio is transcribed to run the sales simulation and generate your post-call debrief. Transcripts stay on your local machine and can be deleted in one click from the debrief screen.
         </p>
         {consentError && (
           <div
             role="alert"
-            className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+            className="mt-3 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs text-rose-200"
           >
             {consentError}
           </div>
@@ -1881,7 +1918,7 @@ export default function HomePage() {
             type="button"
             disabled={savingConsent}
             onClick={() => consentDialogRef.current?.close()}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50"
+            className="rounded-xl border border-sky-200/[0.22] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
           >
             Cancel
           </button>
@@ -1890,7 +1927,7 @@ export default function HomePage() {
             autoFocus
             disabled={savingConsent || launching}
             onClick={handleAcceptConsent}
-            className="rounded-xl bg-slate-900 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+            className="rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
           >
             {savingConsent ? "Saving..." : "I Agree — Start Call"}
           </button>

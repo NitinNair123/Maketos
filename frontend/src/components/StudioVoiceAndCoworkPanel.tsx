@@ -34,17 +34,17 @@ export function StudioCustomVoicePanel({
   onDeleteClonedVoice,
 }: StudioCustomVoicePanelProps) {
   return (
-    <div className="rounded-2xl border border-fuchsia-200 bg-fuchsia-50/50 p-3.5 text-xs">
+    <div className="rounded-2xl border border-fuchsia-500/20 bg-fuchsia-500/[0.04] p-3.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="font-semibold text-fuchsia-900">
+          <span className="font-semibold text-fuchsia-200">
             Content Studio — Custom Buyer Voice
           </span>
-          <p className="mt-0.5 text-[10px] text-slate-600">
+          <p className="mt-0.5 text-[10px] text-zinc-400">
             Upload a 10–15s audio clip to clone a buyer voice, or keep the default persona voice.
           </p>
         </div>
-        <span className="rounded-full border border-fuchsia-200 bg-white px-2 py-0.5 font-mono text-[10px] font-medium text-fuchsia-700">
+        <span className="rounded-full border border-fuchsia-500/30 bg-fuchsia-500/10 px-2 py-0.5 font-mono text-[10px] text-fuchsia-200">
           {selectedCustomVoiceId ? "Custom" : "Default"}
         </span>
       </div>
@@ -53,10 +53,10 @@ export function StudioCustomVoicePanel({
         <button
           type="button"
           onClick={() => onSelectCustomVoice("")}
-          className={`rounded-lg border px-2.5 py-1 text-[11px] transition ${
+          className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
             !selectedCustomVoiceId
-              ? "border-sky-400 bg-sky-50 font-semibold text-sky-900 ring-1 ring-sky-500/20"
-              : "border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              ? "border-sky-300/50 bg-sky-400/20 text-white"
+              : "border-sky-200/[0.18] bg-[#082242]/58 text-zinc-400 hover:text-zinc-200"
           }`}
         >
           Default Persona Voice
@@ -68,8 +68,8 @@ export function StudioCustomVoicePanel({
               key={v.voice_id}
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
                 isSelected
-                  ? "border-fuchsia-400 bg-fuchsia-100 font-semibold text-fuchsia-900 ring-1 ring-fuchsia-500/20"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "border-fuchsia-400/60 bg-fuchsia-500/20 text-white"
+                  : "border-sky-200/[0.18] bg-[#082242]/58 text-zinc-300"
               }`}
             >
               <button
@@ -84,7 +84,7 @@ export function StudioCustomVoicePanel({
                 aria-label={`Delete voice ${v.name}`}
                 disabled={deletingVoiceId === v.voice_id}
                 onClick={() => onDeleteClonedVoice(v.voice_id)}
-                className="ml-0.5 text-slate-400 transition hover:text-rose-600 disabled:opacity-40"
+                className="ml-0.5 text-zinc-400 transition hover:text-rose-300 disabled:opacity-40"
               >
                 ×
               </button>
@@ -100,9 +100,9 @@ export function StudioCustomVoicePanel({
           onChange={(e) => onVoiceCloneNameChange(e.target.value)}
           placeholder="Voice name (e.g. Tough CFO)"
           maxLength={80}
-          className="min-w-[140px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+          className="min-w-[140px] flex-1 rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
         />
-        <label className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900">
+        <label className="cursor-pointer rounded-lg border border-sky-200/[0.24] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.09]">
           {voiceCloneFile ? voiceCloneFile.name.slice(0, 14) : "Choose Clip"}
           <input
             type="file"
@@ -118,19 +118,19 @@ export function StudioCustomVoicePanel({
           type="button"
           disabled={!voiceCloneFile || !voiceCloneName.trim() || cloningVoice}
           onClick={onCloneVoice}
-          className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-40"
+          className="rounded-lg border border-fuchsia-500/40 bg-fuchsia-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-fuchsia-100 transition hover:bg-fuchsia-500/30 disabled:opacity-40"
         >
           {cloningVoice ? "Cloning..." : "Clone"}
         </button>
       </div>
 
       {voiceCloneError && (
-        <p role="alert" className="mt-2 text-[11px] font-medium text-rose-700">
+        <p role="alert" className="mt-2 text-[11px] text-rose-300">
           {voiceCloneError}
         </p>
       )}
       {voiceCloneStatus && (
-        <p className="mt-2 text-[11px] font-medium text-emerald-700">{voiceCloneStatus}</p>
+        <p className="mt-2 text-[11px] text-emerald-300">{voiceCloneStatus}</p>
       )}
     </div>
   );
@@ -182,14 +182,14 @@ export function CoworkActionList({
             : "Email";
         const channelTone =
           act.channel === "whatsapp"
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+            ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
             : act.channel === "calendar"
-            ? "border-amber-200 bg-amber-50 text-amber-800"
-            : "border-sky-200 bg-sky-50 text-sky-700";
+            ? "border-amber-500/35 bg-amber-500/12 text-amber-200"
+            : "border-cyan-500/35 bg-cyan-500/12 text-cyan-200";
         return (
           <div
             key={act.id}
-            className="rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] shadow-sm"
+            className="rounded-xl border border-sky-200/[0.18] bg-[#082242]/74 p-2.5 text-[11px]"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -199,22 +199,22 @@ export function CoworkActionList({
                   {channelLabel}
                 </span>
                 {act.recipient_email && (
-                  <span className="truncate font-mono text-[10px] text-slate-500">
+                  <span className="truncate font-mono text-[10px] text-zinc-400">
                     {act.recipient_email}
                   </span>
                 )}
               </div>
               {act.buyer_notified && (
-                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
                   ✓ {prospectFirstName} notified on call
                 </span>
               )}
             </div>
             {act.subject && (
-              <div className="mt-1.5 truncate font-semibold text-slate-900">{act.subject}</div>
+              <div className="mt-1.5 truncate font-semibold text-zinc-100">{act.subject}</div>
             )}
             <p
-              className={`mt-1 whitespace-pre-wrap break-words leading-snug text-slate-600 ${
+              className={`mt-1 whitespace-pre-wrap break-words leading-snug text-zinc-300 ${
                 compact ? "line-clamp-3 text-[10px]" : "text-[11px]"
               }`}
             >
@@ -224,7 +224,7 @@ export function CoworkActionList({
               {act.mailto_url && (
                 <a
                   href={act.mailto_url}
-                  className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10px] font-semibold text-sky-800 transition hover:bg-sky-100"
+                  className="rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-2 py-1 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
                 >
                   Open Mail
                 </a>
@@ -234,7 +234,7 @@ export function CoworkActionList({
                   href={act.whatsapp_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                  className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
                 >
                   Open WhatsApp
                 </a>
@@ -243,7 +243,7 @@ export function CoworkActionList({
                 <button
                   type="button"
                   onClick={() => downloadCoworkIcs(act)}
-                  className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800 transition hover:bg-amber-100"
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-100 transition hover:bg-amber-500/25"
                 >
                   Download .ics
                 </button>
@@ -251,7 +251,7 @@ export function CoworkActionList({
               <button
                 type="button"
                 onClick={() => onCopyAction(act.id, copyText)}
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                className="rounded-lg border border-sky-200/[0.24] bg-white/[0.05] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
               >
                 {copiedActionId === act.id ? "Copied!" : "Copy"}
               </button>

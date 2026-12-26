@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { useRef } from "react";
 
 interface SpotlightCardProps {
   children: ReactNode;
@@ -16,32 +17,54 @@ export function SpotlightCard({
   children,
   className = "",
   active = false,
-  accentColor = "rgba(14, 165, 233, 0.09)",
+  accentColor = "rgba(186, 230, 253, 0.24)",
   onClick,
   role,
   tabIndex,
 }: SpotlightCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    el.style.setProperty("--mx", `${x}px`);
+    el.style.setProperty("--my", `${y}px`);
+
+    const px = x / Math.max(1, rect.width) - 0.5;
+    const py = y / Math.max(1, rect.height) - 0.5;
+    const rotY = px * 8;
+    const rotX = -py * 8;
+    el.style.transform = `perspective(1000px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateY(-2px)`;
+  };
+
+  const handleMouseLeave = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transform = "perspective(1000px) rotateX(0deg) rotateY(0deg) translateY(0px)";
   };
 
   const style = {
     "--spotlight-color": accentColor,
+    transformStyle: "preserve-3d",
+    willChange: "transform",
   } as CSSProperties;
 
   return (
     <div
+      ref={cardRef}
       onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
       onClick={onClick}
       role={role}
       tabIndex={tabIndex}
       style={style}
-      className={`spotlight-card rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 ${
+      className={`spotlight-card liquid-glass-subtle rounded-2xl border transition-[transform,border-color,box-shadow,background-color] duration-200 ease-out ${
         active
-          ? "border-sky-500 bg-sky-50/40 ring-1 ring-sky-500/20"
-          : "border-slate-200 bg-white hover:border-slate-300"
+          ? "border-white/55 bg-sky-300/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_18px_40px_-14px_rgba(56,189,248,0.38)]"
+          : "border-sky-200/[0.18] hover:border-white/35"
       } ${className}`}
     >
       {children}

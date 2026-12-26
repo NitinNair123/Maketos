@@ -87,16 +87,16 @@ export function DebriefIntegrationsCard({
   return (
     <>
       {/* Sarvam Dictate — Post-Call Voice CRM Notes */}
-      <section className="animate-fade-up rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm">
+      <section className="animate-fade-up rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-[#0f171a]/90 to-[#11121a]/90 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-white">
               Dictate Post-Call CRM Notes{" "}
-              <span className="ml-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700">
+              <span className="ml-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
                 Sarvam Dictate
               </span>
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-zinc-400">
               Speak a quick post-call reflection (up to 30s) — fillers are cleaned automatically into crisp CRM notes.
             </p>
           </div>
@@ -105,7 +105,7 @@ export function DebriefIntegrationsCard({
               aria-label="Dictation language"
               value={dictateLang}
               onChange={(e) => onDictateLangChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-sky-500"
+              className="rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60"
             >
               <option value="auto">Auto-Detect</option>
               <option value="hinglish">Hinglish</option>
@@ -122,13 +122,13 @@ export function DebriefIntegrationsCard({
               onClick={onToggleRecordNote}
               className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-40 ${
                 recordingNote
-                  ? "animate-pulse bg-rose-600 text-white hover:bg-rose-700"
-                  : "bg-slate-900 text-white hover:bg-slate-800"
+                  ? "border border-rose-400/50 bg-rose-500/25 text-rose-100 animate-pulse"
+                  : "border border-emerald-500/40 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
               }`}
             >
               {recordingNote ? "Stop & Transcribe" : dictating ? "Formatting..." : "Record Voice Note"}
             </button>
-            <label className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50">
+            <label className="cursor-pointer rounded-xl border border-sky-200/[0.24] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]">
               Upload Audio
               <input
                 type="file"
@@ -146,7 +146,7 @@ export function DebriefIntegrationsCard({
         </div>
 
         {dictateError && (
-          <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+          <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
             {dictateError}
           </p>
         )}
@@ -154,8 +154,8 @@ export function DebriefIntegrationsCard({
         {dictatedNotes.length > 0 && (
           <div className="mt-4 space-y-2.5">
             {dictatedNotes.map((n) => (
-              <div key={n.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+              <div key={n.id} className="rounded-2xl border border-sky-200/[0.16] bg-[#082242]/74 p-3.5 text-xs">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
                   <span className="font-mono">
                     {n.provider === "sarvam_dictate" ? "Sarvam Dictate" : n.provider} · {n.language_code} · {n.latency_ms}ms
                   </span>
@@ -164,7 +164,7 @@ export function DebriefIntegrationsCard({
                       <button
                         type="button"
                         onClick={() => onToggleRawDictation(showRawDictationId === n.id ? null : n.id)}
-                        className="font-medium text-sky-700 hover:underline"
+                        className="text-sky-300 hover:underline"
                       >
                         {showRawDictationId === n.id ? "Hide Raw" : "Compare Raw"}
                       </button>
@@ -172,17 +172,17 @@ export function DebriefIntegrationsCard({
                     <button
                       type="button"
                       onClick={() => onCopyNote(n.id, n.formatted_text)}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-100"
+                      className="rounded-md border border-sky-200/[0.22] bg-white/[0.04] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.09]"
                     >
                       {copiedNoteId === n.id ? "Copied!" : "Copy"}
                     </button>
                   </div>
                 </div>
-                <p className="whitespace-pre-wrap leading-relaxed text-slate-900">
+                <p className="whitespace-pre-wrap leading-relaxed text-zinc-100">
                   {n.formatted_text || "(No speech detected)"}
                 </p>
                 {showRawDictationId === n.id && (
-                  <p className="mt-2 rounded-lg border border-slate-200 bg-white p-2 text-[11px] italic text-slate-600">
+                  <p className="mt-2 rounded-lg border border-sky-200/[0.14] bg-white/[0.02] p-2 text-[11px] italic text-zinc-400">
                     Raw: {n.raw_transcript}
                   </p>
                 )}
@@ -193,17 +193,17 @@ export function DebriefIntegrationsCard({
       </section>
 
       {/* Sarvam Voice Agents (Samvaad) — Coach Webhook & Blueprint */}
-      <section className="animate-fade-up rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm">
+      <section className="animate-fade-up rounded-3xl border border-cyan-300/25 bg-gradient-to-br from-[#121322]/90 to-[#11121a]/90 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-white">
               Sarvam Voice Agents (Samvaad){" "}
-              <span className="ml-1.5 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">
+              <span className="ml-1.5 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-100">
                 Coach Webhook
               </span>
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              HMAC-verified API tools (<span className="font-mono text-slate-800">/api/voice-agents/webhook</span>) &amp; ready-to-import Samvaad blueprint for inbound/outbound coach warm-up calls.
+            <p className="mt-1 text-xs text-zinc-400">
+              HMAC-verified API tools (<span className="font-mono text-zinc-300">/api/voice-agents/webhook</span>) &amp; ready-to-import Samvaad blueprint for inbound/outbound coach warm-up calls.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -211,7 +211,7 @@ export function DebriefIntegrationsCard({
               type="button"
               disabled={samvaadLoading}
               onClick={onPlaySpokenCoachDebrief}
-              className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-40"
+              className="rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
             >
               {samvaadLoading ? "Speaking..." : "Play Spoken Coach Debrief"}
             </button>
@@ -219,7 +219,7 @@ export function DebriefIntegrationsCard({
               type="button"
               disabled={samvaadLoading}
               onClick={onTestSamvaadTool}
-              className="rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 transition hover:bg-sky-100 disabled:opacity-40"
+              className="rounded-xl border border-cyan-300/40 bg-cyan-400/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-cyan-400/30 disabled:opacity-40"
             >
               {samvaadLoading ? "Calling..." : "Test Coach Webhook"}
             </button>
@@ -227,34 +227,34 @@ export function DebriefIntegrationsCard({
               type="button"
               disabled={samvaadLoading}
               onClick={onCopySamvaadBlueprint}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+              className="rounded-xl border border-sky-200/[0.24] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
             >
               {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
             </button>
           </div>
         </div>
         {(samvaadSummary || coachScriptFallback) && (
-          <p className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
+          <p className="mt-3 rounded-xl border border-cyan-300/25 bg-[#082242]/74 px-3.5 py-2.5 text-xs text-indigo-100">
             {samvaadSummary || coachScriptFallback}
           </p>
         )}
       </section>
 
       {/* Private Cowork — Send Follow-Up */}
-      <section className="animate-fade-up rounded-3xl border border-slate-200/90 bg-white p-5 shadow-sm">
+      <section className="animate-fade-up rounded-3xl border border-cyan-500/25 bg-gradient-to-br from-[#0e1520]/90 to-[#11121a]/90 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="text-sm font-bold text-white">
               Cowork — Send Follow-Up{" "}
-              <span className="ml-1.5 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-700">
+              <span className="ml-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
                 Private Action Copilot
               </span>
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-zinc-400">
               Draft and dispatch post-call Email, WhatsApp, or Calendar follow-ups grounded in this call.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-[11px]">
+          <div className="inline-flex rounded-xl border border-sky-200/[0.18] bg-[#082242]/58 p-1 text-[11px]">
             {(
               [
                 { id: "email", label: "Email" },
@@ -271,8 +271,8 @@ export function DebriefIntegrationsCard({
                   onClick={() => onCoworkChannelChange(ch.id)}
                   className={`rounded-lg px-2.5 py-1 font-semibold transition ${
                     active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-cyan-500/25 text-cyan-100"
+                      : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
                   {ch.label}
@@ -295,7 +295,7 @@ export function DebriefIntegrationsCard({
             onChange={(e) => onCoworkInstructionChange(e.target.value)}
             disabled={coworkLoading}
             placeholder={`Tell Cowork what to send to ${prospectFirstName}...`}
-            className="min-w-[220px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none disabled:opacity-40"
+            className="min-w-[220px] flex-1 rounded-xl border border-sky-200/[0.22] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
           />
           <input
             type="email"
@@ -303,19 +303,19 @@ export function DebriefIntegrationsCard({
             onChange={(e) => onCoworkRecipientEmailChange(e.target.value)}
             disabled={coworkLoading}
             placeholder="Recipient email (optional)"
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none disabled:opacity-40 sm:w-52"
+            className="w-full rounded-xl border border-sky-200/[0.22] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40 sm:w-52"
           />
           <button
             type="submit"
             disabled={coworkLoading || !coworkInstruction.trim()}
-            className="rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 transition hover:bg-sky-100 disabled:opacity-40"
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
           >
             {coworkLoading ? "Drafting..." : "Send via Cowork"}
           </button>
         </form>
 
         {coworkError && (
-          <p role="alert" className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <p role="alert" className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
             {coworkError}
           </p>
         )}
