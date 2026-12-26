@@ -201,7 +201,7 @@ function TrajectoryChart({ points }: { points: TrajectoryPoint[] }) {
       </div>
 
       {/* Responsive SVG Line Chart */}
-      <div className="overflow-x-auto rounded-2xl border border-sky-200/[0.15] bg-[#082242]/58 p-3">
+      <div className="surface-recessed overflow-x-auto rounded-2xl p-3">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
@@ -217,15 +217,15 @@ function TrajectoryChart({ points }: { points: TrajectoryPoint[] }) {
                   y1={y}
                   x2={width - padX}
                   y2={y}
-                  stroke="rgba(255,255,255,0.06)"
+                  stroke="rgba(148,163,184,0.12)"
                   strokeDasharray={tick === 50 ? "3 3" : undefined}
                 />
                 <text
                   x={padX - 6}
                   y={y + 3}
                   textAnchor="end"
-                  fill="#71717a"
-                  fontSize="9"
+                  fill="#94a3b8"
+                  fontSize="9.5"
                   fontFamily="monospace"
                 >
                   {tick}
@@ -770,7 +770,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           ))}
         </div>
         <div className="h-56 animate-pulse rounded-3xl border border-sky-200/[0.15] bg-white/[0.04]" />
-        <p className="text-center text-xs text-zinc-500">Analyzing conversation against hidden customer psychology...</p>
+        <p className="text-center text-xs text-slate-400">Analyzing conversation against hidden customer psychology...</p>
       </main>
     );
   }
@@ -786,12 +786,12 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const prospectFirstName = prospectName.split(" ")[0];
 
   return (
-    <div className="min-h-screen pb-16">
+    <div className="min-h-screen pb-28 sm:pb-24">
       {/* Top Bar */}
-      <nav className="sticky top-0 z-20 border-b border-sky-200/[0.15] bg-[#08213f]/65 backdrop-blur-xl">
+      <nav className="sticky top-0 z-20 border-b border-sky-200/15 bg-[#060d1a]/82 backdrop-blur-xl">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <Link href="/" className="text-sm font-bold tracking-tight text-white">
-            PitchCraft <span className="font-normal text-zinc-500">/ Debrief</span>
+            PitchCraft <span className="font-normal text-slate-400">/ Debrief</span>
           </Link>
           <div className="flex items-center gap-2.5">
             <button
@@ -816,7 +816,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
       <main className="mx-auto max-w-5xl space-y-7 px-5 pt-8">
         {/* Outcome Hero */}
-        <header className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+        <header className="surface-card animate-fade-up rounded-3xl p-6">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${outcomeBadgeClass(
@@ -918,7 +918,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               aria-label="Select debrief translation language"
               value={translateLang}
               onChange={(e) => setTranslateLang(e.target.value)}
-              className="rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-sky-300/60"
+              className="input-field rounded-lg px-2.5 py-1.5 text-xs"
             >
               {TRANSLATE_LANGUAGES.map((tl) => (
                 <option key={tl.code} value={tl.code}>
@@ -1091,7 +1091,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Sarvam AI Stack Used Strip */}
         {report.sarvam_stack_used && report.sarvam_stack_used.length > 0 && (
-          <section className="animate-fade-up flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62/80 px-4 py-3 text-[11px]">
+          <section className="surface-recessed animate-fade-up flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-xs">
             <span className="mr-1 font-semibold uppercase tracking-wider text-sky-200">
               Sarvam AI Stack Used
             </span>
@@ -1101,7 +1101,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
                   badge.active
                     ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
-                    : "border-sky-200/[0.16] bg-white/[0.02] text-zinc-500"
+                    : "border-sky-200/[0.16] bg-white/[0.02] text-slate-400"
                 }`}
               >
                 <span
@@ -1116,7 +1116,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         )}
 
         {/* Expandable "Who Checked This" Pipeline Provenance */}
-        <section className="animate-fade-up rounded-2xl border border-dashed border-sky-200/[0.24] bg-[#0d0f16]/90 px-4 py-3 text-xs">
+        <section className="surface-recessed animate-fade-up rounded-2xl border-dashed border-slate-400/25 px-4 py-3 text-xs">
           <button
             type="button"
             aria-expanded={showProvenance}
@@ -1130,14 +1130,14 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 {(report.sarvam_stack_used || []).filter((b) => b.active).length} active checks
               </span>
             </span>
-            <span className="text-[11px] text-zinc-500">
+            <span className="text-[11px] text-slate-400">
               {showProvenance ? "Hide pipeline" : "View scoring provenance"}
             </span>
           </button>
           {showProvenance && (
             <div className="mt-3 grid gap-2 border-t border-sky-200/[0.15] pt-3 sm:grid-cols-3">
               <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   Deterministic Engine
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-zinc-200">
@@ -1145,7 +1145,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 </div>
               </div>
               <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   In-Call RAG Audit
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-zinc-200">
@@ -1155,7 +1155,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 </div>
               </div>
               <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   Hidden Truth Barrier
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-emerald-300">
@@ -1213,7 +1213,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Actionable Follow-Up & Next Drill */}
         {report.followup_artifacts && (
-          <section className="animate-fade-up rounded-3xl border border-sky-500/25 bg-gradient-to-br from-[#111522]/90 to-[#11121a]/90 p-6">
+          <section className="surface-card animate-fade-up rounded-3xl border-sky-400/25 p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold text-white">Actionable Follow-Up &amp; Next Drill</h2>
@@ -1232,7 +1232,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </div>
 
             <div className="mt-4 grid gap-5 lg:grid-cols-12">
-              <div className="space-y-3 rounded-2xl border border-sky-200/[0.18] bg-[#082242]/60 p-4 text-xs lg:col-span-7">
+              <div className="space-y-3 surface-recessed rounded-2xl p-4 text-xs lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div role="tablist" className="inline-flex rounded-xl border border-sky-200/[0.18] bg-[#0d3056]/62 p-1">
                     <button
@@ -1325,7 +1325,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         )}
 
         {/* Behind the Curtain Truth Table */}
-        <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+        <section className="animate-fade-up surface-card rounded-3xl p-6">
           <h2 className="text-base font-bold text-white">Customer Claim vs. Hidden Reality</h2>
           <p className="mt-1 text-xs text-zinc-400">
             What {prospectName} showed you on the call compared to their actual internal state.
@@ -1341,7 +1341,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               <caption id={truthCaptionId} className="sr-only">
                 Comparison of what the customer claimed versus hidden ground truth
               </caption>
-              <thead className="bg-[#082242]/58 text-[11px] uppercase tracking-wider text-zinc-400">
+              <thead className="bg-[#060f1d]/80 text-[11px] uppercase tracking-wider text-slate-300">
                 <tr>
                   <th className="p-3.5 font-semibold">Dimension</th>
                   <th className="p-3.5 font-semibold">What They Showed / Bluffed</th>
@@ -1365,11 +1365,11 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 <tr>
                   <th className="p-3.5 font-medium text-zinc-200">Price Protection</th>
                   <td data-label="List Price" className="p-3.5 font-mono text-zinc-300">
-                    List: ₹{bud.product_list_price.toLocaleString("en-IN")}
+                    ₹{bud.product_list_price.toLocaleString("en-IN")}
                   </td>
                   <td data-label="Your Lowest Offer" className="p-3.5 text-zinc-200">
                     {bud.lowest_price_you_offered != null
-                      ? `Lowest offered: ₹${bud.lowest_price_you_offered.toLocaleString("en-IN")}`
+                      ? `₹${bud.lowest_price_you_offered.toLocaleString("en-IN")}`
                       : "Held full list price"}
                   </td>
                 </tr>
@@ -1428,7 +1428,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Persona Self-Memory & Backstory Revealed */}
         {selfMemory && (
-          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+          <section className="animate-fade-up surface-card rounded-3xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-white">Persona Backstory &amp; Self-Memory</h2>
@@ -1454,9 +1454,9 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 .map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-3.5 text-xs"
+                    className="surface-recessed rounded-2xl p-3.5 text-xs"
                   >
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       {item.label}
                     </div>
                     <p className="mt-1 break-words leading-relaxed text-zinc-200">{item.value}</p>
@@ -1486,7 +1486,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Visual Psychology Trajectory */}
         {trajectory.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+          <section className="animate-fade-up surface-card rounded-3xl p-6">
             <h2 className="text-base font-bold text-white">Customer Psychology Trajectory</h2>
             <p className="mt-1 mb-4 text-xs text-zinc-400">
               How {prospectFirstName}&apos;s hidden trust, patience, and perceived value shifted across each turn.
@@ -1497,7 +1497,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Hidden Misconceptions Audit */}
         {misc && misc.initial_misconceptions.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+          <section className="animate-fade-up surface-card rounded-3xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-white">Hidden Misconceptions Audit</h2>
@@ -1549,7 +1549,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* RAG Groundedness Audit */}
         {btc.rag_audit && btc.rag_audit.documents_shared > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-sky-300/25 bg-[#0c2d52]/68 p-6">
+          <section className="animate-fade-up surface-card rounded-3xl border-sky-400/25 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-white">RAG Groundedness Audit</h2>
@@ -1637,7 +1637,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Strengths & Mistakes */}
         <div className="grid gap-6 md:grid-cols-2">
-          <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-5">
+          <section className="animate-fade-up space-y-3 surface-card rounded-3xl p-5">
             <h2 className="text-sm font-bold text-emerald-400">
               What You Did Well {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
             </h2>
@@ -1650,7 +1650,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 ? translatedDebrief.what_went_well
                 : report.what_went_well
               ).map((item, i) => (
-                <div key={i} className="space-y-2 rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-4 text-xs">
+                <div key={i} className="surface-recessed space-y-2 rounded-2xl p-4 text-xs">
                   <span className="font-mono text-[10px] text-zinc-400">Turn #{item.turn_index}</span>
                   <blockquote className="break-words border-l-2 border-emerald-500 pl-3 italic text-zinc-200">
                     &ldquo;{item.quote}&rdquo;
@@ -1661,7 +1661,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             )}
           </section>
 
-          <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-5">
+          <section className="animate-fade-up space-y-3 surface-card rounded-3xl p-5">
             <h2 className="text-sm font-bold text-rose-400">
               Mistakes &amp; Missed Opportunities {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
             </h2>
@@ -1672,7 +1672,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 ? translatedDebrief.mistakes_and_missed_opportunities
                 : report.mistakes_and_missed_opportunities
               ).map((m, i) => (
-                <div key={i} className="space-y-2 rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-4 text-xs">
+                <div key={i} className="surface-recessed space-y-2 rounded-2xl p-4 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1699,7 +1699,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         </div>
 
         {/* Better Rewrites */}
-        <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-6">
+        <section className="animate-fade-up space-y-3 surface-card rounded-3xl p-6">
           <h2 className="text-sm font-bold text-sky-200">
             What You Could Have Said Instead {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
           </h2>
@@ -1803,7 +1803,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Full Transcript Review */}
         {sessionDetails && sessionDetails.turns.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-6">
+          <section className="animate-fade-up surface-card rounded-3xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-white">Full Call Transcript</h2>
@@ -1903,7 +1903,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         const baseScore = report.methodology_scorecard?.overall_score ?? 0;
         const projected = Math.min(100, baseScore + doneFixes * 6);
         return (
-          <div className="animate-slide-up sticky bottom-0 z-20 border-t border-sky-200/[0.22] bg-[#082342]/78 px-5 py-3 backdrop-blur-xl">
+          <div className="surface-elevated animate-slide-up sticky bottom-0 z-20 border-x-0 border-b-0 border-t border-sky-200/20 bg-[#060d1a]/90 px-5 py-3">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-semibold text-white">
@@ -1949,7 +1949,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           if (deleteDialogRef.current) deleteDialogRef.current.returnValue = "";
           setDeleteError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
+        className="surface-elevated m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl p-6 text-slate-100"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id={deleteTitleId} className="text-lg font-bold text-white">

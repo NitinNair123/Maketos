@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body className="min-h-screen bg-[#06182e] font-sans text-sky-50 antialiased selection:bg-sky-300/35 selection:text-white">
+      <body className="min-h-screen bg-[#060d1a] font-sans text-slate-100 antialiased selection:bg-sky-400/30 selection:text-white">
         <LiquidSkyBackdrop />
         <div className="relative z-10 min-h-screen">{children}</div>
       </body>

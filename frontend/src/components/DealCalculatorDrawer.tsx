@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 type CalcTab = "discount" | "gst" | "emi" | "roi";
 
@@ -9,6 +9,9 @@ interface DealCalculatorDrawerProps {
   onClose: () => void;
   defaultPrice?: number;
 }
+
+const FOCUSABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 function fmtInr(val: number): string {
   if (!Number.isFinite(val)) return "₹0";
@@ -20,6 +23,13 @@ export function DealCalculatorDrawer({
   onClose,
   defaultPrice = 25000,
 }: DealCalculatorDrawerProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const inertedNodesRef = useRef<Array<{ el: HTMLElement; prevInert: boolean }>>([]);
+
   const [tab, setTab] = useState<CalcTab>("discount");
   const [price, setPrice] = useState<number>(defaultPrice);
   const [discountPct, setDiscountPct] = useState<number>(10);
@@ -36,15 +46,115 @@ export function DealCalculatorDrawer({
   }, [open, defaultPrice]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const restoreInert = () => {
+      for (const { el, prevInert } of inertedNodesRef.current) {
+        if (el.isConnected) {
+          el.inert = prevInert;
+        }
+      }
+      inertedNodesRef.current = [];
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+
+    const restoreFocus = () => {
+      const target = previouslyFocusedRef.current;
+      previouslyFocusedRef.current = null;
+      if (target && target.isConnected) {
+        target.focus();
+      }
+    };
+
+    if (open) {
+      previouslyFocusedRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+      if (!dialog.open) {
+        if (typeof dialog.showModal === "function") {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute("open", "");
+          // Fallback: make sibling root elements inert when showModal() is unavailable
+          const saved: Array<{ el: HTMLElement; prevInert: boolean }> = [];
+          const parent = dialog.parentElement;
+          if (parent) {
+            for (const child of Array.from(parent.children)) {
+              if (child !== dialog && child instanceof HTMLElement) {
+                saved.push({ el: child, prevInert: child.inert });
+                child.inert = true;
+              }
+            }
+          }
+          inertedNodesRef.current = saved;
+        }
+      }
+
+      const raf = window.requestAnimationFrame(() => {
+        closeBtnRef.current?.focus();
+      });
+
+      const onKeyFallback = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      };
+      if (typeof dialog.showModal !== "function") {
+        window.addEventListener("keydown", onKeyFallback);
+      }
+
+      return () => {
+        window.cancelAnimationFrame(raf);
+        if (typeof dialog.showModal !== "function") {
+          window.removeEventListener("keydown", onKeyFallback);
+        }
+        if (dialog.open) {
+          if (typeof dialog.close === "function") {
+            dialog.close();
+          } else {
+            dialog.removeAttribute("open");
+          }
+        }
+        restoreInert();
+        restoreFocus();
+      };
+    }
+
+    if (dialog.open) {
+      if (typeof dialog.close === "function") {
+        dialog.close();
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+    restoreInert();
+    restoreFocus();
   }, [open, onClose]);
 
-  if (!open) return null;
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = Array.from(
+      panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+    ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+    if (focusable.length === 0) return;
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+
+    if (e.shiftKey) {
+      if (active === first || !panel.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !panel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const safePrice = Math.max(0, Number(price) || 0);
   const savings = safePrice * (Math.max(0, Math.min(90, discountPct)) / 100);
@@ -68,265 +178,288 @@ export function DealCalculatorDrawer({
   const annualRoiMultiple = (safeMonthlyVal * 12) / Math.max(1, safePrice);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/25 backdrop-blur-[2px] transition-opacity"
-      onClick={onClose}
-      role="dialog"
+    <dialog
+      ref={dialogRef}
       aria-modal="true"
-      aria-label="Deal Calculator"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) onClose();
+      }}
+      className="drawer-dialog"
     >
-      <div
-        className="animate-slide-in-right flex h-full w-full max-w-[400px] flex-col border-l border-slate-200 bg-white p-5 text-slate-900 shadow-[0_20px_60px_-15px_rgba(15,23,42,0.18)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3.5">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">Deal Calculator</h2>
-            <p className="text-[11px] text-slate-500">Quote exact ₹ numbers without leaving the call</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
-          >
-            Close
-          </button>
-        </div>
-
-        <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-slate-200/80 bg-slate-100 p-1 text-[11px] font-medium">
-          {(
-            [
-              { id: "discount", label: "Discount" },
-              { id: "gst", label: "GST" },
-              { id: "emi", label: "EMI" },
-              { id: "roi", label: "ROI" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`rounded-lg py-1.5 transition ${
-                tab === item.id
-                  ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/70"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 flex-1 space-y-4 overflow-y-auto text-xs">
-          <label className="block space-y-1.5">
-            <span className="text-[11px] font-medium text-slate-600">List / Deal Price (₹)</span>
-            <input
-              type="number"
-              min={0}
-              value={price}
-              onChange={(e) => setPrice(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 transition focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/15"
-            />
-          </label>
-
-          {tab === "discount" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-600">Discount %</span>
-                  <span className="font-mono font-semibold text-slate-900">{discountPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={50}
-                  step={1}
-                  value={discountPct}
-                  onChange={(e) => setDiscountPct(Number(e.target.value))}
-                  className="w-full accent-sky-600"
-                />
-                <div className="flex gap-1.5">
-                  {[5, 10, 15, 25, 40].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => setDiscountPct(pct)}
-                      className={`flex-1 rounded-lg border py-1 font-mono text-[10px] font-medium transition ${
-                        discountPct === pct
-                          ? "border-sky-300 bg-sky-50 text-sky-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 font-mono">
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>Original</span>
-                  <span className={discountPct > 0 ? "text-rose-600 line-through decoration-rose-500 decoration-2" : "text-slate-900"}>
-                    {fmtInr(safePrice)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-rose-600">
-                  <span>Discount ({discountPct}%)</span>
-                  <span>-{fmtInr(savings)}</span>
-                </div>
-                <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-base font-bold text-emerald-700">
-                  <span>Final Price</span>
-                  <span>{fmtInr(finalPrice)}</span>
-                </div>
-              </div>
-
-              {discountPct >= 25 && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
-                  Margin warning: {discountPct}% off before proving value can trigger discount suspicion with quality-focused buyers.
-                </div>
-              )}
+      {open && (
+        <div
+          ref={panelRef}
+          onKeyDown={handlePanelKeyDown}
+          onClick={(e) => e.stopPropagation()}
+          className="surface-elevated flex h-full w-full flex-col border-l border-sky-200/20 bg-[#0a1528]/95 p-5 text-slate-100"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-400/20 pb-3.5">
+            <div>
+              <h2 id={titleId} className="text-sm font-semibold text-white">
+                Deal Calculator
+              </h2>
+              <p className="text-xs text-slate-400">Quote exact ₹ numbers without leaving the call</p>
             </div>
-          )}
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={onClose}
+              className="btn-glass rounded-lg px-2.5 py-1 text-xs font-medium"
+            >
+              Close
+            </button>
+          </div>
 
-          {tab === "gst" && (
-            <div className="space-y-3">
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setGstInclusive(false)}
-                  className={`flex-1 rounded-xl border py-2 text-[11px] font-medium transition ${
-                    !gstInclusive
-                      ? "border-sky-300 bg-sky-50 text-sky-700"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  Exclusive (+ GST)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGstInclusive(true)}
-                  className={`flex-1 rounded-xl border py-2 text-[11px] font-medium transition ${
-                    gstInclusive
-                      ? "border-sky-300 bg-sky-50 text-sky-700"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  Inclusive of GST
-                </button>
+          <div
+            role="tablist"
+            aria-label="Calculator mode"
+            className="surface-recessed mt-4 grid grid-cols-4 gap-1 rounded-xl p-1 text-xs font-medium"
+          >
+            {(
+              [
+                { id: "discount", label: "Discount" },
+                { id: "gst", label: "GST" },
+                { id: "emi", label: "EMI" },
+                { id: "roi", label: "ROI" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === item.id}
+                onClick={() => setTab(item.id)}
+                className={`rounded-lg py-1.5 transition ${
+                  tab === item.id ? "btn-segment-active" : "btn-segment-idle"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 flex-1 space-y-4 overflow-y-auto text-xs">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">List / Deal Price (₹)</span>
+              <input
+                type="number"
+                min={0}
+                value={price}
+                onChange={(e) => setPrice(Number(e.target.value))}
+                className="input-field w-full rounded-xl px-3 py-2.5 font-mono text-sm tabular-nums"
+              />
+            </label>
+
+            {tab === "discount" && (
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-300">Discount %</span>
+                    <span className="font-mono font-semibold tabular-nums text-white">{discountPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    step={1}
+                    value={discountPct}
+                    onChange={(e) => setDiscountPct(Number(e.target.value))}
+                    aria-label="Discount percentage"
+                    className="w-full accent-sky-400"
+                  />
+                  <div className="flex gap-1.5">
+                    {[5, 10, 15, 25, 40].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        aria-pressed={discountPct === pct}
+                        onClick={() => setDiscountPct(pct)}
+                        className={`flex-1 rounded-lg border py-1.5 font-mono text-[11px] font-medium transition ${
+                          discountPct === pct
+                            ? "border-sky-300/60 bg-sky-400/20 text-sky-100"
+                            : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-sky-200/15 bg-[#060f1d]/80 p-4 font-mono tabular-nums">
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span>Original</span>
+                    <span className={discountPct > 0 ? "text-rose-300 line-through decoration-rose-400 decoration-2" : "text-white"}>
+                      {fmtInr(safePrice)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-rose-300">
+                    <span>Discount ({discountPct}%)</span>
+                    <span>-{fmtInr(savings)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-400/20 pt-2.5 text-base font-bold text-emerald-300">
+                    <span>Final Price</span>
+                    <span>{fmtInr(finalPrice)}</span>
+                  </div>
+                </div>
+
+                {discountPct >= 25 && (
+                  <div className="rounded-xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs leading-relaxed text-rose-200">
+                    Margin warning: {discountPct}% off before proving value can trigger discount suspicion with quality-focused buyers.
+                  </div>
+                )}
               </div>
-              <div className="flex gap-1.5">
-                {[5, 12, 18, 28].map((r) => (
+            )}
+
+            {tab === "gst" && (
+              <div className="space-y-3">
+                <div className="flex gap-1.5">
                   <button
-                    key={r}
                     type="button"
-                    onClick={() => setGstRate(r)}
-                    className={`flex-1 rounded-lg border py-1 font-mono text-[10px] font-medium transition ${
-                      gstRate === r
-                        ? "border-sky-300 bg-sky-50 text-sky-700"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    aria-pressed={!gstInclusive}
+                    onClick={() => setGstInclusive(false)}
+                    className={`flex-1 rounded-xl border py-2 text-xs font-medium transition ${
+                      !gstInclusive
+                        ? "border-sky-300/60 bg-sky-400/20 text-sky-100"
+                        : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
                     }`}
                   >
-                    {r}%
+                    Exclusive (+ GST)
                   </button>
-                ))}
-              </div>
-              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 font-mono">
-                <div className="flex justify-between text-slate-600">
-                  <span>Base Value</span>
-                  <span className="text-slate-900">{fmtInr(gstBase)}</span>
+                  <button
+                    type="button"
+                    aria-pressed={gstInclusive}
+                    onClick={() => setGstInclusive(true)}
+                    className={`flex-1 rounded-xl border py-2 text-xs font-medium transition ${
+                      gstInclusive
+                        ? "border-sky-300/60 bg-sky-400/20 text-sky-100"
+                        : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
+                    }`}
+                  >
+                    Inclusive of GST
+                  </button>
                 </div>
-                <div className="flex justify-between text-amber-700">
-                  <span>GST ({gstRate}%)</span>
-                  <span>+{fmtInr(gstAmount)}</span>
-                </div>
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
-                  <span>Total Invoice</span>
-                  <span>{fmtInr(gstTotal)}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === "emi" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-medium text-slate-600">Tenure (months)</span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[3, 6, 9, 12].map((m) => (
+                <div className="flex gap-1.5">
+                  {[5, 12, 18, 28].map((r) => (
                     <button
-                      key={m}
+                      key={r}
                       type="button"
-                      onClick={() => setTenureMonths(m)}
-                      className={`rounded-lg border py-1.5 font-mono text-[11px] font-medium transition ${
-                        tenureMonths === m
-                          ? "border-sky-300 bg-sky-50 text-sky-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                      aria-pressed={gstRate === r}
+                      onClick={() => setGstRate(r)}
+                      className={`flex-1 rounded-lg border py-1.5 font-mono text-[11px] font-medium transition ${
+                        gstRate === r
+                          ? "border-sky-300/60 bg-sky-400/20 text-sky-100"
+                          : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
                       }`}
                     >
-                      {m} mo
+                      {r}%
                     </button>
                   ))}
                 </div>
-              </div>
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-slate-600">Annual Interest % (0 = No-Cost EMI)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={36}
-                  step={0.5}
-                  value={annualRate}
-                  onChange={(e) => setAnnualRate(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 transition focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/15"
-                />
-              </label>
-              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 font-mono">
-                <div className="flex justify-between text-base font-bold text-emerald-700">
-                  <span>Monthly EMI</span>
-                  <span>{fmtInr(emi)}/mo</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Total Payable</span>
-                  <span className="text-slate-900">{fmtInr(totalPayable)}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Interest Cost</span>
-                  <span className="text-slate-900">{fmtInr(Math.max(0, totalPayable - safePrice))}</span>
+                <div className="space-y-2 rounded-2xl border border-sky-200/15 bg-[#060f1d]/80 p-4 font-mono tabular-nums">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Base Value</span>
+                    <span className="text-white">{fmtInr(gstBase)}</span>
+                  </div>
+                  <div className="flex justify-between text-amber-300">
+                    <span>GST ({gstRate}%)</span>
+                    <span>+{fmtInr(gstAmount)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-slate-400/20 pt-2.5 text-base font-bold text-white">
+                    <span>Total Invoice</span>
+                    <span>{fmtInr(gstTotal)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {tab === "roi" && (
-            <div className="space-y-3">
-              <label className="block space-y-1.5">
-                <span className="text-[11px] font-medium text-slate-600">Estimated Monthly Value / Savings (₹)</span>
-                <input
-                  type="number"
-                  min={100}
-                  value={monthlyValue}
-                  onChange={(e) => setMonthlyValue(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 transition focus:border-sky-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500/15"
-                />
-              </label>
-              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-4 font-mono">
-                <div className="flex justify-between text-base font-bold text-emerald-700">
-                  <span>Payback Period</span>
-                  <span>{paybackMonths.toFixed(1)} mo</span>
+            {tab === "emi" && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">Tenure (months)</span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[3, 6, 9, 12].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={tenureMonths === m}
+                        onClick={() => setTenureMonths(m)}
+                        className={`rounded-lg border py-1.5 font-mono text-xs font-medium transition ${
+                          tenureMonths === m
+                            ? "border-sky-300/60 bg-sky-400/20 text-sky-100"
+                            : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
+                        }`}
+                      >
+                        {m} mo
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Annual Value Created</span>
-                  <span className="text-slate-900">{fmtInr(safeMonthlyVal * 12)}</span>
-                </div>
-                <div className="flex justify-between border-t border-slate-200 pt-2 text-amber-700">
-                  <span>1-Year ROI Multiple</span>
-                  <span>{annualRoiMultiple.toFixed(1)}×</span>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">Annual Interest % (0 = No-Cost EMI)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={36}
+                    step={0.5}
+                    value={annualRate}
+                    onChange={(e) => setAnnualRate(Number(e.target.value))}
+                    className="input-field w-full rounded-xl px-3 py-2.5 font-mono text-sm tabular-nums"
+                  />
+                </label>
+                <div className="space-y-2 rounded-2xl border border-sky-200/15 bg-[#060f1d]/80 p-4 font-mono tabular-nums">
+                  <div className="flex justify-between text-base font-bold text-emerald-300">
+                    <span>Monthly EMI</span>
+                    <span>{fmtInr(emi)}/mo</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Total Payable</span>
+                    <span className="text-white">{fmtInr(totalPayable)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Interest Cost</span>
+                    <span className="text-white">{fmtInr(Math.max(0, totalPayable - safePrice))}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+
+            {tab === "roi" && (
+              <div className="space-y-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-slate-300">Estimated Monthly Value / Savings (₹)</span>
+                  <input
+                    type="number"
+                    min={100}
+                    value={monthlyValue}
+                    onChange={(e) => setMonthlyValue(Number(e.target.value))}
+                    className="input-field w-full rounded-xl px-3 py-2.5 font-mono text-sm tabular-nums"
+                  />
+                </label>
+                <div className="space-y-2 rounded-2xl border border-sky-200/15 bg-[#060f1d]/80 p-4 font-mono tabular-nums">
+                  <div className="flex justify-between text-base font-bold text-emerald-300">
+                    <span>Payback Period</span>
+                    <span>{paybackMonths.toFixed(1)} mo</span>
+                  </div>
+                  <div className="flex justify-between text-slate-300">
+                    <span>Annual Value Created</span>
+                    <span className="text-white">{fmtInr(safeMonthlyVal * 12)}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-slate-400/20 pt-2.5 text-amber-300">
+                    <span>1-Year ROI Multiple</span>
+                    <span>{annualRoiMultiple.toFixed(1)}×</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }
