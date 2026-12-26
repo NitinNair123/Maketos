@@ -51,7 +51,7 @@ Run both services bound to localhost only, never exposed directly to the public 
 - Backend: `uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1`
 - Frontend: `npm run build && npm run start -- --hostname 127.0.0.1 --port 3000`
 
-> Keep `--workers 1` while rate-limiting and per-session locks are in-memory. Move rate limiting to Redis before scaling to multiple workers.
+> Keep `--workers 1` while SQLite, rate-limiting, idempotency entries, and per-session locks are process-local. Before scaling horizontally across multiple workers or replicas, migrate the database to PostgreSQL and move session locks, idempotency keys, and rate-limit buckets to Redis.
 
 Example **Caddyfile** (automatic Let's Encrypt TLS):
 

@@ -3,7 +3,7 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-11_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad_%7C_Content_Studio_%7C_Cowork_MCP-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-173%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-174%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -241,7 +241,8 @@ Key environment variables in `.env`:
 | `SARVAM_VOICE_AGENT_WEBHOOK_SECRET` | Optional | HMAC-SHA256 secret used to verify `X-Sarvam-Signature` on `POST /api/voice-agents/webhook` |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` | Optional | Fallback LLM providers if Sarvam LLM is unavailable |
 | `ELEVENLABS_API_KEY` | Optional | Optional alternative TTS voice provider |
-| `JWT_SECRET` | Prod only | Secret key for signing `HttpOnly` session cookies (auto-generated securely in dev if unset; always set a strong random value in production) |
+| `ENVIRONMENT` | Prod only | Runtime mode (`development` or `production`). Setting `ENVIRONMENT=production` enforces `Secure` cookies, HSTS, strict CORS/CSRF, and startup secret validation |
+| `AUTH_SECRET_KEY` | Prod only | Secret key (`>= 32` characters) for signing `HttpOnly` session cookies (required when `ENVIRONMENT=production`; auto-generated in dev if unset) |
 | `NEXT_PUBLIC_API_URL` | Optional | Backend API origin for the frontend (defaults to `http://localhost:8000` in dev; set to `""` when served behind a single-origin reverse proxy) |
 
 > **Zero-API-Key Mode:** PitchCraft still boots and runs end-to-end with **Browser 0-credit Voice** and deterministic local fallbacks even if no API keys are configured.
@@ -257,7 +258,7 @@ The SQLite database, **3 built-in playbooks** (*RankBoost Live*, *FlowSync Ops C
 cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\pip.exe install -r requirements.lock   # or requirements.txt for flexible minimums
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -303,18 +304,27 @@ For Linux server deployment with **systemd**, **Nginx**, **Cloudflare Tunnel**, 
 ### Troubleshooting
 - **Mic / STT errors:** Confirm `ffmpeg -version` runs in your terminal and that you opened `http://localhost:3000` (or `https://`) — browsers block microphone access on insecure non-localhost HTTP origins.
 - **Port already in use (`8000` or `3000`):** Change the backend port via `--port 8001` (and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:8001` in `frontend/.env.local`), or stop the existing process on that port.
-- **CORS / cookie sign-in issues on custom domains:** Ensure `CORS_ORIGINS` and `APP_ENV=production` match your HTTPS domain, and use `NEXT_PUBLIC_API_URL=""` when proxying `/api/*` through the same origin with Nginx.
+- **CORS / cookie sign-in issues on custom domains:** Ensure `CORS_ORIGINS` and `ENVIRONMENT=production` match your HTTPS domain, and use `NEXT_PUBLIC_API_URL=""` when proxying `/api/*` through the same origin with Nginx.
 - **Running without paid voice credits:** Select **Browser (0 API credits)** on Call Setup — `speechSynthesis` and Web Speech STT handle calls, drills, and Samvaad coach briefings completely free.
 
 ---
 
 ## Automated Verification & CI (0 Paid Voice Credits)
 
-Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml):
+Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) using a fail-closed exact-commit checkout and pinned `backend/requirements.lock`.
+
+| Check | Command | Last Verified Result |
+| :--- | :--- | :--- |
+| Backend test suite | `pytest -q` | `174 passed` (0 paid voice credits) |
+| Frontend typecheck | `npm run typecheck` | `0` errors |
+| Frontend production build | `NEXT_PUBLIC_API_URL="" npm run build` | `7/7` routes built cleanly |
+| Deployment topology | `uvicorn app.main:app --workers 1` | Single-process required for default SQLite + in-memory locks/rate-limits/idempotency; migrate those stores to PostgreSQL + Redis before horizontal scaling |
+
+> Historical milestone counts mentioned in the chronological changelog reflect the test count at the time each feature shipped.
 
 **Windows (PowerShell):**
 ```powershell
-# Full backend unit, auth/RBAC, security, Prism, Token Factory, Methodology Scorecard, streaming, memory, Document AI, In-Call RAG, human realism, calibration, Dictate & Voice Agents suite (104 tests)
+# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, RAG, Cowork vault, realism & Voice Agents suite (174 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
