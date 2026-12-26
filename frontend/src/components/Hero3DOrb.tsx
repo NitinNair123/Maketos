@@ -2,13 +2,72 @@
 
 import { useEffect, useRef } from "react";
 
+type OrbTone = "sky" | "emerald" | "rose" | "cyan" | "amber";
+
 interface Hero3DOrbProps {
   size?: number;
   className?: string;
+  active?: boolean;
+  intensity?: number;
+  tone?: OrbTone;
 }
 
-export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
+const ORB_PALETTES: Record<
+  OrbTone,
+  { core: string; mid: string; outer: string; rim: string; dot: string; ring: string }
+> = {
+  sky: {
+    core: "rgba(255, 255, 255, 0.36)",
+    mid: "rgba(125, 211, 252, 0.24)",
+    outer: "rgba(14, 165, 233, 0.14)",
+    rim: "rgba(224, 242, 254, 0.32)",
+    dot: "125, 211, 252",
+    ring: "186, 230, 253",
+  },
+  emerald: {
+    core: "rgba(236, 253, 245, 0.36)",
+    mid: "rgba(52, 211, 153, 0.26)",
+    outer: "rgba(16, 185, 129, 0.14)",
+    rim: "rgba(167, 243, 208, 0.35)",
+    dot: "110, 231, 183",
+    ring: "167, 243, 208",
+  },
+  rose: {
+    core: "rgba(255, 241, 242, 0.36)",
+    mid: "rgba(251, 113, 133, 0.28)",
+    outer: "rgba(244, 63, 94, 0.15)",
+    rim: "rgba(254, 205, 211, 0.35)",
+    dot: "253, 164, 175",
+    ring: "254, 205, 211",
+  },
+  cyan: {
+    core: "rgba(236, 254, 255, 0.38)",
+    mid: "rgba(34, 211, 238, 0.28)",
+    outer: "rgba(6, 182, 212, 0.14)",
+    rim: "rgba(165, 243, 252, 0.38)",
+    dot: "103, 232, 249",
+    ring: "165, 243, 252",
+  },
+  amber: {
+    core: "rgba(255, 251, 235, 0.36)",
+    mid: "rgba(251, 191, 36, 0.26)",
+    outer: "rgba(245, 158, 11, 0.14)",
+    rim: "rgba(253, 230, 138, 0.35)",
+    dot: "252, 211, 77",
+    ring: "253, 230, 138",
+  },
+};
+
+export function Hero3DOrb({
+  size = 240,
+  className = "",
+  active = false,
+  intensity = 0,
+  tone = "sky",
+}: Hero3DOrbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef({ active, intensity, tone });
+  stateRef.current = { active, intensity, tone };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -28,7 +87,7 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Precompute Fibonacci sphere lattice points
-    const numPoints = 150;
+    const numPoints = size >= 150 ? 150 : 96;
     const points: Array<{ x: number; y: number; z: number; phase: number }> = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < numPoints; i++) {
@@ -39,7 +98,7 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
         x: Math.cos(theta) * radius,
         y,
         z: Math.sin(theta) * radius,
-        phase: i * 0.17,
+        phase: i * 0.19,
       });
     }
 
@@ -59,14 +118,20 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
 
     const cx = size / 2;
     const cy = size / 2;
-    const R = size * 0.34;
+    const baseR = size * 0.34;
 
     const render = (ms: number) => {
-      const t = ms * 0.001;
+      const { active: isActive, intensity: rawInt, tone: curTone } = stateRef.current;
+      const pal = ORB_PALETTES[curTone] ?? ORB_PALETTES.sky;
+      const boost = isActive ? Math.max(0.28, Math.min(1, rawInt || 0.45)) : 0;
+      const t = ms * 0.001 * (1 + boost * 0.55);
+
       mx += (tmx - mx) * 0.06;
       my += (tmy - my) * 0.06;
 
       ctx.clearRect(0, 0, size, size);
+
+      const R = baseR * (1 + boost * 0.07 + Math.sin(t * 2.4) * (0.015 + boost * 0.03));
 
       // Luminous inner translucent core
       const coreGrad = ctx.createRadialGradient(
@@ -75,38 +140,34 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
         R * 0.08,
         cx,
         cy,
-        R * 1.45
+        R * 1.48
       );
-      coreGrad.addColorStop(0, "rgba(255, 255, 255, 0.34)");
-      coreGrad.addColorStop(0.32, "rgba(125, 211, 252, 0.22)");
-      coreGrad.addColorStop(0.68, "rgba(14, 165, 233, 0.12)");
+      coreGrad.addColorStop(0, pal.core);
+      coreGrad.addColorStop(0.34, pal.mid);
+      coreGrad.addColorStop(0.7, pal.outer);
       coreGrad.addColorStop(1, "rgba(6, 24, 46, 0)");
       ctx.beginPath();
-      ctx.arc(cx, cy, R * 1.45, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * 1.48, 0, Math.PI * 2);
       ctx.fillStyle = coreGrad;
       ctx.fill();
 
       // Frosted outer glass shell ring
       ctx.beginPath();
       ctx.arc(cx, cy, R * 1.04, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(224, 242, 254, 0.28)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = pal.rim;
+      ctx.lineWidth = isActive ? 1.5 : 1.15;
       ctx.stroke();
 
       // Rotating 3D meridian ellipses
       for (let m = 0; m < 3; m++) {
         ctx.save();
         ctx.translate(cx, cy);
-        ctx.rotate(t * (0.28 + m * 0.12) * (m % 2 === 0 ? 1 : -1) + mx * 0.4);
+        ctx.rotate(t * (0.28 + m * 0.14) * (m % 2 === 0 ? 1 : -1) + mx * 0.4);
         ctx.beginPath();
         ctx.ellipse(0, 0, R * (0.98 + m * 0.14), R * (0.34 + m * 0.08), m * 0.85, 0, Math.PI * 2);
-        ctx.strokeStyle =
-          m === 0
-            ? "rgba(255, 255, 255, 0.26)"
-            : m === 1
-            ? "rgba(125, 211, 252, 0.24)"
-            : "rgba(103, 232, 249, 0.18)";
-        ctx.lineWidth = 1;
+        const alpha = (m === 0 ? 0.3 : m === 1 ? 0.24 : 0.18) + boost * 0.18;
+        ctx.strokeStyle = `rgba(${pal.ring}, ${Math.min(0.85, alpha).toFixed(3)})`;
+        ctx.lineWidth = isActive ? 1.25 : 0.95;
         ctx.stroke();
         ctx.restore();
       }
@@ -120,7 +181,7 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
       const sinX = Math.sin(rotX);
 
       const transformed = points.map((p) => {
-        const pulse = 1 + Math.sin(t * 2.2 + p.phase) * 0.05;
+        const pulse = 1 + Math.sin(t * (2.2 + boost * 2.0) + p.phase) * (0.045 + boost * 0.095);
         const x0 = p.x * pulse;
         const y0 = p.y * pulse;
         const z0 = p.z * pulse;
@@ -142,14 +203,14 @@ export function Hero3DOrb({ size = 240, className = "" }: Hero3DOrbProps) {
       transformed.sort((a, b) => a.z - b.z);
       for (const pt of transformed) {
         const norm = (pt.z + 1) / 2;
-        const alpha = 0.14 + norm * 0.82;
-        const dotR = (0.8 + norm * 1.9) * pt.persp * 0.85;
+        const alpha = 0.16 + norm * 0.8;
+        const dotR = (0.75 + norm * 1.85 + boost * 0.45) * pt.persp * 0.85;
         ctx.beginPath();
         ctx.arc(pt.sx, pt.sy, dotR, 0, Math.PI * 2);
         ctx.fillStyle =
           norm > 0.72
             ? `rgba(255, 255, 255, ${alpha.toFixed(3)})`
-            : `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+            : `rgba(${pal.dot}, ${alpha.toFixed(3)})`;
         ctx.fill();
       }
 

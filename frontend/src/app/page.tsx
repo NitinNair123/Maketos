@@ -676,37 +676,43 @@ export default function HomePage() {
           </div>
 
           {status ? (
-            <div className="relative flex items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => setShowCalcDrawer(true)}
-                className="rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 font-medium text-white backdrop-blur-md transition hover:bg-white/20"
-              >
-                Deal Calc
-              </button>
-              <button
-                type="button"
-                aria-expanded={showUsagePopover}
-                onClick={() => setShowUsagePopover((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-sky-200/25 bg-white/[0.06] px-3.5 py-1.5 font-medium text-sky-50 backdrop-blur-md transition hover:bg-white/15"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Usage
-              </button>
-              {status.account?.permissions.can_access_admin && (
-                <Link
-                  href="/admin"
-                  className="rounded-full border border-sky-200/25 bg-white/[0.06] px-3.5 py-1.5 font-medium text-sky-50 backdrop-blur-md transition hover:bg-white/15"
+            <div className="relative flex items-center gap-2.5 text-xs">
+              <div className="glass-dock">
+                <button
+                  type="button"
+                  onClick={() => setShowCalcDrawer(true)}
+                  className="rounded-full px-3.5 py-1.5 font-medium text-sky-50 transition hover:bg-white/15 hover:text-white"
                 >
-                  Admin
-                </Link>
-              )}
+                  Deal Calc
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={showUsagePopover}
+                  onClick={() => setShowUsagePopover((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
+                    showUsagePopover
+                      ? "btn-segment-active"
+                      : "text-sky-50 hover:bg-white/15 hover:text-white"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${showUsagePopover ? "bg-emerald-500" : "bg-emerald-400"}`} />
+                  Usage
+                </button>
+                {status.account?.permissions.can_access_admin && (
+                  <Link
+                    href="/admin"
+                    className="rounded-full px-3.5 py-1.5 font-medium text-sky-50 transition hover:bg-white/15 hover:text-white"
+                  >
+                    Admin
+                  </Link>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   void logoutUser().then(() => router.replace("/login"));
                 }}
-                className="rounded-full border border-white/15 bg-transparent px-3 py-1.5 font-medium text-sky-100/80 transition hover:bg-white/10 hover:text-white"
+                className="btn-glass rounded-full px-3.5 py-1.5 font-medium"
               >
                 Sign out
               </button>
@@ -791,42 +797,47 @@ export default function HomePage() {
               <p className="max-w-xl text-sm leading-relaxed text-sky-100/80 sm:text-[15px]">
                 Rehearse real-world sales calls with autonomous AI buyers, hidden budgets, live RAG document checks, and hands-free <strong className="text-white">&ldquo;Hey Cowork&rdquo;</strong> assistance.
               </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
                   disabled={launching || !selectedProductId}
                   onClick={() => handleStartClick()}
-                  className="btn-primary btn-shimmer inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm disabled:opacity-50"
+                  className="btn-primary btn-shimmer inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm disabled:opacity-50"
                 >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z" />
+                  </svg>
                   {launching ? "Dialing Prospect..." : "Start Voice Call"}
                 </button>
                 <button
                   type="button"
                   disabled={coachBriefingLoading}
                   onClick={() => void handlePlayCoachBriefing()}
-                  className="rounded-2xl border border-white/25 bg-white/10 px-5 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20 disabled:opacity-50"
+                  className="btn-glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold disabled:opacity-50"
                 >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z" />
+                    <path d="M19 10v2a7 7 0 01-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                  </svg>
                   {coachBriefingLoading ? "Preparing Briefing..." : "Voice Coach Briefing"}
                 </button>
               </div>
             </div>
 
-            <div className="relative flex flex-col items-center justify-center lg:col-span-5">
-              <div className="relative flex items-center justify-center">
-                <Hero3DOrb size={220} />
-                {status?.skill_summary && (
-                  <div className="glass-panel absolute -bottom-1 right-0 flex items-center gap-2.5 rounded-2xl px-3.5 py-2">
-                    <div className="text-right">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/85">
-                        {status.skill_summary.level_title}
-                      </div>
-                      <div className="font-mono text-sm font-bold text-white tabular-nums">
-                        {status.skill_summary.overall_mastery}/100 Mastery
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+            <div className="flex flex-col items-center justify-center lg:col-span-5">
+              <Hero3DOrb size={216} active={launching || coachBriefingLoading} tone="sky" />
+              {status?.skill_summary && (
+                <div className="glass-dock mt-2 px-4 py-1.5 text-center">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/90">
+                    {status.skill_summary.level_title}
+                  </span>
+                  <span className="mx-1.5 text-white/30">·</span>
+                  <span className="font-mono text-xs font-bold text-white tabular-nums">
+                    {status.skill_summary.overall_mastery}/100 Mastery
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -1160,7 +1171,7 @@ export default function HomePage() {
                 <div
                   role="group"
                   aria-label="Select call language"
-                  className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1.5"
+                  className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md"
                 >
                   {ALL_STUDIO_LANGUAGES.map((lang) => (
                     <button
@@ -1168,15 +1179,21 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={languageStyle === lang.code}
                       onClick={() => setLanguageStyle(lang.code)}
-                      className={`rounded-lg px-2 py-1.5 text-left transition-all ${
+                      className={`rounded-xl px-2.5 py-2 text-left ${
                         languageStyle === lang.code
-                          ? "border border-sky-300/45 bg-sky-400/20 text-white shadow-sm"
-                          : "border border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                          ? "btn-segment-active"
+                          : "btn-segment-idle"
                       }`}
                     >
                       <span className="block text-[11px] font-semibold leading-tight">{lang.label}</span>
                       {lang.native && (
-                        <span className="block text-[10px] text-zinc-500 leading-tight">{lang.native}</span>
+                        <span
+                          className={`block text-[10px] leading-tight ${
+                            languageStyle === lang.code ? "text-slate-600" : "text-sky-200/60"
+                          }`}
+                        >
+                          {lang.native}
+                        </span>
                       )}
                     </button>
                   ))}
@@ -1185,15 +1202,15 @@ export default function HomePage() {
 
               {/* Call Type */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">Call Type</span>
+                <span className="mb-2 block text-xs font-medium text-sky-100/80">Call Type</span>
                 <div
                   role="group"
                   aria-label="Select call type"
-                  className="grid grid-cols-2 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1"
+                  className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md"
                 >
                   {(
                     [
-                      { id: "cold_call", label: "Cold Call (Unknown Number)" },
+                      { id: "cold_call", label: "Cold Call (Unknown)" },
                       { id: "warm_inbound", label: "Warm Inbound Lead" },
                     ] as const
                   ).map((ct) => (
@@ -1202,10 +1219,10 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={callType === ct.id}
                       onClick={() => setCallType(ct.id)}
-                      className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold leading-tight transition-all ${
+                      className={`rounded-xl px-2.5 py-2 text-[11px] font-semibold leading-tight ${
                         callType === ct.id
-                          ? "bg-white/[0.1] text-white shadow-sm"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          ? "btn-segment-active"
+                          : "btn-segment-idle"
                       }`}
                     >
                       {ct.label}
@@ -1216,13 +1233,13 @@ export default function HomePage() {
 
               {/* Difficulty */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">Prospect Resistance</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1">
+                <span className="mb-2 block text-xs font-medium text-sky-100/80">Prospect Resistance</span>
+                <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md">
                   {(
                     [
-                      { id: "easy", label: "Easy", dot: "bg-emerald-400" },
-                      { id: "medium", label: "Medium", dot: "bg-amber-400" },
-                      { id: "hard", label: "Hard", dot: "bg-rose-400" },
+                      { id: "easy", label: "Easy", dot: "bg-emerald-500" },
+                      { id: "medium", label: "Medium", dot: "bg-amber-500" },
+                      { id: "hard", label: "Hard", dot: "bg-rose-500" },
                     ] as const
                   ).map((lvl) => (
                     <button
@@ -1230,10 +1247,10 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={difficulty === lvl.id}
                       onClick={() => setDifficulty(lvl.id)}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all ${
+                      className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold ${
                         difficulty === lvl.id
-                          ? "bg-white/[0.1] text-white shadow-sm"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          ? "btn-segment-active"
+                          : "btn-segment-idle"
                       }`}
                     >
                       <span className={`h-1.5 w-1.5 rounded-full ${lvl.dot}`} />

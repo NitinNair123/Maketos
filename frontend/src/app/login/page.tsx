@@ -61,56 +61,50 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-sky-50">
-      <div className="relative z-10 w-full max-w-md space-y-6">
-        <div className="animate-scale-in flex flex-col items-center text-center">
-          <div className="-mb-2 flex items-center justify-center">
-            <Hero3DOrb size={96} />
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-12 text-sky-50">
+      <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 lg:grid-cols-12">
+        {/* Left: Cinematic 3D Orb & Value Proposition */}
+        <div className="animate-fade-up space-y-5 text-center lg:col-span-6 lg:text-left">
+          <div className="flex justify-center lg:justify-start">
+            <Hero3DOrb size={172} active tone="sky" />
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">
-            Sign in to <span className="text-gradient-animated">PitchCraft</span>
-          </h1>
-          <p className="mt-1.5 text-sm text-sky-100/80">
-            3D Voice AI Sales Simulator · Powered by Sarvam AI
-          </p>
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              Sign in to <span className="text-gradient-animated">PitchCraft</span>
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-sky-100/80">
+              3D Voice AI Sales Simulator powered by 11 Sarvam AI products across 10 Indian languages + Hinglish &amp; English.
+            </p>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-4 text-left">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
+                Sarvam AI Stack · 11 Active
+              </span>
+              <span className="rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                v2.4
+              </span>
+            </div>
+            <ul className="space-y-1.5 text-xs text-sky-100/80">
+              <li className="flex items-start gap-2">
+                <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300" />
+                <span><strong className="text-white">Voice &amp; Reasoning:</strong> 105B LLM, Token Factory, Prism, Saaras v4, Bulbul &amp; Mayura v1.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300" />
+                <span><strong className="text-white">Automation:</strong> Document AI, Dictate, Voice Agents, Content Studio &amp; Cowork.</span>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        {/* Concise 3-Bullet Value & Sarvam AI Stack Card */}
-        <div className="glass-panel animate-fade-up stagger-1 rounded-2xl p-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
-              Sarvam AI Stack · 11 Active
-            </span>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-              v2.4
-            </span>
-          </div>
-          <ul className="space-y-1.5 text-xs text-zinc-300">
-            <li className="flex items-start gap-2">
-              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300" />
-              <span>
-                <strong className="text-white">11 Sarvam AI Products:</strong> 105B LLM, Token Factory, Prism System-1, Saaras v4, Bulbul TTS, Mayura v1, Document AI, Dictate, Voice Agents, Content Studio &amp; Cowork.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-              <span>
-                <strong className="text-white">10 Official Indian Languages + Hinglish &amp; English:</strong> 12 voice modes &amp; native coaching debriefs.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
-              <span>
-                <strong className="text-white">Behind-the-Curtain Psychology &amp; RAG Verification:</strong> Hidden budgets, bluffs, SPIN/MEDDIC/BATNA scorecard &amp; live doc checks.
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        <form
-          onSubmit={handleSubmit}
-          className="glass-panel animate-fade-up stagger-2 rounded-2xl p-6"
-        >
+        {/* Right: Translucent Glass Sign-In Card */}
+        <div className="space-y-4 lg:col-span-6">
+          <form
+            onSubmit={handleSubmit}
+            className="glass-panel animate-fade-up stagger-1 rounded-3xl p-6 sm:p-7"
+          >
           {checkingSession ? (
             <p className="py-6 text-center text-sm text-zinc-400">Checking session…</p>
           ) : (
@@ -203,24 +197,25 @@ export default function LoginPage() {
         </form>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-sky-200/[0.16] bg-white/[0.02] p-3.5">
-            <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              Admin · Full API Access
+          <div className="liquid-glass-subtle rounded-xl p-3.5">
+            <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
+              Admin · Full API
             </div>
-            <p className="text-[11px] leading-relaxed text-zinc-400">
-              Unrestricted calls, turns, voice APIs, and account management dashboard.
+            <p className="text-[11px] leading-relaxed text-sky-100/70">
+              Unrestricted calls, voice APIs &amp; user controls.
             </p>
           </div>
-          <div className="rounded-xl border border-sky-200/[0.16] bg-white/[0.02] p-3.5">
-            <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-              Limited Access
+          <div className="liquid-glass-subtle rounded-xl p-3.5">
+            <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+              Guest Access
             </div>
-            <p className="text-[11px] leading-relaxed text-zinc-400">
-              Server-enforced daily caps on calls, turns, voice characters, and custom products.
+            <p className="text-[11px] leading-relaxed text-sky-100/70">
+              Quota-protected demo with 1-click sign-in.
             </p>
           </div>
+        </div>
         </div>
       </div>
     </div>

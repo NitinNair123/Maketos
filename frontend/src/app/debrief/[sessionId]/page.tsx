@@ -33,6 +33,7 @@ import {
 } from "@/lib/api";
 import { DebriefIntegrationsCard } from "@/components/DebriefIntegrationsCard";
 import { AnimatedScoreRing } from "@/components/AnimatedScoreRing";
+import { Hero3DOrb } from "@/components/Hero3DOrb";
 
 const TRANSLATE_LANGUAGES = [
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
@@ -964,18 +965,32 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Methodology Scorecard */}
         {report.methodology_scorecard && (
-          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
+          <section className="glass-panel animate-fade-up rounded-3xl p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-bold text-white">Methodology Scorecard</h2>
-                  <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-100">
-                    {report.methodology_scorecard.framework_summary}
-                  </span>
+              <div className="flex items-center gap-4">
+                <Hero3DOrb
+                  size={84}
+                  active
+                  tone={
+                    report.outcome === "purchased"
+                      ? "emerald"
+                      : report.outcome === "hung_up"
+                      ? "rose"
+                      : "sky"
+                  }
+                  className="hidden sm:block"
+                />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-white">Methodology Scorecard</h2>
+                    <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-100">
+                      {report.methodology_scorecard.framework_summary}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-sky-100/75">
+                    Deterministic stage-by-stage evaluation anchored in real transcript turns and hidden state deltas.
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-zinc-400">
-                  Deterministic stage-by-stage evaluation anchored in real transcript turns and hidden state deltas.
-                </p>
               </div>
               <div className="flex items-center gap-3">
                 <span

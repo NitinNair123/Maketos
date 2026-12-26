@@ -311,22 +311,80 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
+.glass-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(186, 230, 253, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.25rem;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 12px 32px -12px rgba(2, 12, 27, 0.62);
+}
+
 .btn-primary {
   background: #ffffff;
   color: #06182e;
   font-weight: 700;
-  box-shadow: 0 10px 28px -8px rgba(255, 255, 255, 0.45);
-  transition: transform 0.18s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  box-shadow:
+    0 8px 24px -6px rgba(255, 255, 255, 0.45),
+    inset 0 -2px 0 rgba(15, 23, 42, 0.12);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: #f0f9ff;
-  box-shadow: 0 14px 34px -8px rgba(186, 230, 253, 0.65);
+  box-shadow:
+    0 14px 34px -8px rgba(186, 230, 253, 0.7),
+    inset 0 -2px 0 rgba(15, 23, 42, 0.1);
   transform: translateY(-1px);
 }
 
 .btn-primary:active:not(:disabled) {
-  transform: translateY(0) scale(0.99);
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-glass {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: transform 0.16s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-glass:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.btn-glass:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-segment-active {
+  background: #ffffff;
+  color: #06182e;
+  font-weight: 700;
+  box-shadow:
+    0 4px 16px -2px rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.1);
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-segment-idle {
+  color: rgba(224, 242, 254, 0.74);
+  transition: all 0.16s ease;
+}
+
+.btn-segment-idle:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
 }
 
 .text-gradient-animated {

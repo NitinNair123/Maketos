@@ -11,6 +11,7 @@ import {
   logoutUser,
   updateAdminUser,
 } from "@/lib/api";
+import { Hero3DOrb } from "@/components/Hero3DOrb";
 
 export default function AdminPage() {
   const router = useRouter();
@@ -119,17 +120,19 @@ export default function AdminPage() {
               Admin Console
             </span>
           </div>
-          <div className="flex items-center gap-2 text-xs">
-            <Link
-              href="/"
-              className="rounded-lg border border-sky-200/[0.22] px-3 py-1.5 text-zinc-300 hover:bg-white/[0.05] hover:text-white"
-            >
-              Back to Studio
-            </Link>
+          <div className="flex items-center gap-2.5 text-xs">
+            <div className="glass-dock">
+              <Link
+                href="/"
+                className="rounded-full px-3.5 py-1.5 font-medium text-sky-50 transition hover:bg-white/15 hover:text-white"
+              >
+                Back to Studio
+              </Link>
+            </div>
             <button
               type="button"
               onClick={handleSignOut}
-              className="rounded-lg border border-sky-200/[0.22] px-3 py-1.5 text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+              className="btn-glass rounded-full px-3.5 py-1.5 font-medium"
             >
               Sign out
             </button>
@@ -138,12 +141,15 @@ export default function AdminPage() {
       </nav>
 
       <main className="mx-auto max-w-6xl space-y-6 px-5 py-8">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Accounts & API Access</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Manage Admin (full API access) and Limited (quota-protected) accounts.
-          </p>
-        </div>
+        <section className="glass-panel animate-fade-up flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white">Accounts &amp; API Access</h1>
+            <p className="mt-1 text-sm text-sky-100/75">
+              Manage Admin (full API access) and Limited (quota-protected) accounts.
+            </p>
+          </div>
+          <Hero3DOrb size={72} active tone="emerald" />
+        </section>
 
         {errorMsg && (
           <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
@@ -156,7 +162,7 @@ export default function AdminPage() {
           </div>
         )}
 
-        <section className="overflow-x-auto rounded-2xl border border-sky-200/[0.18] bg-[#082342]/70/70">
+        <section className="glass-panel overflow-x-auto rounded-2xl">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="border-b border-sky-200/[0.15] text-[11px] uppercase tracking-wider text-zinc-400">
               <tr>
@@ -238,7 +244,7 @@ export default function AdminPage() {
           </table>
         </section>
 
-        <section className="rounded-2xl border border-sky-200/[0.18] bg-[#082342]/70/70 p-5">
+        <section className="glass-panel rounded-2xl p-5">
           <h2 className="mb-4 text-sm font-semibold text-white">Create Account</h2>
           <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <input
@@ -314,7 +320,7 @@ export default function AdminPage() {
               <button
                 type="submit"
                 disabled={creating}
-                className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-60"
+                className="btn-primary btn-shimmer rounded-full px-5 py-2.5 text-sm disabled:opacity-60"
               >
                 {creating ? "Creating…" : "Create Account"}
               </button>

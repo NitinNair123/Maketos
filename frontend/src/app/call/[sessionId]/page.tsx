@@ -28,6 +28,7 @@ import {
 import { CoworkActionList } from "@/components/StudioVoiceAndCoworkPanel";
 import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
 import { VoiceAuraOrb } from "@/components/VoiceAuraOrb";
+import { Hero3DOrb } from "@/components/Hero3DOrb";
 import {
   AudioPlayerQueue,
   BrowserSpeechHandle,
@@ -1894,8 +1895,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </span>
               </div>
 
-              {/* Caller Avatar + Animated Voice Aura Orb */}
-              <div className="mt-8 flex items-center justify-center">
+              {/* Caller Avatar + Reactive 3D Acoustic Orb */}
+              <div className="relative mt-6 flex h-44 w-44 items-center justify-center">
+                <Hero3DOrb
+                  size={176}
+                  active={isAiSpeaking || isRecording || coworkListening || isRinging}
+                  intensity={isRecording ? micLevel : isAiSpeaking ? 0.72 : 0.35}
+                  tone={
+                    coworkListening
+                      ? "cyan"
+                      : isRecording
+                      ? "rose"
+                      : isRinging
+                      ? "amber"
+                      : "sky"
+                  }
+                  className="absolute inset-0"
+                />
                 <VoiceAuraOrb
                   initials={getInitials(leadCard?.full_name)}
                   isAiSpeaking={isAiSpeaking}
