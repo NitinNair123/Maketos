@@ -30,6 +30,7 @@ import {
   testSamvaadCoachTool,
   translateDebrief,
 } from "@/lib/api";
+import { DebriefIntegrationsCard } from "@/components/DebriefIntegrationsCard";
 
 const TRANSLATE_LANGUAGES = [
   { code: "hi-IN", label: "Hindi (हिन्दी)" },
@@ -433,6 +434,18 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   }
   const noteChunksRef = useRef<Blob[]>([]);
   const actionLockRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const loadReqRef = useRef<number>(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (noteRecorderRef.current && noteRecorderRef.current.state !== "inactive") {
+        noteRecorderRef.current.stop();
+      }
+    };
+  }, []);
 
   async function submitDictatedAudio(blobOrFile: Blob | File) {
     setDictating(true);
@@ -500,6 +513,8 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   }
 
   const loadDebrief = useCallback(async () => {
+    const reqId = ++loadReqRef.current;
+    const isStale = () => !mountedRef.current || reqId !== loadReqRef.current;
     setLoading(true);
     setError(null);
     setIsActiveSessionError(false);
@@ -508,9 +523,11 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         fetchDebriefReport<DebriefData>(sessionId),
         fetchSessionState(sessionId).catch(() => null),
       ]);
+      if (isStale()) return;
       setReport(data);
       if (sessionState) setSessionDetails(sessionState);
     } catch (e) {
+      if (isStale()) return;
       const status = (e as { status?: number })?.status;
       if (status === 401) {
         router.replace("/login");
@@ -519,7 +536,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
       if (status === 409) setIsActiveSessionError(true);
       setError(e instanceof Error ? e.message : "Failed to load debrief");
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [router, sessionId]);
 
@@ -1028,187 +1045,38 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           </section>
         )}
 
-        {/* Sarvam Dictate — Post-Call Voice CRM Notes */}
-        <section className="animate-fade-up rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-[#0f171a]/90 to-[#11121a]/90 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-white">
-                Dictate Post-Call CRM Notes{" "}
-                <span className="ml-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
-                  Sarvam Dictate
-                </span>
-              </h2>
-              <p className="mt-1 text-xs text-zinc-400">
-                Speak a quick post-call reflection (up to 30s) — fillers are cleaned automatically into crisp CRM notes.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Dictation language"
-                value={dictateLang}
-                onChange={(e) => setDictateLang(e.target.value)}
-                className="rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60"
-              >
-                <option value="auto">Auto-Detect</option>
-                <option value="hinglish">Hinglish</option>
-                <option value="en-IN">English (IN)</option>
-                {TRANSLATE_LANGUAGES.map((tl) => (
-                  <option key={tl.code} value={tl.code}>
-                    {tl.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={dictating}
-                onClick={() => void toggleRecordDictatedNote()}
-                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition disabled:opacity-40 ${
-                  recordingNote
-                    ? "border border-rose-400/50 bg-rose-500/25 text-rose-100 animate-pulse"
-                    : "border border-emerald-500/40 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
-                }`}
-              >
-                {recordingNote ? "Stop & Transcribe" : dictating ? "Formatting..." : "Record Voice Note"}
-              </button>
-              <label className="cursor-pointer rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]">
-                Upload Audio
-                <input
-                  type="file"
-                  accept="audio/*,.wav,.mp3,.webm,.m4a,.ogg"
-                  className="hidden"
-                  disabled={dictating}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void submitDictatedAudio(f);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-
-          {dictateError && (
-            <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
-              {dictateError}
-            </p>
-          )}
-
-          {report.dictated_notes && report.dictated_notes.length > 0 && (
-            <div className="mt-4 space-y-2.5">
-              {report.dictated_notes.map((n) => (
-                <div key={n.id} className="rounded-2xl border border-white/[0.07] bg-[#0a0b10]/90 p-3.5 text-xs">
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
-                    <span className="font-mono">
-                      {n.provider === "sarvam_dictate" ? "Sarvam Dictate" : n.provider} · {n.language_code} · {n.latency_ms}ms
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {n.raw_transcript && n.raw_transcript !== n.formatted_text && (
-                        <button
-                          type="button"
-                          onClick={() => setShowRawDictationId(showRawDictationId === n.id ? null : n.id)}
-                          className="text-sky-300 hover:underline"
-                        >
-                          {showRawDictationId === n.id ? "Hide Raw" : "Compare Raw"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(n.formatted_text);
-                          setCopiedNoteId(n.id);
-                          setTimeout(() => setCopiedNoteId(null), 1500);
-                        }}
-                        className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.09]"
-                      >
-                        {copiedNoteId === n.id ? "Copied!" : "Copy"}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="whitespace-pre-wrap leading-relaxed text-zinc-100">
-                    {n.formatted_text || "(No speech detected)"}
-                  </p>
-                  {showRawDictationId === n.id && (
-                    <p className="mt-2 rounded-lg border border-white/[0.05] bg-white/[0.02] p-2 text-[11px] italic text-zinc-400">
-                      Raw: {n.raw_transcript}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Sarvam Voice Agents (Samvaad) — Coach Webhook & Blueprint */}
-        <section className="animate-fade-up rounded-3xl border border-indigo-500/25 bg-gradient-to-br from-[#121322]/90 to-[#11121a]/90 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-bold text-white">
-                Sarvam Voice Agents (Samvaad){" "}
-                <span className="ml-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
-                  Coach Webhook
-                </span>
-              </h2>
-              <p className="mt-1 text-xs text-zinc-400">
-                HMAC-verified API tools (<span className="font-mono text-zinc-300">/api/voice-agents/webhook</span>) &amp; ready-to-import Samvaad blueprint for inbound/outbound coach warm-up calls.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={samvaadLoading}
-                onClick={() => void handlePlaySpokenCoachDebrief()}
-                className="rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-40"
-              >
-                {samvaadLoading ? "Speaking..." : "Play Spoken Coach Debrief"}
-              </button>
-              <button
-                type="button"
-                disabled={samvaadLoading}
-                onClick={() => void handleTestSamvaadTool()}
-                className="rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/30 disabled:opacity-40"
-              >
-                {samvaadLoading ? "Calling..." : "Test Coach Webhook"}
-              </button>
-              <button
-                type="button"
-                disabled={samvaadLoading}
-                onClick={() => void handleCopySamvaadBlueprint()}
-                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
-              >
-                {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
-              </button>
-              <button
-                type="button"
-                disabled={coworkLoading}
-                onClick={() => void handleTestCoworkFollowup()}
-                className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
-              >
-                {coworkLoading ? "Calling MCP..." : "Test Cowork MCP (Follow-Up)"}
-              </button>
-              <button
-                type="button"
-                disabled={coworkLoading}
-                onClick={() => void handleCopyCoworkMcpUrl()}
-                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
-              >
-                {coworkCopied ? "MCP URL Copied!" : "Copy Cowork MCP URL"}
-              </button>
-            </div>
-          </div>
-          {(samvaadSummary || report.voice_agent_handoff?.coach_script) && (
-            <p className="mt-3 rounded-xl border border-indigo-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-indigo-100">
-              {samvaadSummary || report.voice_agent_handoff?.coach_script}
-            </p>
-          )}
-          {coworkSummary && (
-            <p className="mt-2.5 whitespace-pre-wrap rounded-xl border border-cyan-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-cyan-100">
-              <span className="mr-2 rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-                Cowork MCP
-              </span>
-              {coworkSummary}
-            </p>
-          )}
-        </section>
+        {/* Sarvam Dictate + Sarvam Voice Agents (Samvaad) & Cowork MCP */}
+        <DebriefIntegrationsCard
+          translateLanguages={TRANSLATE_LANGUAGES}
+          dictateLang={dictateLang}
+          onDictateLangChange={setDictateLang}
+          dictating={dictating}
+          recordingNote={recordingNote}
+          dictateError={dictateError}
+          dictatedNotes={report.dictated_notes || []}
+          showRawDictationId={showRawDictationId}
+          onToggleRawDictation={setShowRawDictationId}
+          copiedNoteId={copiedNoteId}
+          onCopyNote={(id, text) => {
+            void navigator.clipboard.writeText(text);
+            setCopiedNoteId(id);
+            setTimeout(() => setCopiedNoteId(null), 1500);
+          }}
+          onToggleRecordNote={() => void toggleRecordDictatedNote()}
+          onUploadNoteFile={(file) => void submitDictatedAudio(file)}
+          samvaadLoading={samvaadLoading}
+          samvaadSummary={samvaadSummary}
+          coachScriptFallback={report.voice_agent_handoff?.coach_script}
+          samvaadCopied={samvaadCopied}
+          onPlaySpokenCoachDebrief={() => void handlePlaySpokenCoachDebrief()}
+          onTestSamvaadTool={() => void handleTestSamvaadTool()}
+          onCopySamvaadBlueprint={() => void handleCopySamvaadBlueprint()}
+          coworkLoading={coworkLoading}
+          coworkSummary={coworkSummary}
+          coworkCopied={coworkCopied}
+          onTestCoworkFollowup={() => void handleTestCoworkFollowup()}
+          onCopyCoworkMcpUrl={() => void handleCopyCoworkMcpUrl()}
+        />
 
         {/* Actionable Follow-Up & Next Drill */}
         {report.followup_artifacts && (

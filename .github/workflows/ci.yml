@@ -38,7 +38,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest pytest-asyncio
 
-      - name: Run pytest suite (74 tests, 0 paid credits)
+      - name: Run pytest suite (0 paid credits)
         run: pytest -v
 
       - name: Run adversary salesperson bot (5 sweeps)
@@ -75,3 +75,8 @@ jobs:
 
       - name: Run TypeScript typecheck
         run: npm run typecheck
+
+      - name: Run Next.js production build
+        env:
+          NEXT_PUBLIC_API_URL: ""
+        run: npm run build

@@ -96,8 +96,8 @@ class LLMRouter:
             parsed = json.loads(cleaned)
             if isinstance(parsed, dict):
                 return cleaned
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Direct JSON parse failed (%s); falling back to raw_decode", type(exc).__name__)
         decoder = json.JSONDecoder()
         for idx, ch in enumerate(cleaned):
             if ch != "{":
@@ -106,7 +106,7 @@ class LLMRouter:
                 obj, end_idx = decoder.raw_decode(cleaned, idx)
                 if isinstance(obj, dict):
                     return cleaned[idx:end_idx]
-            except Exception:
+            except (json.JSONDecodeError, ValueError):
                 continue
         return cleaned
 
@@ -140,6 +140,8 @@ class LLMRouter:
                         text = self._extract_json_object(text)
                     self._record_sarvam_success(model_override)
                     return text, "sarvam", int((time.perf_counter() - start) * 1000)
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     self._record_sarvam_failure(exc)
                     logger.warning("Sarvam LLM failed (%s)", type(exc).__name__)
@@ -157,6 +159,8 @@ class LLMRouter:
                         model_override=None,
                     )
                     return text, "groq", int((time.perf_counter() - start) * 1000)
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     logger.warning("Groq LLM failed (%s)", type(exc).__name__)
 
@@ -173,6 +177,8 @@ class LLMRouter:
                         model_override=model_override,
                     )
                     return text, "gemini", int((time.perf_counter() - start) * 1000)
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     logger.warning("Gemini LLM failed (%s)", type(exc).__name__)
 
@@ -208,6 +214,8 @@ class LLMRouter:
                     if yielded_any:
                         self._record_sarvam_success(model_override)
                         return
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     self._record_sarvam_failure(exc)
                     logger.warning("Sarvam stream failed (%s)", type(exc).__name__)
@@ -229,6 +237,8 @@ class LLMRouter:
                             yield chunk, "groq"
                     if yielded_any:
                         return
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     logger.warning("Groq stream failed (%s)", type(exc).__name__)
                     if yielded_any:
@@ -249,6 +259,8 @@ class LLMRouter:
                             yield chunk, "gemini"
                     if yielded_any:
                         return
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     logger.warning("Gemini stream failed (%s)", type(exc).__name__)
                     if yielded_any:
@@ -313,7 +325,10 @@ class LLMRouter:
                     delta = (evt.get("choices") or [{}])[0].get("delta", {}).get("content")
                     if delta:
                         yield str(delta)
-                except Exception:
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.debug("Skipping malformed SSE chunk (%s)", type(exc).__name__)
                     continue
 
     async def _stream_groq(
@@ -356,7 +371,10 @@ class LLMRouter:
                     delta = (evt.get("choices") or [{}])[0].get("delta", {}).get("content")
                     if delta:
                         yield str(delta)
-                except Exception:
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.debug("Skipping malformed SSE chunk (%s)", type(exc).__name__)
                     continue
 
     async def _stream_gemini(
@@ -409,7 +427,10 @@ class LLMRouter:
                     text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
                     if text:
                         yield text
-                except Exception:
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.debug("Skipping malformed SSE chunk (%s)", type(exc).__name__)
                     continue
 
     async def _call_with_retry(
@@ -480,6 +501,8 @@ class LLMRouter:
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep(0.25)
                     continue
+                raise
+            except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 last_exc = exc

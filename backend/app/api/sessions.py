@@ -12,21 +12,35 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import (
-    enforce_sarvam_credit_lock,
     enforce_session_quota,
-    enforce_translate_quota,
     enforce_turn_quota,
     get_current_user,
     is_admin_user,
 )
+from app.api.sessions_debrief import TranslateDebriefRequest, debrief_router
+from app.api.sessions_runtime import (
+    MAX_AUDIO_UPLOAD_BYTES,
+    MAX_SESSION_DOC_BYTES,
+    _await_pending_rubric_tasks,
+    _cancel_and_cleanup_session_runtime,
+    _get_idempotent_response,
+    _get_owned_session,
+    _get_session_lock,
+    _idempotency_cache,
+    _lock_key,
+    _pending_rubric_tasks,
+    _read_upload_bounded,
+    _schedule_rubric_task,
+    _session_locks,
+    _store_idempotent_response,
+    shutdown_session_runtime,
+)
 from app.config import settings
 from app.database import AsyncSessionLocal, get_db
-from app.security import onboarding_limiter, session_create_limiter, speculate_limiter, translate_limiter, turn_limiter
+from app.security import session_create_limiter, speculate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
-from app.engines.dictate_engine import dictate_post_call_note
-from app.engines.document_ai import parse_document_with_sarvam
+from app.engines.dictate_engine import dictate_post_call_note  # noqa: F401 (re-exported for test patches)
 from app.engines.rag_engine import (
-    chunk_document_text,
     format_rag_context_for_prompt,
     retrieve_relevant_chunks,
     verify_vocal_claim_against_docs,
@@ -59,15 +73,12 @@ from app.voice.router import (
     log_credit_usage,
     synthesize_pinned_customer_voice,
     transcribe_trainee_audio,
-    translate_for_learner,
+    translate_for_learner,  # noqa: F401 (re-exported for test patches)
 )
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
+router.include_router(debrief_router)
 logger = logging.getLogger(__name__)
-
-MAX_AUDIO_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB safety limit
-MAX_SESSION_DOC_BYTES = 10 * 1024 * 1024   # 10 MB safety limit
-_UPLOAD_CHUNK_BYTES = 64 * 1024
 
 
 async def _build_session_rag_context(
@@ -109,91 +120,6 @@ def _collect_competitor_names(product: Product | None, state: CustomerWorldState
     return names or None
 
 
-async def _read_upload_bounded(upload: UploadFile, max_bytes: int = MAX_AUDIO_UPLOAD_BYTES) -> bytes:
-    """Stream-read an uploaded file with a strict upper bound to prevent memory exhaustion."""
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await upload.read(_UPLOAD_CHUNK_BYTES)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > max_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail=f"Upload exceeds {max_bytes // (1024 * 1024)} MB limit",
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-# Per-session asyncio locks & tracked background rubric tasks (keyed by (loop_id, session_id) for test-loop safety)
-_session_locks: dict[tuple[int, str], asyncio.Lock] = {}
-_pending_rubric_tasks: dict[tuple[int, str], set[asyncio.Task]] = {}
-
-
-def _lock_key(session_id: str) -> tuple[int, str]:
-    return (id(asyncio.get_running_loop()), session_id)
-
-
-def _get_session_lock(session_id: str) -> asyncio.Lock:
-    key = _lock_key(session_id)
-    lock = _session_locks.get(key)
-    if lock is None:
-        lock = asyncio.Lock()
-        _session_locks[key] = lock
-    return lock
-
-
-def _schedule_rubric_task(session_id: str, coro) -> asyncio.Task:
-    key = _lock_key(session_id)
-    task = asyncio.create_task(coro)
-    bucket = _pending_rubric_tasks.setdefault(key, set())
-    bucket.add(task)
-
-    def _cleanup(done_task: asyncio.Task) -> None:
-        tasks = _pending_rubric_tasks.get(key)
-        if tasks is not None:
-            tasks.discard(done_task)
-            if not tasks:
-                _pending_rubric_tasks.pop(key, None)
-
-    task.add_done_callback(_cleanup)
-    return task
-
-
-async def _await_pending_rubric_tasks(session_id: str, timeout: float = 8.0) -> None:
-    key = _lock_key(session_id)
-    pending = list(_pending_rubric_tasks.get(key, set()))
-    if not pending:
-        return
-    try:
-        await asyncio.wait_for(asyncio.gather(*pending, return_exceptions=True), timeout=timeout)
-    except asyncio.TimeoutError:
-        logger.warning("Timed out waiting %.1fs for pending rubric tasks on session %s", timeout, session_id)
-
-
-def _cancel_and_cleanup_session_runtime(session_id: str) -> None:
-    key = _lock_key(session_id)
-    for task in list(_pending_rubric_tasks.pop(key, set())):
-        if not task.done():
-            task.cancel()
-    _session_locks.pop(key, None)
-
-
-async def shutdown_session_runtime() -> None:
-    """Cancel all pending background rubric tasks cleanly on server shutdown."""
-    tasks: list[asyncio.Task] = []
-    for bucket in list(_pending_rubric_tasks.values()):
-        for task in list(bucket):
-            if not task.done():
-                task.cancel()
-                tasks.append(task)
-    _pending_rubric_tasks.clear()
-    _session_locks.clear()
-    if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-
 class StartSessionRequest(BaseModel):
     product_id: str
     difficulty: Literal["easy", "medium", "hard"] = "medium"
@@ -203,10 +129,6 @@ class StartSessionRequest(BaseModel):
     tts_mode: Literal["quality", "fast"] = "fast"
     archetype_override: str | None = None
     custom_voice_id: str | None = Field(default=None, max_length=120)
-
-
-class TranslateDebriefRequest(BaseModel):
-    target_language_code: str = Field(min_length=2, max_length=12)
 
 
 class StartFollowUpRequest(BaseModel):
@@ -237,15 +159,6 @@ def _sanitize_relationship_memory_for_client(raw_memory: list | None) -> list[di
             }
         )
     return result
-
-
-async def _get_owned_session(db: AsyncSession, session_id: str, user: User) -> SimulationSession:
-    sim_session = await db.get(SimulationSession, session_id)
-    if not sim_session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if not is_admin_user(user) and sim_session.user_id != user.id:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return sim_session
 
 
 def _effective_voice_strategy(requested: str | None, user: User) -> str | None:
@@ -336,33 +249,6 @@ async def _background_rubric_job(
         return
     except Exception:
         logger.exception("Background rubric job failed for session %s", session_id)
-
-
-# Bounded 60s TTL cache for Idempotency-Key deduplication on POST /api/sessions
-_IDEMPOTENCY_TTL_S = 60.0
-_IDEMPOTENCY_MAX_KEYS = 256
-_idempotency_cache: dict[tuple[str, str], tuple[float, dict]] = {}
-
-
-def _get_idempotent_response(user_id: str, key: str | None) -> dict | None:
-    if not key:
-        return None
-    now = time.monotonic()
-    # Opportunistic cleanup of expired keys
-    expired = [k for k, (exp, _) in _idempotency_cache.items() if exp <= now]
-    for k in expired:
-        _idempotency_cache.pop(k, None)
-    hit = _idempotency_cache.get((user_id, key))
-    return hit[1] if hit and hit[0] > now else None
-
-
-def _store_idempotent_response(user_id: str, key: str | None, payload: dict) -> None:
-    if not key:
-        return
-    if len(_idempotency_cache) >= _IDEMPOTENCY_MAX_KEYS:
-        oldest = min(_idempotency_cache.items(), key=lambda item: item[1][0])[0]
-        _idempotency_cache.pop(oldest, None)
-    _idempotency_cache[(user_id, key)] = (time.monotonic() + _IDEMPOTENCY_TTL_S, payload)
 
 
 @router.get("")
@@ -1566,136 +1452,6 @@ async def end_session_and_build_debrief(
     return report
 
 
-@router.get("/{session_id}/debrief")
-async def get_session_debrief(
-    session_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    sim_session = await _get_owned_session(db, session_id, current_user)
-
-    existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
-    existing = existing_res.scalar_one_or_none()
-    if existing:
-        return existing.report_json
-
-    # CRITICAL: Never expose hidden reality / coaching debrief while session is still active!
-    if sim_session.status != "completed":
-        raise HTTPException(
-            status_code=409,
-            detail="Session is still active. End the call first to unlock the coaching debrief.",
-        )
-
-    return await end_session_and_build_debrief(session_id, current_user, db)
-
-
-@router.post("/{session_id}/debrief/translate")
-async def translate_session_debrief(
-    session_id: str,
-    body: TranslateDebriefRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Translate the completed coaching debrief into any Sarvam-supported Indian language via Mayura v1."""
-    translate_limiter.hit_or_raise(f"tr:{current_user.id}")
-    sim_session = await _get_owned_session(db, session_id, current_user)
-    if sim_session.status != "completed":
-        raise HTTPException(
-            status_code=409,
-            detail="Debrief cannot be translated while the call is still active.",
-        )
-    res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
-    debrief = res.scalar_one_or_none()
-    if not debrief:
-        raise HTTPException(status_code=404, detail="Debrief not found. Generate the debrief first.")
-
-    report = debrief.report_json or {}
-    target_lang = body.target_language_code.strip()
-
-    # Return cached translation immediately (0 API calls & 0 quota consumed)
-    existing_translations = report.get("translations") if isinstance(report.get("translations"), dict) else {}
-    cached = existing_translations.get(target_lang)
-    if isinstance(cached, dict) and cached.get("target_language_code") == target_lang:
-        return cached
-
-    await enforce_translate_quota(db, current_user)
-    # Log 1 translate_requests row per debrief translation click (NOT 16x from each field call!)
-    await log_credit_usage(db, "sarvam", "translate_requests", 1, session_id, user_id=current_user.id)
-    await db.commit()
-
-    tr_sem = asyncio.Semaphore(5)
-
-    async def _tr(text: str) -> str:
-        if not text or not text.strip():
-            return ""
-        async with tr_sem:
-            # Commit each Mayura call independently so partial failures never roll back billed credits
-            async with AsyncSessionLocal() as tr_db:
-                translated = await translate_for_learner(
-                    db=tr_db,
-                    text=text,
-                    target_language_code=target_lang,
-                    source_language_code="en-IN",
-                    session_id=session_id,
-                    user_id=current_user.id,
-                )
-                await tr_db.commit()
-                return translated
-
-    try:
-        raw_well = [item for item in (report.get("what_went_well") or [])[:4] if isinstance(item, dict)]
-        raw_mistakes = [
-            item
-            for item in (report.get("mistakes_and_missed_opportunities") or report.get("key_mistakes") or [])[:4]
-            if isinstance(item, dict)
-        ]
-        raw_better = [
-            item
-            for item in (report.get("what_to_say_instead") or report.get("better_responses") or [])[:4]
-            if isinstance(item, dict)
-        ]
-
-        well_texts = await asyncio.gather(*[_tr(str(item.get("insight") or "")) for item in raw_well])
-        mistake_texts = await asyncio.gather(
-            *[_tr(str(item.get("what_went_wrong") or item.get("insight") or "")) for item in raw_mistakes]
-        )
-        better_pairs = await asyncio.gather(
-            *[
-                asyncio.gather(
-                    _tr(str(item.get("better_response") or item.get("suggested_say") or "")),
-                    _tr(str(item.get("why_it_works") or item.get("why_better") or "")),
-                )
-                for item in raw_better
-            ]
-        )
-
-        well_out = [{**item, "insight": txt} for item, txt in zip(raw_well, well_texts)]
-        mistakes_out = [{**item, "what_went_wrong": txt} for item, txt in zip(raw_mistakes, mistake_texts)]
-        better_out = [
-            {**item, "better_response": pair[0], "why_it_works": pair[1]}
-            for item, pair in zip(raw_better, better_pairs)
-        ]
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.warning("Debrief translation failed for session %s: %s", session_id, exc)
-        raise HTTPException(status_code=502, detail="Sarvam Mayura translation failed. Please retry.") from exc
-
-    result_payload = {
-        "session_id": session_id,
-        "target_language_code": target_lang,
-        "what_went_well": well_out,
-        "mistakes_and_missed_opportunities": mistakes_out,
-        "what_to_say_instead": better_out,
-    }
-    debrief.report_json = {
-        **report,
-        "translations": {**existing_translations, target_lang: result_payload},
-    }
-    await db.commit()
-    return result_payload
-
-
 @router.post("/{session_id}/followup")
 async def start_followup_session(
     session_id: str,
@@ -1988,165 +1744,6 @@ async def create_isolated_retry_branch(
             for t in copied_turns
         ],
     }
-
-
-@router.get("/{session_id}/documents")
-async def list_session_documents(
-    session_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> list[dict]:
-    """List documents shared with the AI customer during this session."""
-    await _get_owned_session(db, session_id, current_user)
-    res = await db.execute(
-        select(SessionDocument)
-        .where(SessionDocument.session_id == session_id)
-        .order_by(SessionDocument.created_at.desc())
-    )
-    rows = res.scalars().all()
-    return [
-        {
-            "id": d.id,
-            "filename": d.filename,
-            "provider": d.parser_provider,
-            "chunk_count": len(d.chunks_json or []),
-            "preview": (d.full_text or "")[:240],
-            "created_at": d.created_at.isoformat() if d.created_at else None,
-        }
-        for d in rows
-    ]
-
-
-@router.post("/{session_id}/documents")
-async def upload_session_document(
-    session_id: str,
-    file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Share a brochure, pricing sheet, or SLA mid-call (parsed via Sarvam Document AI + indexed for RAG)."""
-    onboarding_limiter.hit_or_raise(f"sdoc:{current_user.id}")
-    sim_session = await _get_owned_session(db, session_id, current_user)
-    if sim_session.status == "completed":
-        raise HTTPException(status_code=400, detail="Cannot share documents on a completed session")
-
-    raw_bytes = await _read_upload_bounded(file, max_bytes=MAX_SESSION_DOC_BYTES)
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded document is empty")
-
-    filename = (file.filename or "document.pdf")[:255]
-    content_type = file.content_type or "application/pdf"
-    extracted_text, doc_provider = await parse_document_with_sarvam(raw_bytes, filename, content_type)
-    chunks = chunk_document_text(extracted_text)
-    if not chunks:
-        raise HTTPException(status_code=400, detail="No readable text could be extracted from that document.")
-
-    if doc_provider == "sarvam_doc_ai":
-        await log_credit_usage(db, "sarvam", "doc_ai_pages", 1, session_id, user_id=current_user.id)
-
-    doc_row = SessionDocument(
-        session_id=session_id,
-        user_id=current_user.id,
-        filename=filename,
-        parser_provider=doc_provider,
-        full_text=extracted_text[:20000],
-        chunks_json=chunks,
-    )
-    db.add(doc_row)
-    await db.commit()
-    await db.refresh(doc_row)
-
-    return {
-        "id": doc_row.id,
-        "filename": doc_row.filename,
-        "provider": doc_row.parser_provider,
-        "chunk_count": len(chunks),
-        "preview": extracted_text[:240],
-        "created_at": doc_row.created_at.isoformat() if doc_row.created_at else None,
-    }
-
-
-@router.post("/{session_id}/debrief/dictate")
-async def dictate_debrief_note(
-    session_id: str,
-    audio_file: UploadFile = File(...),
-    language_code: str = Form(default="auto"),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Dictate a clean, filler-free post-call CRM note using Sarvam Dictate (POST /v2/dictate)."""
-    sim_session = await _get_owned_session(db, session_id, current_user)
-    if sim_session.status != "completed":
-        raise HTTPException(
-            status_code=409,
-            detail="End the call first before dictating post-call debrief notes.",
-        )
-    if not is_admin_user(current_user):
-        await enforce_sarvam_credit_lock(db, current_user)
-
-    raw_bytes = await _read_upload_bounded(audio_file)
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Empty audio upload")
-
-    debrief_row = (
-        await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
-    ).scalar_one_or_none()
-    if not debrief_row:
-        raise HTTPException(status_code=404, detail="Debrief report not found for this session")
-
-    product = await db.get(Product, sim_session.product_id)
-    customer = await db.get(Customer, sim_session.customer_id)
-    vocab = [v for v in [product.name if product else "", customer.full_name if customer else ""] if v]
-    context = f"Post-call sales debrief note for {product.name if product else 'product'} call."
-
-    res = await dictate_post_call_note(
-        audio_bytes=raw_bytes,
-        filename=audio_file.filename or "note.webm",
-        language_code=language_code,
-        vocabulary=vocab,
-        context=context,
-    )
-    if res["provider"] == "sarvam_dictate":
-        await log_credit_usage(
-            db=db,
-            provider="sarvam",
-            unit_type="dictate_requests",
-            units_used=1,
-            session_id=session_id,
-            user_id=current_user.id,
-        )
-
-    new_note = {
-        "id": f"note-{int(time.time() * 1000)}",
-        "formatted_text": res["formatted_text"],
-        "raw_transcript": res["raw_transcript"],
-        "corrections": res["corrections"],
-        "language_code": res["language_code"],
-        "model": res["model"],
-        "provider": res["provider"],
-        "latency_ms": res["latency_ms"],
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-
-    report_copy = dict(debrief_row.report_json or {})
-    notes = list(report_copy.get("dictated_notes") or [])
-    notes.append(new_note)
-    report_copy["dictated_notes"] = notes
-
-    if res["provider"] == "sarvam_dictate":
-        stack = [dict(b) for b in (report_copy.get("sarvam_stack_used") or [])]
-        found = False
-        for badge in stack:
-            if badge.get("key") == "dictate":
-                badge["active"] = True
-                found = True
-        if not found:
-            stack.append({"product": "Sarvam Dictate (v2/dictate)", "key": "dictate", "active": True})
-        report_copy["sarvam_stack_used"] = stack
-
-    debrief_row.report_json = report_copy
-    await db.commit()
-    return {"note": new_note, "dictated_notes": notes}
 
 
 @router.delete("/{session_id}")

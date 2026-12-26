@@ -1,8 +1,8 @@
 from collections.abc import AsyncGenerator
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase
 from app.config import settings
+from app.models.base import Base  # noqa: F401 (re-exported for backwards compatibility)
 
 
 is_sqlite = settings.database_url.startswith("sqlite")
@@ -31,10 +31,6 @@ AsyncSessionLocal = async_sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
 )
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 async def _migrate_sqlite_columns(conn) -> None:

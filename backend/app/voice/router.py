@@ -1,5 +1,6 @@
 """Voice Router: Enforces Customer's Pinned Voice + Credit Safety Caps + Seamless Fallback."""
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from sqlalchemy import func, select
@@ -81,6 +82,8 @@ async def transcribe_trainee_audio(
                 res = await sarvam_provider.transcribe(audio_bytes, filename, language_hint, keyterms=keyterms)
                 await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user_id)
                 return res
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 last_error = f"Sarvam STT: {exc}"
                 logger.warning("Sarvam STT failed: %s", exc)
@@ -91,6 +94,8 @@ async def transcribe_trainee_audio(
                 res = await groq_stt_provider.transcribe(audio_bytes, filename, language_hint)
                 await log_credit_usage(db, "groq", "stt_requests", 1, session_id, user_id=user_id)
                 return res
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 last_error = f"Groq Whisper STT: {exc}"
                 logger.warning("Groq Whisper STT failed: %s", exc)
@@ -189,6 +194,8 @@ async def synthesize_pinned_customer_voice(
                         if not skip_credit_log and db is not None:
                             await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
                         return res
+                except asyncio.CancelledError:
+                    raise
                 except Exception as exc:
                     logger.warning("Cloned voice TTS failed (voice=%s); falling back to Bulbul: %s", pinned_voice.voice_id, exc)
             try:
@@ -203,6 +210,8 @@ async def synthesize_pinned_customer_voice(
                 if not skip_credit_log and db is not None:
                     await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 logger.warning("Sarvam TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)
 
@@ -221,6 +230,8 @@ async def synthesize_pinned_customer_voice(
                 if not skip_credit_log and db is not None:
                     await log_credit_usage(db, "elevenlabs", "characters", res.characters_billed, session_id, user_id=user_id)
                 return res
+            except asyncio.CancelledError:
+                raise
             except Exception as exc:
                 logger.warning("ElevenLabs TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)
 

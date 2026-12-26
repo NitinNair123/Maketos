@@ -1,9 +1,11 @@
 """FastAPI Application Entrypoint for SalesSim AI."""
 
+import logging
 import time
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from app.api.auth import admin_router, auth_router
 from app.api.content_studio import router as content_studio_router
@@ -21,6 +23,7 @@ from app.observability import ObservabilityMiddleware
 from app.security import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware, validate_production_security
 
 _APP_STARTED_AT = time.monotonic()
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -65,6 +68,16 @@ app.include_router(sessions_router)
 app.include_router(voice_agents_router)
 app.include_router(content_studio_router)
 app.include_router(cowork_router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    req_id = getattr(request.state, "request_id", None) or request.headers.get("X-Request-ID")
+    logger.exception("Unhandled error request_id=%s path=%s", req_id, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "request_id": req_id},
+    )
 
 
 @app.get("/health")
