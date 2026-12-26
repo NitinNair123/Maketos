@@ -62,7 +62,7 @@ def test_bulbul_speaker_mapping():
 
 def test_emotion_to_bulbul_prosody_mapping():
     irr = emotion_to_bulbul_prosody("irritated_and_impatient")
-    assert irr["pace"] > 1.05 and irr["loudness"] > 1.05 and irr["temperature"] >= 0.8
+    assert irr["pace"] > 1.05 and irr["loudness"] > 1.05 and 0.55 <= irr["temperature"] <= 0.72
 
     mild = emotion_to_bulbul_prosody("mildly_annoyed")
     assert mild["pace"] < irr["pace"] and mild["pace"] > 1.0
@@ -295,11 +295,11 @@ async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
 
     sp._tts_cooldowns.clear()
 
-    assert emotion_to_expressive_tags("frustrated_ready_to_end", allow_sound_tags=True) == "<angry>[SIGH] "
+    assert emotion_to_expressive_tags("frustrated_ready_to_end", allow_sound_tags=True) == "<angry>"
     assert emotion_to_expressive_tags("frustrated_ready_to_end", allow_sound_tags=False) == "<angry>"
     assert emotion_to_expressive_tags("irritated_and_impatient") == "<angry>"
     assert emotion_to_expressive_tags("mildly_annoyed") == ""
-    assert emotion_to_expressive_tags("skeptical_and_probing") == "<confused>"
+    assert emotion_to_expressive_tags("skeptical_and_probing") == ""
     assert emotion_to_expressive_tags("convinced_and_engaged") == "<happy>"
     assert emotion_to_expressive_tags("guarded_but_listening") == ""
 
@@ -331,7 +331,8 @@ async def test_expressive_tags_only_sent_to_latest_tts_and_clamped_to_500():
 
     beta_payload = calls[0]["json"]
     flash_payload = calls[1]["json"]
-    assert beta_payload["text"].startswith("<angry>[SIGH] ")
+    assert beta_payload["text"].startswith("<angry>")
+    assert "[SIGH]" not in beta_payload["text"]
     assert len(beta_payload["text"]) <= 500
     assert calls[0]["timeout"] <= 15.0
     assert not flash_payload["inputs"][0].startswith("<")

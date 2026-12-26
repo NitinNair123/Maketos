@@ -65,18 +65,18 @@ _V4_SPEAKER_MAP: dict[tuple[str, str], str] = {
 
 
 _EMOTION_PROSODY_MAP: dict[str, dict[str, float]] = {
-    "done_hanging_up": {"pace": 1.16, "temperature": 0.82, "pitch": -0.06, "loudness": 1.12},
-    "frustrated_ready_to_end": {"pace": 1.15, "temperature": 0.84, "pitch": 0.05, "loudness": 1.12},
-    "irritated_and_impatient": {"pace": 1.12, "temperature": 0.80, "pitch": 0.03, "loudness": 1.08},
-    "mildly_annoyed": {"pace": 1.08, "temperature": 0.76, "pitch": 0.01, "loudness": 1.03},
-    "suspicious_and_defensive": {"pace": 1.00, "temperature": 0.72, "pitch": -0.05, "loudness": 0.96},
-    "skeptical_and_probing": {"pace": 1.02, "temperature": 0.72, "pitch": -0.02, "loudness": 0.98},
-    "guarded_but_listening": {"pace": 1.04, "temperature": 0.72, "pitch": 0.0, "loudness": 1.00},
-    "curious_and_warming_up": {"pace": 1.04, "temperature": 0.74, "pitch": 0.01, "loudness": 1.01},
-    "interested_but_careful": {"pace": 1.03, "temperature": 0.75, "pitch": 0.02, "loudness": 1.02},
-    "impressed_and_leaning_in": {"pace": 1.02, "temperature": 0.78, "pitch": 0.04, "loudness": 1.04},
-    "convinced_and_engaged": {"pace": 1.04, "temperature": 0.80, "pitch": 0.05, "loudness": 1.06},
-    "respectful_appreciative": {"pace": 1.02, "temperature": 0.70, "pitch": 0.03, "loudness": 1.00},
+    "done_hanging_up": {"pace": 1.16, "temperature": 0.64, "pitch": -0.06, "loudness": 1.12},
+    "frustrated_ready_to_end": {"pace": 1.15, "temperature": 0.66, "pitch": 0.05, "loudness": 1.12},
+    "irritated_and_impatient": {"pace": 1.12, "temperature": 0.64, "pitch": 0.03, "loudness": 1.08},
+    "mildly_annoyed": {"pace": 1.08, "temperature": 0.62, "pitch": 0.01, "loudness": 1.03},
+    "suspicious_and_defensive": {"pace": 1.00, "temperature": 0.58, "pitch": -0.04, "loudness": 0.98},
+    "skeptical_and_probing": {"pace": 1.03, "temperature": 0.58, "pitch": -0.02, "loudness": 0.99},
+    "guarded_but_listening": {"pace": 1.04, "temperature": 0.58, "pitch": 0.0, "loudness": 1.00},
+    "curious_and_warming_up": {"pace": 1.04, "temperature": 0.60, "pitch": 0.01, "loudness": 1.01},
+    "interested_but_careful": {"pace": 1.03, "temperature": 0.62, "pitch": 0.02, "loudness": 1.02},
+    "impressed_and_leaning_in": {"pace": 1.02, "temperature": 0.64, "pitch": 0.04, "loudness": 1.04},
+    "convinced_and_engaged": {"pace": 1.04, "temperature": 0.68, "pitch": 0.05, "loudness": 1.06},
+    "respectful_appreciative": {"pace": 1.02, "temperature": 0.60, "pitch": 0.03, "loudness": 1.00},
 }
 
 
@@ -111,18 +111,13 @@ def emotion_to_bulbul_prosody(emotion: str) -> dict[str, float]:
 
 
 def emotion_to_expressive_tags(emotion: str, allow_sound_tags: bool = True) -> str:
-    """Map customer mood gradient to official English emotion/sound tags for Sarvam's latest TTS model."""
+    """Map customer mood gradient to clean English emotion tags (never prepend sigh sounds)."""
+    del allow_sound_tags  # Never inject [SIGH] pre-speech artifacts
     em = (emotion or "").strip().lower()
     if not em:
         return ""
-    if "hanging_up" in em or "frustrated" in em:
-        return "<angry>[SIGH] " if allow_sound_tags else "<angry>"
-    if "irritated" in em or "impatient" in em:
+    if any(k in em for k in ("hanging_up", "frustrated", "irritated", "impatient")):
         return "<angry>"
-    if "annoyed" in em:
-        return ""
-    if "suspicious" in em or "defensive" in em or "skeptical" in em:
-        return "<confused>"
     if "impressed" in em or "convinced" in em or "respectful" in em or "appreciative" in em:
         return "<happy>"
     return ""
@@ -363,7 +358,10 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
             "api-subscription-key": settings.sarvam_api_key.strip(),
             "Content-Type": "application/json",
         }
-        snippet = text[:500]
+        cleaned_input = re.sub(r"(?i)\[\s*sigh\s*\]|\(\s*sigh\s*\)", " ", text or "")
+        cleaned_input = re.sub(r"^\s*(?:\.{2,}|…|\s)+", "", cleaned_input)
+        cleaned_input = re.sub(r"\s{2,}", " ", cleaned_input).strip()
+        snippet = cleaned_input[:500]
         target_lang = language_code or "hi-IN"
         tts_mode_norm = (tts_mode or "quality").strip().lower()
         emotion_norm = (emotion or "guarded").strip().lower()
