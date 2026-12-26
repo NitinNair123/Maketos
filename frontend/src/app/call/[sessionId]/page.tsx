@@ -26,6 +26,7 @@ import {
   uploadSessionDocument,
 } from "@/lib/api";
 import { CoworkActionList } from "@/components/StudioVoiceAndCoworkPanel";
+import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
 import {
   AudioPlayerQueue,
   BrowserSpeechHandle,
@@ -208,6 +209,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
   const [showSidebarMobile, setShowSidebarMobile] = useState<boolean>(false);
+  const [showCalcDrawer, setShowCalcDrawer] = useState<boolean>(false);
   const [sharedDocs, setSharedDocs] = useState<SessionDocumentItem[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
   const [docUploadNote, setDocUploadNote] = useState<string | null>(null);
@@ -1755,6 +1757,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
           <button
             type="button"
+            onClick={() => setShowCalcDrawer(true)}
+            title="Open Deal Calculator (Discount, GST, EMI, ROI)"
+            className="hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/20 sm:inline-flex"
+          >
+            Deal Calc
+          </button>
+
+          <button
+            type="button"
             aria-pressed={coachWhisperEnabled}
             onClick={() => setCoachWhisperEnabled((v) => !v)}
             title="Toggle real-time skill coaching hint"
@@ -3129,6 +3140,54 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
         </aside>
       </div>
+
+      {/* Tactile Live Status Pill (Red-Pen inspired) */}
+      <div className="pointer-events-none fixed bottom-4 left-4 z-30 hidden sm:flex">
+        <div className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0b231d]/95 px-3 py-1.5 text-[11px] font-medium text-emerald-100 shadow-lg backdrop-blur">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              callEnded
+                ? "bg-zinc-400"
+                : isRinging
+                ? "animate-ping bg-amber-300"
+                : coworkListening || coworkSending
+                ? "animate-pulse bg-cyan-300"
+                : isRecording
+                ? "animate-pulse bg-rose-400"
+                : processingTurn || speculatingDraft
+                ? "animate-pulse bg-emerald-300"
+                : isAiSpeaking
+                ? "animate-pulse bg-violet-300"
+                : "bg-emerald-400"
+            }`}
+          />
+          <span>
+            {callEnded
+              ? `Call ended · ${callOutcome.replace(/_/g, " ")}`
+              : isRinging
+              ? `Ringing ${leadCard?.full_name?.split(" ")[0] || "prospect"}...`
+              : coworkListening
+              ? "Cowork listening..."
+              : coworkSending
+              ? "Cowork sharing doc..."
+              : isRecording
+              ? "Listening to you..."
+              : speculatingDraft
+              ? "Pre-warming reply..."
+              : processingTurn
+              ? "Buyer thinking..."
+              : isAiSpeaking
+              ? "Buyer speaking..."
+              : "Line open · Ready"}
+          </span>
+        </div>
+      </div>
+
+      <DealCalculatorDrawer
+        open={showCalcDrawer}
+        onClose={() => setShowCalcDrawer(false)}
+        defaultPrice={productInfo?.selling_price || 25000}
+      />
     </div>
   );
 }

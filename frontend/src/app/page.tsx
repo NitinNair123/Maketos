@@ -26,6 +26,7 @@ import {
   updateConsent,
 } from "@/lib/api";
 import { StudioCustomVoicePanel } from "@/components/StudioVoiceAndCoworkPanel";
+import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
 
 const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
   { code: "hinglish", label: "Hinglish" },
@@ -88,6 +89,7 @@ export default function HomePage() {
   const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
   const [launching, setLaunching] = useState(false);
+  const [showCalcDrawer, setShowCalcDrawer] = useState(false);
   const [coachBriefingLoading, setCoachBriefingLoading] = useState(false);
   const [coachBriefingScript, setCoachBriefingScript] = useState<string | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
@@ -716,6 +718,13 @@ export default function HomePage() {
               >
                 {status.learner.access_tier === "full" ? "Admin · Full API" : "Limited Access"}
               </span>
+              <button
+                type="button"
+                onClick={() => setShowCalcDrawer(true)}
+                className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-200 transition hover:bg-emerald-500/20"
+              >
+                Deal Calc
+              </button>
               {status.account?.permissions.can_access_admin && (
                 <Link
                   href="/admin"
@@ -1855,6 +1864,11 @@ export default function HomePage() {
           </button>
         </div>
       </dialog>
+      <DealCalculatorDrawer
+        open={showCalcDrawer}
+        onClose={() => setShowCalcDrawer(false)}
+        defaultPrice={selectedProduct?.selling_price || 25000}
+      />
     </div>
   );
 }

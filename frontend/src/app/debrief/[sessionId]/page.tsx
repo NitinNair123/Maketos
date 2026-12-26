@@ -304,7 +304,44 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [dictateError, setDictateError] = useState<string | null>(null);
   const [showRawDictationId, setShowRawDictationId] = useState<string | null>(null);
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null);
+  const [practicedFixes, setPracticedFixes] = useState<number[]>([]);
+  const [spotlightTurn, setSpotlightTurn] = useState<number | null>(null);
+  const [showProvenance, setShowProvenance] = useState<boolean>(false);
   const [samvaadLoading, setSamvaadLoading] = useState<boolean>(false);
+
+  const jumpToTranscriptTurn = useCallback((turnIndex: number) => {
+    setShowTranscript(true);
+    setSpotlightTurn(turnIndex);
+    setTimeout(() => {
+      const el = document.getElementById(`debrief-turn-${turnIndex}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    setTimeout(() => {
+      setSpotlightTurn((curr) => (curr === turnIndex ? null : curr));
+    }, 2600);
+  }, []);
+
+  const togglePracticedFix = useCallback((idx: number) => {
+    setPracticedFixes((prev) =>
+      prev.includes(idx) ? prev.filter((item) => item !== idx) : [...prev, idx]
+    );
+  }, []);
+
+  const speakBetterLine = useCallback(
+    (text: string) => {
+      if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = sessionDetails?.pinned_voice?.language_code || "en-IN";
+        utter.rate = 1.02;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // ignore speechSynthesis errors
+      }
+    },
+    [sessionDetails?.pinned_voice?.language_code]
+  );
   const [samvaadSummary, setSamvaadSummary] = useState<string | null>(null);
   const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
   const [coworkLoading, setCoworkLoading] = useState<boolean>(false);
@@ -940,6 +977,29 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 </p>
               </div>
               <div className="flex items-center gap-3">
+                <span
+                  className={`hidden -rotate-6 select-none rounded-lg border-2 px-2.5 py-1 font-mono text-[10px] font-black uppercase tracking-widest sm:inline-block ${
+                    report.outcome === "purchased"
+                      ? "border-emerald-400/70 bg-emerald-500/10 text-emerald-300"
+                      : report.outcome === "disqualified_cleanly"
+                      ? "border-sky-400/70 bg-sky-500/10 text-sky-300"
+                      : report.outcome === "hung_up"
+                      ? "border-rose-400/70 bg-rose-500/10 text-rose-300"
+                      : report.methodology_scorecard.overall_score >= 72
+                      ? "border-emerald-400/70 bg-emerald-500/10 text-emerald-300"
+                      : "border-amber-400/70 bg-amber-500/10 text-amber-300"
+                  }`}
+                >
+                  {report.outcome === "purchased"
+                    ? "CLOSED"
+                    : report.outcome === "disqualified_cleanly"
+                    ? "CLEAN EXIT"
+                    : report.outcome === "hung_up"
+                    ? "HUNG UP"
+                    : report.methodology_scorecard.overall_score >= 72
+                    ? "SOLID PITCH"
+                    : "NEEDS DRILL"}
+                </span>
                 <div className="rounded-2xl border border-white/[0.1] bg-[#0a0b10] px-4 py-2 text-right">
                   <div className="text-[10px] uppercase tracking-wider text-zinc-500">Overall Score</div>
                   <div className="font-mono text-xl font-bold text-white">
@@ -1039,6 +1099,57 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             ))}
           </section>
         )}
+
+        {/* Expandable "Who Checked This" Pipeline Provenance */}
+        <section className="animate-fade-up rounded-2xl border border-dashed border-white/[0.12] bg-[#0d0f16]/90 px-4 py-3 text-xs">
+          <button
+            type="button"
+            aria-expanded={showProvenance}
+            onClick={() => setShowProvenance((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left text-zinc-300 transition hover:text-white"
+          >
+            <span className="flex items-center gap-2 font-semibold">
+              <span className="text-[10px] text-rose-400">{showProvenance ? "▾" : "▸"}</span>
+              Who Checked This
+              <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-400">
+                {(report.sarvam_stack_used || []).filter((b) => b.active).length} active checks
+              </span>
+            </span>
+            <span className="text-[11px] text-zinc-500">
+              {showProvenance ? "Hide pipeline" : "View scoring provenance"}
+            </span>
+          </button>
+          {showProvenance && (
+            <div className="mt-3 grid gap-2 border-t border-white/[0.06] pt-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Deterministic Engine
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-zinc-200">
+                  {sessionDetails?.turns.length ?? 0} turns · 6-stage rubric · 0 LLM-invented scores
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  In-Call RAG Audit
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-zinc-200">
+                  {report.behind_the_curtain.rag_audit?.documents_shared ?? 0} docs ·{" "}
+                  {report.behind_the_curtain.rag_audit?.confirmed_claims ?? 0} verified ·{" "}
+                  {report.behind_the_curtain.rag_audit?.mismatched_claims ?? 0} flagged
+                </div>
+              </div>
+              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Hidden Truth Barrier
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-emerald-300">
+                  Anti-injection locked · Verbatim quote matched
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Sarvam Dictate + Sarvam Voice Agents (Samvaad) & Cowork MCP */}
         <DebriefIntegrationsCard
@@ -1547,7 +1658,19 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 : report.mistakes_and_missed_opportunities
               ).map((m, i) => (
                 <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
-                  <span className="font-mono text-[10px] text-zinc-400">Turn #{m.turn_index}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => jumpToTranscriptTurn(m.turn_index)}
+                      title="Jump to this turn in the transcript"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/45 bg-rose-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-300 transition hover:bg-rose-500/20"
+                    >
+                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] text-white">
+                        {i + 1}
+                      </span>
+                      Turn #{m.turn_index} ↗
+                    </button>
+                  </div>
                   <blockquote className="break-words border-l-2 border-rose-500 pl-3 italic text-zinc-200">
                     &ldquo;{m.quote}&rdquo;
                   </blockquote>
@@ -1572,20 +1695,80 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               {(showTranslated && translatedDebrief?.what_to_say_instead?.length
                 ? translatedDebrief.what_to_say_instead
                 : report.what_to_say_instead
-              ).map((alt, i) => (
-                <div key={i} className="space-y-2.5 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
-                  <div className="break-words text-zinc-400">
-                    Turn #{alt.turn_index} · Instead of:{" "}
-                    <span className="italic text-zinc-300">&ldquo;{alt.original_quote}&rdquo;</span>
+              ).map((alt, i) => {
+                const practiced = practicedFixes.includes(i);
+                return (
+                  <div
+                    key={i}
+                    className={`space-y-2.5 rounded-2xl border p-4 text-xs transition ${
+                      practiced
+                        ? "border-emerald-500/35 bg-emerald-500/[0.05]"
+                        : "border-white/[0.06] bg-[#0a0b10]/80"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => jumpToTranscriptTurn(alt.turn_index)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-rose-300 transition hover:bg-rose-500/20"
+                      >
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] text-white">
+                          {i + 1}
+                        </span>
+                        Turn #{alt.turn_index} ↗
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => speakBetterLine(alt.better_response)}
+                          className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+                        >
+                          Hear It
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={practiced}
+                          onClick={() => togglePracticedFix(i)}
+                          className={`rounded-lg border px-2.5 py-1 text-[10px] font-semibold transition ${
+                            practiced
+                              ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                              : "border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                          }`}
+                        >
+                          {practiced ? "✓ Practiced" : "Mark Practiced"}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="break-words text-zinc-400">
+                      Instead of:{" "}
+                      <span
+                        className={`italic transition ${
+                          practiced
+                            ? "text-rose-300/80 line-through decoration-rose-500 decoration-2"
+                            : "text-zinc-300"
+                        }`}
+                      >
+                        &ldquo;{alt.original_quote}&rdquo;
+                      </span>
+                    </div>
+                    <div
+                      className={`break-words rounded-xl border p-3.5 text-zinc-100 transition ${
+                        practiced
+                          ? "border-emerald-500/35 bg-emerald-500/10"
+                          : "border-violet-500/30 bg-violet-500/10"
+                      }`}
+                    >
+                      <strong className={practiced ? "text-emerald-300" : "text-violet-300"}>
+                        Try saying:
+                      </strong>{" "}
+                      &ldquo;{alt.better_response}&rdquo;
+                    </div>
+                    <p className="break-words leading-relaxed text-zinc-400">
+                      <strong className="text-zinc-300">Why it works:</strong> {alt.why_it_works}
+                    </p>
                   </div>
-                  <div className="break-words rounded-xl border border-violet-500/30 bg-violet-500/10 p-3.5 text-zinc-100">
-                    <strong className="text-violet-300">Try saying:</strong> &ldquo;{alt.better_response}&rdquo;
-                  </div>
-                  <p className="break-words leading-relaxed text-zinc-400">
-                    <strong className="text-zinc-300">Why it works:</strong> {alt.why_it_works}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -1617,9 +1800,12 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   const isBranchingThis = branchingTurn === turn.turn_index;
                   return (
                     <div
+                      id={`debrief-turn-${turn.turn_index}`}
                       key={`${turn.turn_index}-${turn.speaker}`}
-                      className={`rounded-2xl border p-3.5 text-xs ${
-                        isRep
+                      className={`rounded-2xl border p-3.5 text-xs transition-all duration-300 ${
+                        spotlightTurn === turn.turn_index
+                          ? "border-rose-400 bg-rose-500/15 ring-2 ring-rose-500/60"
+                          : isRep
                           ? "border-violet-500/25 bg-violet-500/[0.08]"
                           : "border-white/[0.06] bg-[#0a0b10]/90"
                       }`}
@@ -1681,6 +1867,46 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           </section>
         )}
       </main>
+
+      {/* Sticky Red-Pen Practice Progress Bar */}
+      {report.what_to_say_instead.length > 0 && (() => {
+        const totalFixes = report.what_to_say_instead.length;
+        const doneFixes = practicedFixes.filter((idx) => idx < totalFixes).length;
+        const baseScore = report.methodology_scorecard?.overall_score ?? 0;
+        const projected = Math.min(100, baseScore + doneFixes * 6);
+        return (
+          <div className="sticky bottom-0 z-20 border-t border-white/[0.1] bg-[#0b0d14]/95 px-5 py-3 backdrop-blur-xl">
+            <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-semibold text-white">
+                  {doneFixes}/{totalFixes} fixes practiced
+                </span>
+                {report.methodology_scorecard && (
+                  <span className="font-mono text-zinc-400">
+                    Projected Score:{" "}
+                    <span className={doneFixes > 0 ? "text-rose-300 line-through" : "text-zinc-200"}>
+                      {baseScore}
+                    </span>
+                    {doneFixes > 0 && (
+                      <span className="ml-1.5 font-bold text-emerald-300">{projected}/100</span>
+                    )}
+                  </span>
+                )}
+              </div>
+              {report.followup_artifacts && (
+                <button
+                  type="button"
+                  disabled={launchingDrill}
+                  onClick={() => void handleStartRecommendedDrill()}
+                  className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-400 disabled:opacity-50"
+                >
+                  {launchingDrill ? "Launching..." : "Practice Recommended Drill →"}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Delete Confirmation Modal */}
       <dialog
