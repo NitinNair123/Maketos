@@ -651,10 +651,17 @@ export default function HomePage() {
       <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#090a0f]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-600/25">
-              <svg className="h-4.5 w-4.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                <path d="M4 12v0M8 8v8M12 4v16M16 7v10M20 12v0" />
-              </svg>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-600/35 ring-1 ring-white/20">
+              {[0, 120, 240, 80, 180].map((delay, i) => (
+                <span
+                  key={i}
+                  style={{ animationDelay: `${delay}ms` }}
+                  className={`animate-wave-bar w-0.5 rounded-full bg-white ${
+                    i === 2 ? "h-4" : i === 1 || i === 3 ? "h-3" : "h-1.5"
+                  }`}
+                  aria-hidden="true"
+                />
+              ))}
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -759,32 +766,34 @@ export default function HomePage() {
         </div>
       </nav>
 
-      <main className="mx-auto max-w-6xl px-5 py-8 sm:py-10">
+      <main className="relative z-10 mx-auto max-w-6xl px-5 py-8 sm:py-10">
         {/* Hero */}
-        <section className="animate-fade-up mb-7 max-w-3xl">
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/12 px-3 py-1 font-semibold text-violet-200">
-              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
-              Powered by Sarvam AI
-            </span>
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-zinc-300">
-              {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts_beta_active ? "Sarvam's latest TTS model" : status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
-            </span>
-            <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
-              10 Indian Languages + Hinglish &amp; English (12 Modes)
-            </span>
+        <section className="glass-panel animate-fade-up mb-7 rounded-3xl p-6 sm:p-7">
+          <div className="max-w-3xl">
+            <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/12 px-3 py-1 font-semibold text-violet-200">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                Powered by Sarvam AI
+              </span>
+              <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-zinc-300">
+                {status?.sarvam_models?.llm || "sarvam-105b"} · {status?.sarvam_models?.stt || "saaras:v4"} · {status?.sarvam_models?.tts_beta_active ? "Sarvam's latest TTS model" : status?.sarvam_models?.tts || "bulbul:v4-flash"} · {status?.sarvam_models?.translate || "mayura:v1"}
+              </span>
+              <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
+                10 Indian Languages + Hinglish &amp; English (12 Modes)
+              </span>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+              Practice closing <span className="text-gradient-animated">before the real call.</span>
+            </h1>
+            <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
+              Learn real-world sales &amp; negotiation across 10 Indian languages + Hinglish &amp; English (12 modes) with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
+            </p>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Practice closing before the real call.
-          </h1>
-          <p className="mt-2.5 text-sm leading-relaxed text-zinc-400">
-            Learn real-world sales &amp; negotiation across 10 Indian languages + Hinglish &amp; English (12 modes) with autonomous AI prospects, hidden budgets, Coach Whisper hints, and native-language coaching debriefs.
-          </p>
         </section>
 
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
         {status?.skill_summary && (
-          <section className="animate-fade-up mb-7 rounded-3xl border border-white/[0.08] bg-gradient-to-br from-[#121420]/95 to-[#0d0e16]/95 p-5 shadow-xl">
+          <section className="glass-panel animate-fade-up stagger-1 mb-7 rounded-3xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <AnimatedScoreRing
@@ -949,7 +958,7 @@ export default function HomePage() {
                     <SpotlightCard
                       key={prod.id}
                       active={active}
-                      accentColor={active ? "rgba(139, 92, 246, 0.22)" : "rgba(16, 185, 129, 0.14)"}
+                      accentColor={active ? "rgba(139, 92, 246, 0.26)" : "rgba(16, 185, 129, 0.20)"}
                       className={`animate-fade-up ${staggerClass} ${
                         active
                           ? "border-violet-500/60 bg-gradient-to-b from-violet-500/[0.11] to-[#12131c] shadow-[0_0_0_1px_rgba(139,92,246,0.2),0_12px_32px_-12px_rgba(124,58,237,0.35)]"
@@ -1091,7 +1100,7 @@ export default function HomePage() {
           </section>
 
           {/* Right: Call Setup Studio Card */}
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6 shadow-2xl backdrop-blur-xl lg:sticky lg:top-20 lg:col-span-5">
+          <section className="glass-panel animate-fade-up stagger-2 rounded-3xl p-6 lg:sticky lg:top-20 lg:col-span-5">
             <div className="mb-5 flex items-center gap-2">
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[11px] font-semibold text-zinc-300">
                 2

@@ -60,25 +60,35 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#090a0f] px-4 py-10 text-zinc-100">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-600/25">
-            <svg className="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-              <path d="M4 12v0M8 8v8M12 4v16M16 7v10M20 12v0" />
-            </svg>
+    <div className="bg-dot-grid relative flex min-h-screen items-center justify-center overflow-hidden bg-[#090a0f] px-4 py-10 text-zinc-100">
+      <div className="ambient-mesh" aria-hidden="true" />
+      <div className="relative z-10 w-full max-w-md space-y-6">
+        <div className="animate-scale-in flex flex-col items-center text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center gap-0.5 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-600/35 ring-1 ring-white/20">
+            {[0, 120, 240, 80, 180].map((delay, i) => (
+              <span
+                key={i}
+                style={{ animationDelay: `${delay}ms` }}
+                className={`animate-wave-bar w-0.5 rounded-full bg-white ${
+                  i === 2 ? "h-5" : i === 1 || i === 3 ? "h-3.5" : "h-2"
+                }`}
+                aria-hidden="true"
+              />
+            ))}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Sign in to PitchCraft</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Sign in to <span className="text-gradient-animated">PitchCraft</span>
+          </h1>
           <p className="mt-1 text-sm text-zinc-400">
             AI Voice Sales Simulator · Powered by Sarvam AI
           </p>
         </div>
 
         {/* Concise 3-Bullet Value & Sarvam AI Stack Card */}
-        <div className="rounded-2xl border border-violet-500/25 bg-gradient-to-br from-violet-500/[0.08] to-indigo-500/[0.04] p-4 shadow-lg">
+        <div className="glass-panel animate-fade-up stagger-1 rounded-2xl p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
-              Sarvam AI Stack · Powered by Sarvam AI
+              Sarvam AI Stack · 11 Active
             </span>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
               v2.4
@@ -88,7 +98,7 @@ export default function LoginPage() {
             <li className="flex items-start gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" />
               <span>
-                <strong className="text-white">7 Sarvam AI Products:</strong> 105B LLM, Token Factory, Prism System-1, Saaras v4, Bulbul TTS, Mayura v1 &amp; Document AI.
+                <strong className="text-white">11 Sarvam AI Products:</strong> 105B LLM, Token Factory, Prism System-1, Saaras v4, Bulbul TTS, Mayura v1, Document AI, Dictate, Voice Agents, Content Studio &amp; Cowork.
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -108,7 +118,7 @@ export default function LoginPage() {
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-white/[0.08] bg-zinc-950/80 p-6 shadow-2xl backdrop-blur-xl"
+          className="glass-panel animate-fade-up stagger-2 rounded-2xl p-6"
         >
           {checkingSession ? (
             <p className="py-6 text-center text-sm text-zinc-400">Checking session…</p>
@@ -135,7 +145,7 @@ export default function LoginPage() {
                   type="button"
                   disabled={submitting || demoLoading}
                   onClick={() => void handleDemoLogin()}
-                  className="w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="btn-shimmer w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-4 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-950/40 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {demoLoading ? "Opening demo…" : "Try Demo Account (1-Click Guest)"}
                 </button>
