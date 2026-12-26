@@ -1754,9 +1754,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const canInterruptNow = (isAiSpeaking || streamingReplyActive) && !isRecording && !callEnded;
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#071f3b]/65">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#060d1a]">
       {/* Slim Top Call Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-sky-200/[0.15] bg-[#0d0e15]/90 px-4 backdrop-blur-xl sm:px-6">
+      <header className="surface-elevated flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-x-0 border-t-0 border-b border-sky-200/15 bg-[#060d1a]/88 px-3 py-2 sm:h-14 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0">
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
@@ -1791,7 +1791,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
           <div
             role="group"
             aria-label="Call view layout"
@@ -1801,25 +1801,27 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               type="button"
               aria-pressed={viewMode === "full"}
               onClick={() => setViewMode("full")}
-              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              className={`rounded-lg px-2 py-1 font-medium transition sm:px-2.5 ${
                 viewMode === "full"
                   ? "bg-white/[0.12] text-white"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              Full Stage
+              <span className="sm:hidden">Stage</span>
+              <span className="hidden sm:inline">Full Stage</span>
             </button>
             <button
               type="button"
               aria-pressed={viewMode === "phone"}
               onClick={() => setViewMode("phone")}
-              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+              className={`rounded-lg px-2 py-1 font-medium transition sm:px-2.5 ${
                 viewMode === "phone"
                   ? "bg-sky-400/25 text-violet-100"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              Phone View
+              <span className="sm:hidden">Phone</span>
+              <span className="hidden sm:inline">Phone View</span>
             </button>
           </div>
 
@@ -1859,7 +1861,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             type="button"
             disabled={endingCall || loadingSession}
             onClick={handleEndAndDebrief}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/90 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-rose-950/40 transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/90 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/40 transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-50 sm:px-3.5 sm:py-2"
           >
             <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M10.68 13.31a16 16 0 003.41 2.6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7 2 2 0 011.72 2v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.42 19.42 0 01-3.33-2.67m-2.67-3.34a19.79 19.79 0 01-3.07-8.63A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91" />
@@ -1875,7 +1877,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         {/* Center Call Stage */}
         {viewMode === "phone" ? (
           <section className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.12),transparent_55%)] px-4 py-6">
-            <div className="flex w-full max-w-sm flex-col items-center rounded-[2.5rem] border border-sky-200/[0.22] bg-[#0e1019]/95 px-6 py-7 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]">
+            <div className="surface-elevated flex w-full max-w-sm flex-col items-center rounded-[2.5rem] px-6 py-7">
               {/* Top Phone Status */}
               <div className="flex w-full items-center justify-between text-[11px] text-zinc-400">
                 <span className="inline-flex items-center gap-1.5 font-medium">
@@ -1982,8 +1984,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
 
               {/* Latest-Turn Caption */}
-              <div className="mt-5 w-full rounded-2xl border border-sky-200/[0.18] bg-[#141724]/90 px-4 py-3 text-center">
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+              <div className="surface-recessed mt-5 w-full rounded-2xl px-4 py-3 text-center">
+                <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   {liveDraft
                     ? "You (Speaking)"
                     : turns.length > 0
@@ -2091,7 +2093,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         ) : (
         <section className="flex min-w-0 flex-1 flex-col">
           {/* Prospect Live Presence Strip */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-sky-200/[0.14] bg-[#092445]/52 px-4 py-3 sm:px-5">
+          <div className="surface-recessed flex shrink-0 flex-wrap items-center justify-between gap-3 border-x-0 border-t-0 border-b border-sky-200/15 bg-[#081224]/75 px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3.5">
               <VoiceAuraOrb
                 initials={getInitials(leadCard?.full_name)}
@@ -2329,9 +2331,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                         isRep
                           ? t.optimistic_id
-                            ? "rounded-br-md bg-gradient-to-br from-sky-500/80 to-blue-500/80 text-white/95 shadow-md shadow-violet-950/20"
-                            : "rounded-br-md bg-gradient-to-br from-sky-400 to-blue-500 text-white shadow-md shadow-violet-950/30"
-                          : "rounded-bl-md border border-sky-200/[0.18] bg-[#141621] text-zinc-100"
+                            ? "rounded-br-md bg-gradient-to-br from-sky-500/85 to-blue-600/85 text-white/95 shadow-md shadow-sky-950/30"
+                            : "rounded-br-md bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-[0_8px_20px_-8px_rgba(14,165,233,0.45)]"
+                          : "surface-card rounded-bl-md text-slate-100"
                       }`}
                     >
                       <p className="whitespace-pre-wrap break-words">
@@ -2395,7 +2397,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         </span>
                       )}
                       {!isRep && (t.ttfa_ms || t.llm_latency_ms || t.tts_latency_ms) ? (
-                        <span className="font-mono text-[10px] text-zinc-500">
+                        <span className="font-mono text-[10px] text-slate-400">
                           {t.ttfa_ms ? `TTFA ${t.ttfa_ms}ms · ` : ""}
                           {t.llm_latency_ms || 0}ms · TTS {t.tts_latency_ms || 0}ms
                         </span>
@@ -2422,10 +2424,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
             {processingTurn && !streamingReplyActive && (
               <div className="animate-message-in flex items-start" aria-label="Prospect is responding">
-                <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-sky-200/[0.16] bg-[#141621] px-4 py-3">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:0ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:300ms]" />
+                <div className="surface-card flex items-center gap-1.5 rounded-2xl rounded-bl-md px-4 py-3">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300 [animation-delay:0ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300 [animation-delay:150ms]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-300 [animation-delay:300ms]" />
                 </div>
               </div>
             )}
@@ -2434,7 +2436,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Ergonomic Voice & Input Dock */}
-          <div className="shrink-0 border-t border-sky-200/[0.16] bg-[#092445]/58/95 px-4 py-3.5 backdrop-blur-xl sm:px-5 sm:py-4">
+          <div className="surface-elevated shrink-0 border-x-0 border-b-0 border-t border-sky-200/15 bg-[#081224]/92 px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3">
               {coachWhisperEnabled && coachWhisper && !callEnded && (
                 <div
@@ -2699,7 +2701,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </div>
               )}
 
-              <p className="text-center text-[10px] text-zinc-500">
+              <p className="text-center text-[10px] text-slate-400">
                 Tip: Just say <span className="font-semibold text-cyan-300/90">&ldquo;Hey Cowork, share the pricing doc&rdquo;</span> anytime while speaking — no button needed.
               </p>
 
@@ -2777,7 +2779,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     aria-label="Quick Sales Moves"
                     className="flex flex-wrap items-center gap-1.5"
                   >
-                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Quick Moves:
                     </span>
                     {quickMoves.map((move) => (
@@ -2803,7 +2805,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   onChange={(e) => setTextInput(e.target.value)}
                   aria-label="Type your reply"
                   placeholder="Or type your reply in English / Hinglish and press Enter..."
-                  className="w-full rounded-xl border border-sky-200/[0.18] bg-[#131520] py-2.5 pl-4 pr-20 text-xs text-zinc-100 placeholder:text-zinc-500 transition focus:border-sky-300/60 focus:outline-none disabled:opacity-40"
+                  className="input-field w-full rounded-xl py-2.5 pl-4 pr-20 text-xs disabled:opacity-40"
                 />
                 <button
                   type="submit"
@@ -2835,7 +2837,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             showSidebarMobile
               ? "fixed bottom-0 right-0 top-14 z-40 flex w-[min(20rem,85vw)] shadow-2xl"
               : "hidden"
-          } shrink-0 flex-col gap-3 overflow-y-auto border-l border-sky-200/[0.15] bg-[#0d0e15] p-4 pb-6 lg:static lg:z-auto lg:flex lg:w-80`}
+          } surface-elevated shrink-0 flex-col gap-3 overflow-y-auto border-y-0 border-r-0 border-l border-sky-200/15 bg-[#081224]/94 p-4 pb-6 lg:static lg:z-auto lg:flex lg:w-80`}
         >
           {/* Mobile Drawer Header */}
           <div className="flex items-center justify-between border-b border-sky-200/[0.15] pb-2.5 lg:hidden">
@@ -2851,7 +2853,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* CRM Lead Card */}
-          <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5">
+          <div className="surface-card rounded-2xl p-3.5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 CRM Lead ({leadCard?.level || "basic"})
@@ -2874,12 +2876,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             {leadCard ? (
               <dl className="space-y-2.5 text-xs">
                 <div>
-                  <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Prospect</dt>
+                  <dt className="text-[10px] uppercase tracking-wider text-slate-400">Prospect</dt>
                   <dd className="mt-0.5 font-semibold text-white">{leadCard.full_name}</dd>
                 </div>
                 {leadCard.profession && (
                   <div>
-                    <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Profile</dt>
+                    <dt className="text-[10px] uppercase tracking-wider text-slate-400">Profile</dt>
                     <dd className="mt-0.5 text-zinc-300">
                       {leadCard.age ? `${leadCard.age} yrs · ` : ""}
                       {leadCard.profession}
@@ -2888,18 +2890,18 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   </div>
                 )}
                 <div>
-                  <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Lead Source</dt>
+                  <dt className="text-[10px] uppercase tracking-wider text-slate-400">Lead Source</dt>
                   <dd className="mt-0.5 text-zinc-300">{leadCard.lead_source}</dd>
                 </div>
                 {leadCard.known_requirement && (
                   <div>
-                    <dt className="text-[10px] uppercase tracking-wider text-zinc-500">Known Inquiry</dt>
+                    <dt className="text-[10px] uppercase tracking-wider text-slate-400">Known Inquiry</dt>
                     <dd className="mt-0.5 leading-relaxed text-zinc-300">{leadCard.known_requirement}</dd>
                   </div>
                 )}
               </dl>
             ) : (
-              <p className="text-xs text-zinc-500">Loading lead card...</p>
+              <p className="text-xs text-slate-400">Loading lead card...</p>
             )}
           </div>
 
@@ -2945,8 +2947,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
           {/* Product Card */}
           {productInfo && (
-            <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5 text-xs">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Pitching</div>
+            <div className="surface-card rounded-2xl p-3.5 text-xs">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Pitching</div>
               <div className="mt-1 break-words font-semibold text-white">{productInfo.name}</div>
               <div className="mt-1.5 inline-block rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-300">
                 ₹{productInfo.selling_price.toLocaleString("en-IN")}
@@ -2956,7 +2958,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           )}
 
           {/* In-Call Document Sharing (RAG + Vocal Claim Verification) */}
-          <div className="space-y-2.5 rounded-2xl border border-sky-300/20 bg-[#0d3056]/62 p-3.5 text-xs">
+          <div className="space-y-2.5 surface-card rounded-2xl border-sky-300/25 p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
                 Share Doc (RAG)
@@ -3026,10 +3028,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 {sharedDocs.slice(0, 4).map((d) => (
                   <li
                     key={d.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/[0.15] bg-[#071f3b]/65 px-2.5 py-1.5 text-[10px]"
+                    className="flex items-center justify-between gap-2 surface-recessed rounded-lg px-2.5 py-1.5 text-[10px]"
                   >
                     <span className="truncate text-zinc-200">{d.filename}</span>
-                    <span className="shrink-0 text-zinc-500">{d.chunk_count}c</span>
+                    <span className="shrink-0 text-slate-400">{d.chunk_count}c</span>
                   </li>
                 ))}
               </ul>
@@ -3041,7 +3043,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Private In-Call Cowork Copilot */}
-          <div className="space-y-2.5 rounded-2xl border border-cyan-500/25 bg-[#0d3056]/62 p-3.5 text-xs">
+          <div className="space-y-2.5 surface-card rounded-2xl border-cyan-400/25 p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                 Cowork Copilot
@@ -3096,7 +3098,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 onChange={(e) => setCoworkInstruction(e.target.value)}
                 disabled={coworkSending}
                 placeholder={`Tell Cowork what to send to ${firstName}...`}
-                className="w-full rounded-lg border border-sky-200/[0.22] bg-[#071f3b]/65 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+                className="input-field w-full rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40"
               />
               <div className="flex gap-1.5">
                 <input
@@ -3105,7 +3107,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   onChange={(e) => setCoworkRecipientEmail(e.target.value)}
                   disabled={coworkSending}
                   placeholder="Recipient email (optional)"
-                  className="min-w-0 flex-1 rounded-lg border border-sky-200/[0.18] bg-[#071f3b]/65 px-2.5 py-1.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+                  className="input-field min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-[11px] disabled:opacity-40"
                 />
                 <button
                   type="submit"
@@ -3164,7 +3166,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Audio Controls */}
-          <div className="space-y-3 rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5 text-xs">
+          <div className="space-y-3 surface-card rounded-2xl p-3.5 text-xs">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Audio Settings</div>
 
             <div>
@@ -3175,7 +3177,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 id="stt-source"
                 value={sttCaptureMode}
                 onChange={(e) => setSttCaptureMode(e.target.value as "browser_free" | "server_audio")}
-                className="w-full rounded-xl border border-white/[0.09] bg-[#071f3b]/65 px-3 py-2 text-xs text-zinc-200 focus:border-sky-400 focus:outline-none"
+                className="input-field w-full rounded-xl px-3 py-2 text-xs"
               >
                 <option value="server_audio">Sarvam Saaras v4 STT (Recommended · 12 modes)</option>
                 <option value="browser_free">Browser Speech STT (Chrome only · Free)</option>
@@ -3205,7 +3207,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-200/[0.15] bg-white/[0.02] px-3 py-2.5">
               <div>
                 <span className="block text-[11px] text-zinc-300">Allow Customer Interrupts</span>
-                <span className="block text-[10px] text-zinc-500">Cuts in if you ramble (scales with mood)</span>
+                <span className="block text-[10px] text-slate-400">Cuts in if you ramble (scales with mood)</span>
               </div>
               <input
                 type="checkbox"

@@ -126,7 +126,7 @@ export function AnimatedScoreRing({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
+          stroke="rgba(148, 163, 184, 0.16)"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -147,12 +147,12 @@ export function AnimatedScoreRing({
           {displayScore}
         </span>
         {label && (
-          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-400">
+          <span className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
             {label}
           </span>
         )}
         {sublabel && (
-          <span className="text-[9px] font-mono text-zinc-500">{sublabel}</span>
+          <span className="font-mono text-[10px] text-slate-400">{sublabel}</span>
         )}
       </div>
     </div>

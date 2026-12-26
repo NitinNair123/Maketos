@@ -109,8 +109,8 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#071f3b]/65 text-zinc-100">
-      <nav className="sticky top-0 z-20 border-b border-sky-200/[0.15] bg-[#071f3b]/65/85 backdrop-blur-xl">
+    <div className="min-h-screen text-slate-100">
+      <nav className="sticky top-0 z-20 border-b border-sky-200/15 bg-[#060d1a]/82 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
             <Link href="/" className="text-sm font-bold tracking-tight text-white hover:text-sky-200">
@@ -164,7 +164,7 @@ export default function AdminPage() {
 
         <section className="glass-panel overflow-x-auto rounded-2xl">
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-sky-200/[0.15] text-[11px] uppercase tracking-wider text-zinc-400">
+            <thead className="border-b border-slate-400/20 bg-[#060f1d]/70 text-[11px] uppercase tracking-wider text-slate-300">
               <tr>
                 <th className="px-4 py-3 font-medium">Account</th>
                 <th className="px-4 py-3 font-medium">Access Tier</th>
@@ -249,38 +249,43 @@ export default function AdminPage() {
           <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <input
               required
+              aria-label="Username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Username (e.g. tester1)"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="input-field rounded-xl px-3 py-2 text-sm"
             />
             <input
               required
               type="email"
+              aria-label="Email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="input-field rounded-xl px-3 py-2 text-sm"
             />
             <input
+              aria-label="Display name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Display name"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="input-field rounded-xl px-3 py-2 text-sm"
             />
             <input
               required
               type="password"
               minLength={8}
+              aria-label="Password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password (min 8 chars)"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="input-field rounded-xl px-3 py-2 text-sm"
             />
             <select
+              aria-label="Account role"
               value={role}
               onChange={(e) => setRole(e.target.value as "limited" | "admin")}
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+              className="input-field rounded-xl px-3 py-2 text-sm"
             >
               <option value="limited">Limited Access (Quota-Protected)</option>
               <option value="admin">Admin (Full API Access)</option>
@@ -290,29 +295,32 @@ export default function AdminPage() {
                 <input
                   type="number"
                   min={0}
+                  aria-label="Daily calls limit"
                   value={sessionLimit}
                   onChange={(e) => setSessionLimit(e.target.value)}
                   title="Daily calls limit"
                   placeholder="Calls"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="input-field rounded-xl px-2.5 py-2 text-sm"
                 />
                 <input
                   type="number"
                   min={0}
+                  aria-label="Daily turns limit"
                   value={turnLimit}
                   onChange={(e) => setTurnLimit(e.target.value)}
                   title="Daily turns limit"
                   placeholder="Turns"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="input-field rounded-xl px-2.5 py-2 text-sm"
                 />
                 <input
                   type="number"
                   min={0}
+                  aria-label="Daily TTS chars limit"
                   value={ttsLimit}
                   onChange={(e) => setTtsLimit(e.target.value)}
                   title="Daily TTS chars limit"
                   placeholder="TTS"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="input-field rounded-xl px-2.5 py-2 text-sm"
                 />
               </div>
             )}

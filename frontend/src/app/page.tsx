@@ -94,6 +94,9 @@ export default function HomePage() {
   const [launching, setLaunching] = useState(false);
   const [showCalcDrawer, setShowCalcDrawer] = useState(false);
   const [showUsagePopover, setShowUsagePopover] = useState(false);
+  const [productQuery, setProductQuery] = useState("");
+  const [showAdvancedSetup, setShowAdvancedSetup] = useState(false);
+  const usageContainerRef = useRef<HTMLDivElement>(null);
   const [coachBriefingLoading, setCoachBriefingLoading] = useState(false);
   const [coachBriefingScript, setCoachBriefingScript] = useState<string | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
@@ -224,6 +227,27 @@ export default function HomePage() {
   }, [loadBootstrap]);
 
   useEffect(() => {
+    if (!showUsagePopover) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowUsagePopover(false);
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        usageContainerRef.current &&
+        !usageContainerRef.current.contains(e.target as Node)
+      ) {
+        setShowUsagePopover(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onMouseDown);
+    };
+  }, [showUsagePopover]);
+
+  useEffect(() => {
     try {
       const saved = localStorage.getItem("pitchcraft_tts_mode");
       if (saved === "fast" || saved === "quality") {
@@ -253,6 +277,27 @@ export default function HomePage() {
   }, []);
 
   const selectedProduct = products.find((p) => p.id === selectedProductId);
+  const normalizedQuery = productQuery.trim().toLowerCase();
+  const filteredProducts = normalizedQuery
+    ? products.filter(
+        (p) =>
+          p.name.toLowerCase().includes(normalizedQuery) ||
+          p.category.toLowerCase().includes(normalizedQuery) ||
+          p.short_description.toLowerCase().includes(normalizedQuery)
+      )
+    : products;
+  const activeVoiceSummary =
+    voiceStrategy === "silent_dev"
+      ? "Browser"
+      : voiceStrategy === "elevenlabs"
+      ? "ElevenLabs"
+      : voiceStrategy === "auto"
+      ? `Auto · ${ttsMode === "fast" ? "Fast" : "Expressive"}`
+      : `Sarvam · ${ttsMode === "fast" ? "Fast" : "Expressive"}`;
+  const activePersonaSummary = selectedArchetype
+    ? status?.archetypes?.find((a) => a.key === selectedArchetype)?.label || selectedArchetype
+    : "Auto Persona";
+  const activeCrmSummary = `${leadInfoLevel.charAt(0).toUpperCase() + leadInfoLevel.slice(1)} CRM`;
 
   async function launchCallConfirmed(opts?: LaunchCallOptions) {
     if (!selectedProductId || launchingRef.current) return;
@@ -649,10 +694,10 @@ export default function HomePage() {
   return (
     <div className="relative min-h-screen">
       {/* Top Studio Navbar */}
-      <nav className="sticky top-0 z-20 border-b border-sky-200/18 bg-[#08213f]/55 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl">
+      <nav className="sticky top-0 z-20 border-b border-sky-200/15 bg-[#060d1a]/82 shadow-[inset_0_-1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-gradient-to-br from-sky-300 via-sky-400 to-blue-500 shadow-[0_0_24px_rgba(56,189,248,0.45)] ring-1 ring-white/40">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-xl bg-gradient-to-br from-sky-400 via-sky-500 to-blue-600 shadow-[0_0_20px_rgba(56,189,248,0.35)] ring-1 ring-white/30">
               {[0, 120, 240, 80, 180].map((delay, i) => (
                 <span
                   key={i}
@@ -667,21 +712,21 @@ export default function HomePage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-bold tracking-tight text-white">PitchCraft</span>
-                <span className="rounded-md border border-sky-300/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-200">
+                <span className="rounded-md border border-sky-300/35 bg-sky-400/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-200">
                   Voice AI
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400">Live Customer Psychology Simulator</p>
+              <p className="text-xs text-slate-400">Live Customer Psychology Simulator</p>
             </div>
           </div>
 
           {status ? (
-            <div className="relative flex items-center gap-2.5 text-xs">
+            <div ref={usageContainerRef} className="relative flex items-center gap-2.5 text-xs">
               <div className="glass-dock">
                 <button
                   type="button"
                   onClick={() => setShowCalcDrawer(true)}
-                  className="rounded-full px-3.5 py-1.5 font-medium text-sky-50 transition hover:bg-white/15 hover:text-white"
+                  className="rounded-full px-3.5 py-1.5 font-medium text-slate-100 transition hover:bg-white/10 hover:text-white"
                 >
                   Deal Calc
                 </button>
@@ -692,16 +737,16 @@ export default function HomePage() {
                   className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-medium transition ${
                     showUsagePopover
                       ? "btn-segment-active"
-                      : "text-sky-50 hover:bg-white/15 hover:text-white"
+                      : "text-slate-100 hover:bg-white/10 hover:text-white"
                   }`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${showUsagePopover ? "bg-emerald-500" : "bg-emerald-400"}`} />
+                  <span className={`h-1.5 w-1.5 rounded-full ${showUsagePopover ? "bg-emerald-600" : "bg-emerald-400"}`} />
                   Usage
                 </button>
                 {status.account?.permissions.can_access_admin && (
                   <Link
                     href="/admin"
-                    className="rounded-full px-3.5 py-1.5 font-medium text-sky-50 transition hover:bg-white/15 hover:text-white"
+                    className="rounded-full px-3.5 py-1.5 font-medium text-slate-100 transition hover:bg-white/10 hover:text-white"
                   >
                     Admin
                   </Link>
@@ -718,57 +763,106 @@ export default function HomePage() {
               </button>
 
               {showUsagePopover && (
-                <div className="glass-panel animate-scale-in absolute right-0 top-12 z-40 w-72 rounded-2xl p-4 text-xs text-sky-50 shadow-2xl">
-                  <div className="mb-3 flex items-center justify-between border-b border-white/15 pb-2">
+                <div
+                  role="dialog"
+                  aria-label="Account and usage"
+                  className="surface-elevated animate-scale-in absolute right-0 top-12 z-40 w-80 rounded-2xl p-4 text-xs text-slate-100"
+                >
+                  <div className="mb-3 flex items-center justify-between border-b border-slate-400/20 pb-2.5">
                     <span className="font-semibold text-white">Account &amp; Usage</span>
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
                         status.learner.access_tier === "full"
-                          ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
-                          : "border-amber-400/40 bg-amber-400/15 text-amber-200"
+                          ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                          : "border-amber-400/40 bg-amber-500/15 text-amber-200"
                       }`}
                     >
                       {status.learner.access_tier === "full" ? "Admin · Full" : "Guest"}
                     </span>
                   </div>
-                  <div className="space-y-2.5 font-mono text-[11px]">
+                  <div className="space-y-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-sans text-sky-100/75">Active LLM</span>
-                      <span className="font-semibold text-white">{activeLlm}</span>
+                      <span className="text-slate-300">Active LLM</span>
+                      <span className="font-mono font-semibold text-white">{activeLlm}</span>
                     </div>
-                    <div className="flex items-center justify-between" title={status.credits_meter.elevenlabs_license_note}>
-                      <span className="font-sans text-sky-100/75">ElevenLabs</span>
-                      <span>
-                        <strong className={creditTone(status.credits_meter.elevenlabs_chars_used, status.credits_meter.elevenlabs_chars_limit)}>
-                          {status.credits_meter.elevenlabs_chars_used.toLocaleString()}
-                        </strong>
-                        /{(status.credits_meter.elevenlabs_chars_limit / 1000).toFixed(0)}k
-                      </span>
+                    <div className="space-y-1" title={status.credits_meter.elevenlabs_license_note}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">ElevenLabs</span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          <strong className={creditTone(status.credits_meter.elevenlabs_chars_used, status.credits_meter.elevenlabs_chars_limit)}>
+                            {status.credits_meter.elevenlabs_chars_used.toLocaleString()}
+                          </strong>
+                          /{(status.credits_meter.elevenlabs_chars_limit / 1000).toFixed(0)}k
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              status.credits_meter.elevenlabs_chars_limit > 0
+                                ? (status.credits_meter.elevenlabs_chars_used / status.credits_meter.elevenlabs_chars_limit) * 100
+                                : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-sans text-sky-100/75">Sarvam TTS</span>
-                      <span>
-                        <strong className={creditTone(status.credits_meter.sarvam_chars_used, status.credits_meter.sarvam_chars_limit)}>
-                          {status.credits_meter.sarvam_chars_used.toLocaleString()}
-                        </strong>
-                        /{(status.credits_meter.sarvam_chars_limit / 1000).toFixed(0)}k
-                      </span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">Sarvam TTS</span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          <strong className={creditTone(status.credits_meter.sarvam_chars_used, status.credits_meter.sarvam_chars_limit)}>
+                            {status.credits_meter.sarvam_chars_used.toLocaleString()}
+                          </strong>
+                          /{(status.credits_meter.sarvam_chars_limit / 1000).toFixed(0)}k
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              status.credits_meter.sarvam_chars_limit > 0
+                                ? (status.credits_meter.sarvam_chars_used / status.credits_meter.sarvam_chars_limit) * 100
+                                : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="font-sans text-sky-100/75">Daily Turns</span>
-                      <span>
-                        <strong className={creditTone(status.credits_meter.llm_turns_used, status.credits_meter.daily_llm_turn_limit)}>
-                          {status.credits_meter.llm_turns_used}
-                        </strong>
-                        /{status.credits_meter.daily_llm_turn_limit}
-                      </span>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-300">Daily Turns</span>
+                        <span className="font-mono tabular-nums text-slate-300">
+                          <strong className={creditTone(status.credits_meter.llm_turns_used, status.credits_meter.daily_llm_turn_limit)}>
+                            {status.credits_meter.llm_turns_used}
+                          </strong>
+                          /{status.credits_meter.daily_llm_turn_limit}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-sky-400 transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              status.credits_meter.daily_llm_turn_limit > 0
+                                ? (status.credits_meter.llm_turns_used / status.credits_meter.daily_llm_turn_limit) * 100
+                                : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
               )}
             </div>
           ) : (
-            <span className="flex items-center gap-1.5 rounded-full border border-sky-200/[0.18] bg-white/[0.03] px-3 py-1 text-[11px] text-zinc-400">
+            <span className="surface-recessed flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-300">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   loadingInitial ? "animate-pulse bg-amber-400" : "bg-rose-400"
@@ -909,14 +1003,14 @@ export default function HomePage() {
                 {coachBriefingScript}
               </div>
             )}
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {status.skill_summary.skills.map((sk) => (
-                <div key={sk.key} className="rounded-xl border border-sky-200/[0.15] bg-[#082242]/60 p-2.5">
-                  <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <span className="truncate font-medium text-zinc-300">{sk.short_label}</span>
-                    <span className="font-mono text-zinc-400">{sk.rated ? sk.score : "—"}</span>
+                <div key={sk.key} className="surface-recessed rounded-xl p-3">
+                  <div className="flex items-center justify-between gap-1 text-xs">
+                    <span className="truncate font-medium text-slate-200">{sk.short_label}</span>
+                    <span className="font-mono font-semibold tabular-nums text-slate-300">{sk.rated ? sk.score : "—"}</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all"
                       style={{ width: `${sk.rated ? Math.max(4, sk.score) : 0}%` }}
@@ -958,12 +1052,17 @@ export default function HomePage() {
         <div className="grid items-start gap-7 lg:grid-cols-12">
           {/* Left: Product Playbooks */}
           <section className="animate-fade-up space-y-4 lg:col-span-7">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[11px] font-semibold text-zinc-300">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/30 bg-sky-400/15 font-mono text-xs font-semibold text-sky-200">
                   1
                 </span>
-                <h2 className="text-sm font-semibold tracking-tight text-zinc-100">Choose Your Pitch</h2>
+                <h2 className="text-sm font-semibold tracking-tight text-white">Choose Your Pitch</h2>
+                {products.length > 0 && (
+                  <span className="rounded-full border border-slate-400/20 bg-slate-900/60 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                    {filteredProducts.length}/{products.length}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -971,7 +1070,7 @@ export default function HomePage() {
                   setCustomError(null);
                   customDialogRef.current?.showModal();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200/[0.22] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-sky-300/50 hover:bg-sky-400/10 hover:text-white active:scale-[0.98]"
+                className="btn-glass inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium hover:border-sky-300/45 hover:text-white active:scale-[0.98]"
               >
                 <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                   <path d="M12 5v14M5 12h14" />
@@ -980,73 +1079,110 @@ export default function HomePage() {
               </button>
             </div>
 
-            <div className="space-y-3">
+            {products.length > 3 && (
+              <div className="relative">
+                <input
+                  type="search"
+                  value={productQuery}
+                  onChange={(e) => setProductQuery(e.target.value)}
+                  placeholder="Filter playbooks by name, category, or keyword..."
+                  aria-label="Filter product playbooks"
+                  className="input-field w-full rounded-xl py-2 pl-3.5 pr-20 text-xs"
+                />
+                {productQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setProductQuery("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-0.5 text-[11px] font-medium text-slate-300 hover:bg-white/10 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div>
               {loadingInitial ? (
-                <div className="space-y-3" aria-busy="true" aria-label="Loading products">
-                  {[0, 1].map((idx) => (
+                <div className="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="Loading products">
+                  {[0, 1, 2, 3].map((idx) => (
                     <div
                       key={idx}
-                      className="h-28 animate-pulse rounded-2xl border border-sky-200/[0.15] bg-[#0c2d52]/56 p-5"
+                      className="surface-recessed h-32 animate-pulse rounded-2xl p-5"
                     />
                   ))}
                 </div>
               ) : products.length === 0 ? (
-                <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0c2d52]/56 p-6 text-center text-xs text-zinc-400">
+                <div className="surface-card rounded-2xl p-6 text-center text-xs text-slate-300">
                   <p>No product playbooks loaded yet.</p>
                   <button
                     type="button"
                     onClick={() => void loadBootstrap()}
-                    className="mt-3 rounded-xl border border-sky-200/[0.22] bg-white/[0.05] px-3.5 py-2 font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+                    className="btn-glass mt-3 rounded-xl px-3.5 py-2 font-semibold"
                   >
                     Reload Playbooks
                   </button>
                 </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="surface-recessed rounded-2xl p-6 text-center text-xs text-slate-300">
+                  <p>No playbooks match &ldquo;{productQuery}&rdquo;.</p>
+                  <button
+                    type="button"
+                    onClick={() => setProductQuery("")}
+                    className="btn-glass mt-3 rounded-xl px-3.5 py-1.5 font-semibold"
+                  >
+                    Clear filter
+                  </button>
+                </div>
               ) : (
-                products.map((prod, prodIdx) => {
-                  const active = prod.id === selectedProductId;
-                  const staggerClass = `stagger-${Math.min(6, (prodIdx % 6) + 1)}`;
-                  return (
-                    <SpotlightCard
-                      key={prod.id}
-                      active={active}
-                      accentColor={active ? "rgba(125, 211, 252, 0.26)" : "rgba(16, 185, 129, 0.20)"}
-                      className={`animate-fade-up ${staggerClass} ${
-                        active
-                          ? "border-sky-300/60 bg-gradient-to-b from-sky-300/[0.20] to-[#12131c] shadow-[0_0_0_1px_rgba(125,211,252,0.2),0_12px_32px_-12px_rgba(56,189,248,0.35)]"
-                          : "border-sky-200/[0.16] bg-[#0c2d52]/56 hover:border-sky-200/[0.26] hover:bg-[#0f3660]/64"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedProductId(prod.id)}
-                        className="group relative w-full p-5 text-left"
+                <div
+                  className={`grid gap-3 sm:grid-cols-2 ${
+                    filteredProducts.length > 4 ? "max-h-[520px] overflow-y-auto pr-1" : ""
+                  }`}
+                >
+                  {filteredProducts.map((prod, prodIdx) => {
+                    const active = prod.id === selectedProductId;
+                    const staggerClass = `stagger-${Math.min(6, (prodIdx % 6) + 1)}`;
+                    return (
+                      <SpotlightCard
+                        key={prod.id}
+                        active={active}
+                        accentColor={active ? "rgba(125, 211, 252, 0.22)" : "rgba(45, 212, 191, 0.14)"}
+                        className={`animate-fade-up ${staggerClass}`}
                       >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[11px] font-medium uppercase tracking-wider text-sky-200/90">
-                                {prod.category}
-                              </span>
-                              {active && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
-                                  Selected
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSelectedProductId(prod.id)}
+                          className="group relative flex h-full w-full flex-col justify-between rounded-2xl p-4 text-left focus-visible:outline-offset-[-2px]"
+                        >
+                          <div className="flex w-full items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-medium uppercase tracking-wider text-sky-300">
+                                  {prod.category}
                                 </span>
-                              )}
+                                {active && (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/40 bg-sky-400/20 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
+                                    ✓ Selected
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="break-words text-sm font-semibold leading-snug text-white">
+                                {prod.name}
+                              </h3>
                             </div>
-                            <h3 className="break-words text-base font-semibold text-white">{prod.name}</h3>
+                            <span className="shrink-0 rounded-xl border border-emerald-400/30 bg-emerald-500/12 px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-emerald-300">
+                              ₹{prod.selling_price.toLocaleString("en-IN")}
+                            </span>
                           </div>
-                          <span className="shrink-0 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-emerald-300">
-                            ₹{prod.selling_price.toLocaleString("en-IN")}
-                          </span>
-                        </div>
-                        <p className="mt-2.5 break-words text-xs leading-relaxed text-zinc-400">
-                          {prod.short_description}
-                        </p>
-                      </button>
-                    </SpotlightCard>
-                  );
-                })
+                          <p className="mt-2.5 line-clamp-3 break-words text-xs leading-relaxed text-slate-300">
+                            {prod.short_description}
+                          </p>
+                        </button>
+                      </SpotlightCard>
+                    );
+                  })}
+                </div>
               )}
             </div>
 
@@ -1090,17 +1226,17 @@ export default function HomePage() {
                 if (verifiedEntries.length === 0 && assumptionNotes.length === 0) return null;
 
                 return (
-                  <div className="space-y-3 rounded-2xl border border-sky-200/[0.16] bg-[#0c2d52]/60/70 p-5">
+                  <div className="surface-card space-y-3 rounded-2xl p-5">
                     {verifiedEntries.length > 0 && (
                       <div>
                         <div className="mb-3 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
                             <svg className="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                               <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                             Verified Pitch Facts
                           </div>
-                          <span className="rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
                             Confirmed
                           </span>
                         </div>
@@ -1108,12 +1244,12 @@ export default function HomePage() {
                           {verifiedEntries.map((entry, idx) => (
                             <div
                               key={`${entry.label}-${idx}`}
-                              className="rounded-xl border border-emerald-500/15 bg-white/[0.02] p-3 text-xs"
+                              className="surface-recessed rounded-xl border-emerald-400/20 p-3 text-xs"
                             >
-                              <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/80">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                                 {entry.label}
                               </div>
-                              <div className="mt-1 break-words leading-relaxed text-zinc-300">
+                              <div className="mt-1 break-words leading-relaxed text-slate-200">
                                 {entry.value}
                               </div>
                             </div>
@@ -1123,23 +1259,23 @@ export default function HomePage() {
                     )}
 
                     {assumptionNotes.length > 0 && (
-                      <div className="border-t border-sky-200/[0.15] pt-3.5">
+                      <div className="border-t border-slate-400/20 pt-3.5">
                         <div className="mb-2.5 flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-amber-200">
                             AI-Inferred Assumptions
                           </span>
-                          <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          <span className="rounded-full border border-amber-400/30 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-200">
                             Unconfirmed · Simulation Defaults
                           </span>
                         </div>
-                        <ul className="space-y-1.5 text-xs text-zinc-400">
+                        <ul className="space-y-1.5 text-xs text-slate-300">
                           {assumptionNotes.map((note, idx) => (
                             <li
                               key={idx}
-                              className="flex items-start gap-2 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-3 py-2"
+                              className="flex items-start gap-2 rounded-xl border border-amber-400/20 bg-amber-500/[0.06] px-3 py-2"
                             >
-                              <span className="mt-0.5 text-amber-400">•</span>
-                              <span className="break-words leading-relaxed text-zinc-300">{note}</span>
+                              <span className="mt-0.5 text-amber-300">•</span>
+                              <span className="break-words leading-relaxed text-slate-200">{note}</span>
                             </li>
                           ))}
                         </ul>
@@ -1152,26 +1288,33 @@ export default function HomePage() {
 
           {/* Right: Call Setup Studio Card */}
           <section className="glass-panel animate-fade-up stagger-2 rounded-3xl p-6 lg:sticky lg:top-20 lg:col-span-5">
-            <div className="mb-5 flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[11px] font-semibold text-zinc-300">
-                2
-              </span>
-              <h2 className="text-sm font-semibold tracking-tight text-zinc-100">Call Setup</h2>
+            <div className="mb-5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/30 bg-sky-400/15 font-mono text-xs font-semibold text-sky-200">
+                  2
+                </span>
+                <h2 className="text-sm font-semibold tracking-tight text-white">Call Setup</h2>
+              </div>
+              {selectedProduct && (
+                <span className="max-w-[190px] truncate rounded-full border border-slate-400/20 bg-slate-900/60 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                  {selectedProduct.name}
+                </span>
+              )}
             </div>
 
             <div className="space-y-5">
               {/* Language */}
               <div>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-zinc-400">Language &amp; Cadence</span>
-                  <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-200">Language &amp; Cadence</span>
+                  <span className="rounded-full border border-sky-300/30 bg-sky-400/12 px-2 py-0.5 text-[10px] font-semibold text-sky-100">
                     10 Indian Languages + Hinglish &amp; English (12 Modes)
                   </span>
                 </div>
                 <div
                   role="group"
                   aria-label="Select call language"
-                  className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md"
+                  className="surface-recessed grid grid-cols-3 gap-1.5 rounded-2xl p-1.5"
                 >
                   {ALL_STUDIO_LANGUAGES.map((lang) => (
                     <button
@@ -1185,11 +1328,11 @@ export default function HomePage() {
                           : "btn-segment-idle"
                       }`}
                     >
-                      <span className="block text-[11px] font-semibold leading-tight">{lang.label}</span>
+                      <span className="block text-xs font-semibold leading-tight">{lang.label}</span>
                       {lang.native && (
                         <span
-                          className={`block text-[10px] leading-tight ${
-                            languageStyle === lang.code ? "text-slate-600" : "text-sky-200/60"
+                          className={`mt-0.5 block text-[11px] leading-tight ${
+                            languageStyle === lang.code ? "text-slate-700" : "text-slate-300/85"
                           }`}
                         >
                           {lang.native}
@@ -1202,11 +1345,11 @@ export default function HomePage() {
 
               {/* Call Type */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-sky-100/80">Call Type</span>
+                <span className="mb-2 block text-xs font-medium text-slate-200">Call Type</span>
                 <div
                   role="group"
                   aria-label="Select call type"
-                  className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md"
+                  className="surface-recessed grid grid-cols-2 gap-1.5 rounded-2xl p-1.5"
                 >
                   {(
                     [
@@ -1219,7 +1362,7 @@ export default function HomePage() {
                       type="button"
                       aria-pressed={callType === ct.id}
                       onClick={() => setCallType(ct.id)}
-                      className={`rounded-xl px-2.5 py-2 text-[11px] font-semibold leading-tight ${
+                      className={`rounded-xl px-2.5 py-2 text-xs font-semibold leading-tight ${
                         callType === ct.id
                           ? "btn-segment-active"
                           : "btn-segment-idle"
@@ -1233,13 +1376,13 @@ export default function HomePage() {
 
               {/* Difficulty */}
               <div>
-                <span className="mb-2 block text-xs font-medium text-sky-100/80">Prospect Resistance</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/15 bg-[#051529]/55 p-1.5 backdrop-blur-md">
+                <span className="mb-2 block text-xs font-medium text-slate-200">Prospect Resistance</span>
+                <div className="surface-recessed grid grid-cols-3 gap-1.5 rounded-2xl p-1.5">
                   {(
                     [
-                      { id: "easy", label: "Easy", dot: "bg-emerald-500" },
-                      { id: "medium", label: "Medium", dot: "bg-amber-500" },
-                      { id: "hard", label: "Hard", dot: "bg-rose-500" },
+                      { id: "easy", label: "Easy", dot: "bg-emerald-400" },
+                      { id: "medium", label: "Medium", dot: "bg-amber-400" },
+                      { id: "hard", label: "Hard", dot: "bg-rose-400" },
                     ] as const
                   ).map((lvl) => (
                     <button
@@ -1258,176 +1401,221 @@ export default function HomePage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-[11px] text-zinc-400">
+                <p className="mt-1.5 text-xs text-slate-400">
                   Medium &amp; Hard add competitor bluffs, stakeholder excuses, and occasional unconvertible leads.
                 </p>
               </div>
 
-              {/* Buyer Persona / Archetype */}
-              <div>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <label htmlFor="buyer-archetype" className="text-xs font-medium text-zinc-400">
-                    Buyer Persona / Archetype
-                  </label>
-                  <span className="text-[10px] text-zinc-500">
-                    {status?.archetypes?.length ? `${status.archetypes.length} calibrated` : "Auto"}
-                  </span>
-                </div>
-                <select
-                  id="buyer-archetype"
-                  value={selectedArchetype}
-                  onChange={(e) => setSelectedArchetype(e.target.value)}
-                  className="w-full rounded-xl border border-white/[0.09] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-200 focus:border-sky-400 focus:outline-none"
+              {/* Collapsible Advanced Options (Persona, CRM, Voice, Content Studio) */}
+              <div className="surface-recessed overflow-hidden rounded-2xl">
+                <button
+                  type="button"
+                  aria-expanded={showAdvancedSetup}
+                  onClick={() => setShowAdvancedSetup((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-white/[0.04]"
                 >
-                  <option value="">Auto (by Difficulty)</option>
-                  {(status?.archetypes || []).map((arch) => (
-                    <option key={arch.key} value={arch.key}>
-                      {arch.label} ({arch.convertibility.replace(/_/g, " ")})
-                    </option>
-                  ))}
-                </select>
-                {selectedArchetype && status?.archetypes && (() => {
-                  const chosen = status.archetypes.find((a) => a.key === selectedArchetype);
-                  if (!chosen) return null;
-                  return (
-                    <p className="mt-1.5 text-[11px] text-sky-100/90">
-                      <strong className="capitalize text-sky-200">
-                        {chosen.convertibility.replace(/_/g, " ")}:
-                      </strong>{" "}
-                      {chosen.summary}
-                    </p>
-                  );
-                })()}
-              </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white">
+                      Voice, Persona &amp; Advanced Options
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-300">
+                      <span className="rounded-md border border-slate-400/20 bg-slate-900/60 px-2 py-0.5">
+                        {activePersonaSummary}
+                      </span>
+                      <span className="rounded-md border border-slate-400/20 bg-slate-900/60 px-2 py-0.5">
+                        {activeCrmSummary}
+                      </span>
+                      <span className="rounded-md border border-sky-300/25 bg-sky-400/10 px-2 py-0.5 text-sky-200">
+                        {activeVoiceSummary}
+                      </span>
+                    </div>
+                  </div>
+                  <svg
+                    className={`h-4 w-4 shrink-0 text-slate-300 transition-transform duration-200 ${
+                      showAdvancedSetup ? "rotate-180" : ""
+                    }`}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
 
-              {/* Lead Card Detail */}
-              <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">CRM Lead Info</span>
-                <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1">
-                  {(["minimal", "basic", "detailed"] as const).map((info) => (
-                    <button
-                      key={info}
-                      type="button"
-                      aria-pressed={leadInfoLevel === info}
-                      onClick={() => setLeadInfoLevel(info)}
-                      className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition-all ${
-                        leadInfoLevel === info
-                          ? "bg-white/[0.1] text-white shadow-sm"
-                          : "text-zinc-400 hover:text-zinc-200"
-                      }`}
-                    >
-                      {info}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Voice Engine */}
-              <div>
-                <span className="mb-2 block text-xs font-medium text-zinc-400">AI Voice Engine</span>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    {
-                      id: "sarvam",
-                      label: "Sarvam AI",
-                      sub: !status
-                        ? "Bulbul v4 · 12 modes"
-                        : !status.providers_configured.sarvam_voice
-                        ? "No key · fallback"
-                        : sarvamRemaining === 0
-                        ? "Cap reached"
-                        : "Recommended · 12 modes",
-                    },
-                    {
-                      id: "elevenlabs",
-                      label: "ElevenLabs",
-                      sub: !status
-                        ? "Most expressive"
-                        : !status.providers_configured.elevenlabs_voice
-                        ? "No key · fallback"
-                        : elevenRemaining === 0
-                        ? "Cap reached"
-                        : "Fallback voice",
-                    },
-                    { id: "auto", label: "Auto Pin", sub: "Sarvam-first" },
-                    { id: "silent_dev", label: "Browser", sub: "0 API credits" },
-                  ].map((v) => {
-                    const active = voiceStrategy === v.id;
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          userPickedVoiceRef.current = true;
-                          setVoiceStrategy(v.id);
-                        }}
-                        className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
-                          active
-                            ? "border-sky-300/60 bg-sky-400/15 text-white"
-                            : "border-sky-200/[0.16] bg-[#082242]/58/70 text-zinc-400 hover:border-sky-200/[0.26] hover:text-zinc-200"
-                        }`}
+                {showAdvancedSetup && (
+                  <div className="space-y-4 border-t border-slate-400/15 p-4">
+                    {/* Buyer Persona / Archetype */}
+                    <div>
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <label htmlFor="buyer-archetype" className="text-xs font-medium text-slate-200">
+                          Buyer Persona / Archetype
+                        </label>
+                        <span className="text-[11px] text-slate-400">
+                          {status?.archetypes?.length ? `${status.archetypes.length} calibrated` : "Auto"}
+                        </span>
+                      </div>
+                      <select
+                        id="buyer-archetype"
+                        value={selectedArchetype}
+                        onChange={(e) => setSelectedArchetype(e.target.value)}
+                        className="input-field w-full rounded-xl px-3 py-2 text-xs"
                       >
-                        <div className="text-xs font-semibold">{v.label}</div>
-                        <div className="text-[10px] text-zinc-400">{v.sub}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-                {voiceStrategy !== "silent_dev" && voiceStrategy !== "elevenlabs" && (
-                  <div className="mt-2.5">
-                    <span className="mb-1.5 block text-[11px] font-medium text-zinc-400">
-                      Voice Speed / Quality
-                    </span>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { id: "quality" as const, label: "Expressive", sub: "Sarvam's latest TTS model" },
-                        { id: "fast" as const, label: "Fast", sub: "Bulbul v4-flash · lower latency" },
-                      ].map((m) => {
-                        const active = ttsMode === m.id;
+                        <option value="">Auto (by Difficulty)</option>
+                        {(status?.archetypes || []).map((arch) => (
+                          <option key={arch.key} value={arch.key}>
+                            {arch.label} ({arch.convertibility.replace(/_/g, " ")})
+                          </option>
+                        ))}
+                      </select>
+                      {selectedArchetype && status?.archetypes && (() => {
+                        const chosen = status.archetypes.find((a) => a.key === selectedArchetype);
+                        if (!chosen) return null;
                         return (
+                          <p className="mt-1.5 text-xs text-sky-200">
+                            <strong className="capitalize text-sky-100">
+                              {chosen.convertibility.replace(/_/g, " ")}:
+                            </strong>{" "}
+                            {chosen.summary}
+                          </p>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Lead Card Detail */}
+                    <div>
+                      <span className="mb-2 block text-xs font-medium text-slate-200">CRM Lead Info</span>
+                      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-400/15 bg-slate-950/60 p-1">
+                        {(["minimal", "basic", "detailed"] as const).map((info) => (
                           <button
-                            key={m.id}
+                            key={info}
                             type="button"
-                            aria-pressed={active}
-                            onClick={() => updateTtsMode(m.id)}
-                            className={`rounded-xl border px-3 py-2 text-left transition-all ${
-                              active
-                                ? "border-emerald-500/50 bg-emerald-500/12 text-white"
-                                : "border-sky-200/[0.16] bg-[#082242]/58/70 text-zinc-400 hover:border-sky-200/[0.26] hover:text-zinc-200"
+                            aria-pressed={leadInfoLevel === info}
+                            onClick={() => setLeadInfoLevel(info)}
+                            className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition-all ${
+                              leadInfoLevel === info
+                                ? "bg-white/[0.14] text-white shadow-sm"
+                                : "text-slate-300 hover:text-white"
                             }`}
                           >
-                            <div className="text-xs font-semibold">{m.label}</div>
-                            <div className="text-[10px] text-zinc-400">{m.sub}</div>
+                            {info}
                           </button>
-                        );
-                      })}
+                        ))}
+                      </div>
                     </div>
+
+                    {/* Voice Engine */}
+                    <div>
+                      <span className="mb-2 block text-xs font-medium text-slate-200">AI Voice Engine</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          {
+                            id: "sarvam",
+                            label: "Sarvam AI",
+                            sub: !status
+                              ? "Bulbul v4 · 12 modes"
+                              : !status.providers_configured.sarvam_voice
+                              ? "No key · fallback"
+                              : sarvamRemaining === 0
+                              ? "Cap reached"
+                              : "Recommended · 12 modes",
+                          },
+                          {
+                            id: "elevenlabs",
+                            label: "ElevenLabs",
+                            sub: !status
+                              ? "Most expressive"
+                              : !status.providers_configured.elevenlabs_voice
+                              ? "No key · fallback"
+                              : elevenRemaining === 0
+                              ? "Cap reached"
+                              : "Fallback voice",
+                          },
+                          { id: "auto", label: "Auto Pin", sub: "Sarvam-first" },
+                          { id: "silent_dev", label: "Browser", sub: "0 API credits" },
+                        ].map((v) => {
+                          const active = voiceStrategy === v.id;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                userPickedVoiceRef.current = true;
+                                setVoiceStrategy(v.id);
+                              }}
+                              className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
+                                active
+                                  ? "border-sky-300/60 bg-sky-400/18 text-white"
+                                  : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
+                              }`}
+                            >
+                              <div className="text-xs font-semibold">{v.label}</div>
+                              <div className="text-[11px] text-slate-300/85">{v.sub}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {voiceStrategy !== "silent_dev" && voiceStrategy !== "elevenlabs" && (
+                        <div className="mt-2.5">
+                          <span className="mb-1.5 block text-xs font-medium text-slate-300">
+                            Voice Speed / Quality
+                          </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[
+                              { id: "quality" as const, label: "Expressive", sub: "Sarvam's latest TTS model" },
+                              { id: "fast" as const, label: "Fast", sub: "Bulbul v4-flash · lower latency" },
+                            ].map((m) => {
+                              const active = ttsMode === m.id;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() => updateTtsMode(m.id)}
+                                  className={`rounded-xl border px-3 py-2 text-left transition-all ${
+                                    active
+                                      ? "border-emerald-400/55 bg-emerald-500/15 text-white"
+                                      : "border-slate-400/20 bg-slate-900/50 text-slate-300 hover:border-sky-200/35 hover:text-white"
+                                  }`}
+                                >
+                                  <div className="text-xs font-semibold">{m.label}</div>
+                                  <div className="text-[11px] text-slate-300/85">{m.sub}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Content Studio — Custom Buyer Voice */}
+                    <StudioCustomVoicePanel
+                      clonedVoices={clonedVoices}
+                      selectedCustomVoiceId={selectedCustomVoiceId}
+                      onSelectCustomVoice={setSelectedCustomVoiceId}
+                      voiceCloneName={voiceCloneName}
+                      onVoiceCloneNameChange={setVoiceCloneName}
+                      voiceCloneFile={voiceCloneFile}
+                      onVoiceCloneFileChange={(f) => {
+                        setVoiceCloneFile(f);
+                        setVoiceCloneError(null);
+                      }}
+                      cloningVoice={cloningVoice}
+                      deletingVoiceId={deletingVoiceId}
+                      voiceCloneError={voiceCloneError}
+                      voiceCloneStatus={voiceCloneStatus}
+                      onCloneVoice={() => void handleCloneVoice()}
+                      onDeleteClonedVoice={(voiceId) => void handleDeleteClonedVoice(voiceId)}
+                    />
                   </div>
                 )}
               </div>
 
-              {/* Content Studio — Custom Buyer Voice */}
-              <StudioCustomVoicePanel
-                clonedVoices={clonedVoices}
-                selectedCustomVoiceId={selectedCustomVoiceId}
-                onSelectCustomVoice={setSelectedCustomVoiceId}
-                voiceCloneName={voiceCloneName}
-                onVoiceCloneNameChange={setVoiceCloneName}
-                voiceCloneFile={voiceCloneFile}
-                onVoiceCloneFileChange={(f) => {
-                  setVoiceCloneFile(f);
-                  setVoiceCloneError(null);
-                }}
-                cloningVoice={cloningVoice}
-                deletingVoiceId={deletingVoiceId}
-                voiceCloneError={voiceCloneError}
-                voiceCloneStatus={voiceCloneStatus}
-                onCloneVoice={() => void handleCloneVoice()}
-                onDeleteClonedVoice={(voiceId) => void handleDeleteClonedVoice(voiceId)}
-              />
-
-              {/* Primary Dial CTA — High-contrast Pure White against Sky-Blue Glass */}
+              {/* Primary Dial CTA */}
               <button
                 type="button"
                 disabled={launching || !selectedProductId}
@@ -1455,7 +1643,7 @@ export default function HomePage() {
         {/* Live 11-Product Sarvam AI Stack Strip */}
         <section
           aria-label="Active Sarvam AI products"
-          className="glass-panel mt-6 flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-[11px]"
+          className="surface-recessed mt-6 flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-xs"
         >
           <span className="mr-1 font-semibold uppercase tracking-wider text-sky-200">
             Sarvam AI Stack · 11 Active
@@ -1477,11 +1665,11 @@ export default function HomePage() {
           ).map((item) => (
             <span
               key={item.label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 font-medium text-emerald-200"
             >
               <span>{item.label}</span>
               {typeof item.count === "number" && (
-                <span className="font-mono text-[10px] text-emerald-300/90">
+                <span className="font-mono text-[11px] text-emerald-300">
                   · {item.count} {item.unit}
                 </span>
               )}
@@ -1503,7 +1691,7 @@ export default function HomePage() {
           if (customDialogRef.current) customDialogRef.current.returnValue = "";
           setCustomError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
+        className="surface-elevated m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl p-6 text-slate-100"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -1529,7 +1717,7 @@ export default function HomePage() {
         <div
           role="tablist"
           aria-label="Product onboarding mode"
-          className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-sky-200/[0.15] bg-[#082242]/58 p-1 text-xs"
+          className="surface-recessed mt-4 grid grid-cols-2 gap-1.5 rounded-xl p-1 text-xs"
         >
           <button
             type="button"
@@ -1614,7 +1802,7 @@ export default function HomePage() {
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 placeholder="e.g., CloudCRM Pro Annual Plan"
-                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl input-field px-3.5 py-2.5"
               />
             </div>
 
@@ -1629,7 +1817,7 @@ export default function HomePage() {
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                   placeholder="e.g., EdTech / B2B SaaS"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-xl input-field px-3.5 py-2.5"
                 />
               </div>
               <div>
@@ -1645,7 +1833,7 @@ export default function HomePage() {
                   value={customPrice}
                   onChange={(e) => setCustomPrice(e.target.value)}
                   placeholder="e.g., 15000"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="input-field w-full rounded-xl px-3.5 py-2.5 font-mono"
                 />
               </div>
             </div>
@@ -1663,7 +1851,7 @@ export default function HomePage() {
                 value={customDesc}
                 onChange={(e) => setCustomDesc(e.target.value)}
                 placeholder="Core features, delivery format, and promise..."
-                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl input-field px-3.5 py-2.5"
               />
             </div>
 
@@ -1676,7 +1864,7 @@ export default function HomePage() {
                 value={customUsp}
                 onChange={(e) => setCustomUsp(e.target.value)}
                 placeholder="e.g., 14-day refund + dedicated onboarding manager"
-                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl input-field px-3.5 py-2.5"
               />
             </div>
 
@@ -1690,7 +1878,7 @@ export default function HomePage() {
                   value={customCompName}
                   onChange={(e) => setCustomCompName(e.target.value)}
                   placeholder="e.g., Zoho / Cheaper Alternative"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-xl input-field px-3.5 py-2.5"
                 />
               </div>
               <div>
@@ -1705,7 +1893,7 @@ export default function HomePage() {
                   value={customCompPrice}
                   onChange={(e) => setCustomCompPrice(e.target.value)}
                   placeholder="e.g., 9000"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="input-field w-full rounded-xl px-3.5 py-2.5 font-mono"
                 />
               </div>
             </div>
@@ -1745,7 +1933,7 @@ export default function HomePage() {
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 placeholder="e.g., FlowSync B2B CRM Annual"
-                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl input-field px-3.5 py-2.5"
               />
             </div>
 
@@ -1760,7 +1948,7 @@ export default function HomePage() {
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                   placeholder="e.g., B2B SaaS / Health / EdTech"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-xl input-field px-3.5 py-2.5"
                 />
               </div>
               <div>
@@ -1776,7 +1964,7 @@ export default function HomePage() {
                   value={customPrice}
                   onChange={(e) => setCustomPrice(e.target.value)}
                   placeholder="e.g., 45000"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                  className="input-field w-full rounded-xl px-3.5 py-2.5 font-mono"
                 />
               </div>
             </div>
@@ -1794,7 +1982,7 @@ export default function HomePage() {
                 value={customDesc}
                 onChange={(e) => setCustomDesc(e.target.value)}
                 placeholder="Core problem solved, target buyer, and deliverables..."
-                className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl input-field px-3.5 py-2.5"
               />
             </div>
 
@@ -1849,7 +2037,7 @@ export default function HomePage() {
                       setGuidedAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
                     }
                     placeholder={q.placeholder}
-                    className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3.5 py-2.5 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none"
+                    className="w-full rounded-xl input-field px-3.5 py-2.5"
                   />
                 </div>
               ))}
@@ -1903,7 +2091,7 @@ export default function HomePage() {
           pendingLaunchOptsRef.current = null;
           setConsentError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
+        className="surface-elevated m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl p-6 text-slate-100"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id={consentModalTitleId} className="text-lg font-bold text-white">

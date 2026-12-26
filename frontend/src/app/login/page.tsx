@@ -61,7 +61,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-12 text-sky-50">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-5 py-12 text-slate-100">
       <div className="relative z-10 grid w-full max-w-4xl items-center gap-8 lg:grid-cols-12">
         {/* Left: Cinematic 3D Orb & Value Proposition */}
         <div className="animate-fade-up space-y-5 text-center lg:col-span-6 lg:text-left">
@@ -79,14 +79,14 @@ export default function LoginPage() {
 
           <div className="glass-panel rounded-2xl p-4 text-left">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
+              <span className="text-xs font-semibold uppercase tracking-wider text-sky-200">
                 Sarvam AI Stack · 11 Active
               </span>
-              <span className="rounded-full border border-emerald-400/35 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+              <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
                 v2.4
               </span>
             </div>
-            <ul className="space-y-1.5 text-xs text-sky-100/80">
+            <ul className="space-y-1.5 text-xs text-slate-200">
               <li className="flex items-start gap-2">
                 <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300" />
                 <span><strong className="text-white">Voice &amp; Reasoning:</strong> 105B LLM, Token Factory, Prism, Saaras v4, Bulbul &amp; Mayura v1.</span>
@@ -106,7 +106,7 @@ export default function LoginPage() {
             className="glass-panel animate-fade-up stagger-1 rounded-3xl p-6 sm:p-7"
           >
           {checkingSession ? (
-            <p className="py-6 text-center text-sm text-zinc-400">Checking session…</p>
+            <p className="py-6 text-center text-sm text-slate-300">Checking session…</p>
           ) : (
             <div className="space-y-4">
               {errorMsg && (
@@ -138,15 +138,15 @@ export default function LoginPage() {
 
               <div className="relative py-1">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-sky-200/[0.18]" />
+                  <div className="w-full border-t border-slate-400/20" />
                 </div>
-                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
-                  <span className="bg-[#082342]/70 px-2 text-zinc-500">or sign in with credentials</span>
+                <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                  <span className="rounded-md bg-[#0b1629] px-2.5 py-0.5 text-slate-300">or sign in with credentials</span>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="identifier" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label htmlFor="identifier" className="mb-1.5 block text-xs font-medium text-slate-200">
                   Username or Email
                 </label>
                 <input
@@ -157,12 +157,12 @@ export default function LoginPage() {
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="admin or demo"
-                  className="w-full rounded-xl border border-sky-200/[0.22] bg-zinc-900/90 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-sky-300/60 focus:ring-2 focus:ring-sky-300/20"
+                  className="input-field w-full rounded-xl px-3.5 py-2.5 text-sm"
                 />
               </div>
 
               <div>
-                <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-slate-200">
                   Password
                 </label>
                 <div className="relative">
@@ -173,12 +173,12 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter password"
-                    className="w-full rounded-xl border border-sky-200/[0.22] bg-zinc-900/90 px-3.5 py-2.5 pr-16 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-sky-300/60 focus:ring-2 focus:ring-sky-300/20"
+                    className="input-field w-full rounded-xl px-3.5 py-2.5 pr-16 text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[11px] font-medium text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-medium text-slate-300 hover:bg-white/10 hover:text-white"
                   >
                     {showPassword ? "Hide" : "Show"}
                   </button>
@@ -188,7 +188,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={submitting || demoLoading}
-                className="w-full rounded-xl border border-white/25 bg-white/12 px-4 py-2.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-glass w-full rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {submitting ? "Signing in…" : "Sign in"}
               </button>
@@ -197,21 +197,21 @@ export default function LoginPage() {
         </form>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="liquid-glass-subtle rounded-xl p-3.5">
+          <div className="surface-recessed rounded-xl p-3.5">
             <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
               Admin · Full API
             </div>
-            <p className="text-[11px] leading-relaxed text-sky-100/70">
+            <p className="text-xs leading-relaxed text-slate-300">
               Unrestricted calls, voice APIs &amp; user controls.
             </p>
           </div>
-          <div className="liquid-glass-subtle rounded-xl p-3.5">
+          <div className="surface-recessed rounded-xl p-3.5">
             <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-200">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
               Guest Access
             </div>
-            <p className="text-[11px] leading-relaxed text-sky-100/70">
+            <p className="text-xs leading-relaxed text-slate-300">
               Quota-protected demo with 1-click sign-in.
             </p>
           </div>

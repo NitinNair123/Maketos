@@ -78,6 +78,10 @@ export function Hero3DOrb({
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const canHover =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(hover: hover) and (pointer: fine)")?.matches;
+    const isNarrow = typeof window !== "undefined" && window.innerWidth < 640;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(size * dpr);
@@ -86,8 +90,8 @@ export function Hero3DOrb({
     canvas.style.height = `${size}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Precompute Fibonacci sphere lattice points
-    const numPoints = size >= 150 ? 150 : 96;
+    // Precompute Fibonacci sphere lattice points (lighter density on mobile)
+    const numPoints = isNarrow ? (size >= 150 ? 96 : 64) : size >= 150 ? 150 : 96;
     const points: Array<{ x: number; y: number; z: number; phase: number }> = [];
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < numPoints; i++) {
@@ -114,7 +118,9 @@ export function Hero3DOrb({
       tmy = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2));
     };
 
-    window.addEventListener("mousemove", onMove, { passive: true });
+    if (canHover && !prefersReduced) {
+      window.addEventListener("mousemove", onMove, { passive: true });
+    }
 
     const cx = size / 2;
     const cy = size / 2;
@@ -214,15 +220,32 @@ export function Hero3DOrb({
         ctx.fill();
       }
 
-      if (!prefersReduced) {
+      if (!prefersReduced && !document.hidden) {
         rafId = requestAnimationFrame(render);
       }
     };
 
-    rafId = requestAnimationFrame(render);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(rafId);
+      } else if (!prefersReduced) {
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(render);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (prefersReduced) {
+      render(0);
+    } else {
+      rafId = requestAnimationFrame(render);
+    }
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener("mousemove", onMove);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (canHover && !prefersReduced) {
+        window.removeEventListener("mousemove", onMove);
+      }
     };
   }, [size]);
 
