@@ -6,11 +6,14 @@ from app.engines.conversation_engine import (
     apply_customer_disconnect_if_spoken,
     evaluate_rubric_delta,
     prepare_fast_speaking_turn,
+    finish_accepted_callback,
+    is_callback_offer,
 )
 from app.engines.generator_engine import generate_customer_world_state
 from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.engines.pricing_decision import evaluate_pricing_and_gates
+from app.engines.skill_progression import compute_coach_whisper
 
 
 def _make_state(archetype_key: str = "quality_skeptic"):
@@ -23,6 +26,42 @@ def _make_state(archetype_key: str = "quality_skeptic"):
         language_style="hinglish",
         seed=42,
     )
+
+
+def test_coach_uses_buyer_busy_context_and_clears_it():
+    state = _make_state()
+    history = [{"role": "assistant", "content": "I'm driving right now."}]
+    assert "callback" in compute_coach_whisper(state, 3, history)
+    history += [{"role": "assistant", "content": "I've parked now."}]
+    assert "callback" not in compute_coach_whisper(state, 4, history)
+    assert "callback" not in compute_coach_whisper(state, 3, [{"role": "user", "content": "I'm driving right now."}])
+    assert "callback" in compute_coach_whisper(state, 3, [{"role": "assistant", "content": "I'm in the middle of a tense vendor call right now."}])
+
+
+def test_speaker_receives_consistency_and_situation_guidance():
+    state = _make_state()
+    _, _, prompt, history = prepare_fast_speaking_turn(
+        state, [{"role": "assistant", "content": "I'm driving right now."}],
+        "Is your child preparing for JEE?",
+    )
+    assert "only say yes or no if it agrees" in prompt
+    assert "if driving, in a meeting" in prompt
+    assert history[0]["content"] == "I'm driving right now."
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ("Tomorrow at 6 pm works, but what's the actual fee?", "Tomorrow at 6 pm works."),
+    ("Tomorrow at 6 pm works. What is the price?", "Tomorrow at 6 pm works."),
+    ("Tomorrow at 6 pm doesn't work, but what is the price?", "Tomorrow at 6 pm doesn't work, but what is the price?"),
+    ("Tomorrow at 6 pm works, but only for ten minutes.", "Tomorrow at 6 pm works, but only for ten minutes."),
+    ("Tomorrow at 6 pm works, but can we make it 6:30?", "Tomorrow at 6 pm works, but can we make it 6:30?"),
+    ("Tomorrow at 6 pm works, but the price is too high.", "Tomorrow at 6 pm works, but the price is too high."),
+])
+def test_callback_acceptance_preserves_scheduling_and_removes_trailing_sales_question(reply, expected):
+    offer = "Would tomorrow at 6 pm work for a short call?"
+    assert is_callback_offer(offer)
+    assert finish_accepted_callback(offer, reply) == expected
+    assert finish_accepted_callback("What do you think of the price?", reply) == reply
 
 
 def test_rude_dismissal_get_lost_hangs_up():

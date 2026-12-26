@@ -89,6 +89,41 @@ def test_sanitize_streamed_chunk_blocks_secrets_and_meta():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language, offer, pieces, expected", [
+    ("english", "Would tomorrow at 6 pm work for a short call?", ["Tomorrow at 6 pm works, ", "but what's the actual fee?"], "Tomorrow at 6 pm works."),
+    ("hindi", "क्या मैं कल फोन करूँ?", ["ठीक है, ", "लेकिन फीस कितनी है?"], "ठीक है."),
+])
+async def test_callback_acceptance_is_consistent_in_stream_and_audio(monkeypatch, language, offer, pieces, expected):
+    await init_db()
+
+    async def fake_stream(*args, **kwargs):
+        for piece in pieces:
+            yield piece, "test_provider"
+
+    monkeypatch.setattr(llm_router, "generate_stream", fake_stream)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        products = (await client.get("/api/products")).json()
+        session = await client.post("/api/sessions", json={
+            "product_id": products[0]["id"], "difficulty": "medium",
+            "language_style": language, "voice_strategy": "silent_dev",
+        })
+        sid = session.json()["session_id"]
+        response = await client.post(f"/api/sessions/{sid}/turn/stream", data={
+            "transcript": offer,
+            "silent_dev": "true", "sync_rubric_for_test": "true",
+        })
+        assert response.status_code == 200
+        events = _parse_sse_events(response.text)
+        text = "".join(d["delta"] for name, d in events if name == "text_delta")
+        audio = " ".join(d["text"] for name, d in events if name == "audio_chunk")
+        done = next(d for name, d in events if name == "done")
+        assert text == expected
+        assert audio == text
+        assert done["customer_turn"]["transcript"] == text
+
+
+@pytest.mark.asyncio
 async def test_turn_stream_sse_emits_trainee_deltas_chunks_and_done(monkeypatch):
     await init_db()
 

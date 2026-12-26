@@ -1,6 +1,7 @@
 """Deterministic 'Learn a New Skill' Tutor Engine: 5-Skill Sales Mastery Matrix, Streak, Next Drill & Coach Whisper."""
 
 import copy
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -313,7 +314,11 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     return result
 
 
-def compute_coach_whisper(state: CustomerWorldState, turn_count: int) -> str:
+_BUSY_CONTEXT = re.compile(r"\b(?:i(?:'m| am) driving|driving right now|behind the wheel|i(?:'m| am) in a meeting|in a meeting right now|(?:in the middle of|on) (?:a |an |the )?(?:\w+ ){0,3}(?:call|meeting)|(?:i(?:'m| am) )?(?:really )?pressed for time)\b", re.I)
+_BUSY_RESOLVED = re.compile(r"\b(?:no longer driving|not driving (?:anymore|now)|finished driving|parked (?:now|the car)|out of (?:the |my |a )?meeting|(?:meeting|call) (?:is )?(?:over|finished))\b", re.I)
+
+
+def compute_coach_whisper(state: CustomerWorldState, turn_count: int, conversation_history: list[dict[str, str]] | None = None) -> str:
     """
     Pure qualitative 1-line in-call coaching cue.
     INFORMATION BARRIER: NEVER mentions raw hidden prices, true_budget, hard_budget_cap,
@@ -326,6 +331,16 @@ def compute_coach_whisper(state: CustomerWorldState, turn_count: int) -> str:
         return "Call ended — check the debrief to see which tone or pricing move drained patience."
     if psych.deal_outcome == "disqualified_cleanly":
         return "Clean disqualification! Protecting trust on bad-fit leads boosts your ethical closing score."
+
+    # Only use the buyer's own recent words, and expire the cue after a few turns.
+    for message in reversed((conversation_history or [])[-6:]):
+        if message.get("role") != "assistant":
+            continue
+        text = message.get("content", "") or ""
+        if _BUSY_RESOLVED.search(text):
+            break
+        if _BUSY_CONTEXT.search(text):
+            return "The prospect is occupied — keep it brief and offer a convenient callback."
 
     if psych.patience_score < 35:
         return "Patience is running thin — apologize briefly, get straight to the point, and stop pitching."
