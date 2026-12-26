@@ -132,6 +132,22 @@ export interface CoworkManifestResponse {
   sample_prompts?: CoworkManifestPrompt[];
 }
 
+export interface CoworkActionItem {
+  id: string;
+  channel: "email" | "whatsapp" | "calendar" | string;
+  recipient_name: string;
+  recipient_email: string | null;
+  subject: string;
+  body: string;
+  summary_for_buyer: string;
+  mailto_url: string | null;
+  whatsapp_url: string | null;
+  ics_content: string | null;
+  provider: string;
+  buyer_notified: boolean;
+  created_at: string;
+}
+
 export interface DictatedNote {
   id: string;
   formatted_text: string;
@@ -1008,6 +1024,55 @@ export async function fetchCoworkManifest(): Promise<CoworkManifestResponse> {
   });
   if (!res.ok) await throwApiError(res, "Failed to load Cowork MCP manifest");
   return res.json();
+}
+
+export async function executeCoworkAction(
+  sessionId: string,
+  payload: {
+    instruction: string;
+    channel?: "auto" | "email" | "whatsapp" | "calendar";
+    recipient_email?: string | null;
+  }
+): Promise<{
+  action: CoworkActionItem;
+  actions?: CoworkActionItem[];
+}> {
+  const res = await apiFetch(
+    `${API_BASE}/api/cowork/sessions/${encodeURIComponent(sessionId)}/action`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        instruction: payload.instruction,
+        channel: payload.channel ?? "auto",
+        recipient_email: payload.recipient_email ?? null,
+      }),
+    }
+  );
+  if (!res.ok) await throwApiError(res, "Cowork action failed");
+  const data = await res.json();
+  if (data && data.action) {
+    return data as { action: CoworkActionItem; actions?: CoworkActionItem[] };
+  }
+  return { action: data as CoworkActionItem };
+}
+
+export async function fetchCoworkActions(
+  sessionId: string
+): Promise<{ actions: CoworkActionItem[] }> {
+  const res = await apiFetch(
+    `${API_BASE}/api/cowork/sessions/${encodeURIComponent(sessionId)}/actions`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) {
+    if (res.status === 404) return { actions: [] };
+    await throwApiError(res, "Failed to load Cowork actions");
+  }
+  const data = await res.json();
+  if (Array.isArray(data)) {
+    return { actions: data as CoworkActionItem[] };
+  }
+  return { actions: Array.isArray(data?.actions) ? (data.actions as CoworkActionItem[]) : [] };
 }
 
 export async function callCoworkMcpTool(

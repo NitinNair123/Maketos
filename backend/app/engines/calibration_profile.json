@@ -1,6 +1,6 @@
 {
-  "profile_version": "1.0.0",
-  "generated_at": "2026-12-25T06:49:28.050281+00:00",
+  "profile_version": "2.0.0-large-scale-telephony",
+  "generated_at": "2026-12-26T10:43:45.667686+00:00",
   "dataset_sources": [
     {
       "name": "stanfordnlp/craigslist_bargains (validation)",
@@ -9,12 +9,17 @@
     },
     {
       "name": "kchawla123/casino",
-      "sample_count": 200,
+      "sample_count": 1000,
       "available": true
     },
     {
       "name": "gwenshap/sales-transcripts",
-      "sample_count": 200,
+      "sample_count": 1000,
+      "available": true
+    },
+    {
+      "name": "AIxBlock/92k-real-world-call-center-scripts-english",
+      "sample_count": 1488,
       "available": true
     }
   ],
@@ -27,30 +32,83 @@
     "median_turns_rejected": 5
   },
   "cadence_benchmarks": {
-    "median_rep_words": 32,
-    "p90_rep_words": 46,
+    "median_rep_words": 30,
+    "p90_rep_words": 47,
     "median_customer_words": 16,
     "recommended_monologue_word_threshold": 50,
     "friction_theme_counts": {
-      "budget_price": 2
+      "budget_price": 3,
+      "status_quo": 3
+    }
+  },
+  "telephony_cadence": {
+    "customer_word_p25": 1,
+    "customer_word_p50": 4,
+    "customer_word_p75": 7,
+    "customer_word_p90": 13,
+    "short_turn_rate": 0.75,
+    "backchannel_rate": 0.204,
+    "hesitation_rate": 0.065,
+    "question_rate": 0.152,
+    "utterances_analyzed": 266731,
+    "archives_sampled": [
+      "(re-uploaded)PII_Redacted_Transcripts_aixblock-automotive-stereo-inbound-104h.zip",
+      "medical_equipment_outbound.zip"
+    ],
+    "micro_distractions": {
+      "en": [
+        "Hold on—say that last part again?",
+        "Wait, I'm walking into a room—be quick.",
+        "Yeah, one second—okay, go ahead.",
+        "Sorry, phone pinged—what was the price?"
+      ],
+      "hi": [
+        "Ek second—last line dobara bolna?",
+        "Haan haan, zara jaldi batao—meeting start hone wali hai.",
+        "Ruko, awaaz thodi low thi—price kya bola?",
+        "Accha wait—message aa gaya tha, continue karo."
+      ]
+    },
+    "human_rhythm_profiles": {
+      "ultra_short": {
+        "target_words": [
+          3,
+          8
+        ],
+        "directive": "RHYTHM (ultra_short): Reply in a crisp 3-8 word human phone reaction. React first (e.g. doubt, impatience, or brief acknowledgement)—no full explanation."
+      },
+      "natural_fragment": {
+        "target_words": [
+          6,
+          13
+        ],
+        "directive": "RHYTHM (natural_fragment): Use a realistic 6-13 word spoken fragment with a natural pause or mid-thought self-correction using '—' or '...'. Sound unscripted, never polished."
+      },
+      "probing_pushback": {
+        "target_words": [
+          14,
+          22
+        ],
+        "directive": "RHYTHM (probing_pushback): Take 14-22 words to push back sharply on one specific claim, asking one pointed follow-up question. Never summarize their pitch back to them."
+      }
     }
   },
   "strategy_correlations": {
     "median_turns": 13,
     "top_strategies": {
-      "non-strategic": 692,
-      "self-need": 592,
-      "small-talk": 508,
-      "other-need": 217,
-      "elicit-pref": 204,
-      "showing-empathy": 185,
-      "promote-coordination": 176,
-      "no-need": 143,
-      "vouch-fair": 138,
-      "uv-part": 67
+      "non-strategic": 1455,
+      "small-talk": 1054,
+      "self-need": 964,
+      "promote-coordination": 579,
+      "vouch-fair": 439,
+      "other-need": 409,
+      "elicit-pref": 377,
+      "showing-empathy": 254,
+      "no-need": 196,
+      "uv-part": 131
     },
-    "cooperative_avg_satisfaction": 4.2,
-    "non_cooperative_avg_satisfaction": 4.16
+    "cooperative_avg_satisfaction": 4.14,
+    "non_cooperative_avg_satisfaction": 4.17
   },
   "archetype_friction_anchors": {
     "bargain_hunter": {

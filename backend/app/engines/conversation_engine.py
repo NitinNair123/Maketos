@@ -173,6 +173,25 @@ def _extract_secret_numbers(state: CustomerWorldState) -> set[str]:
     return {str(num) for num in (secrets - allowed)}
 
 
+_LLM_CLICHE_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(?:that'?s|what)\s+a\s+great\s+(?:question|point)[.!?,;:\s—-]*|"
+    r"great\s+(?:question|point)[.!?,;:\s—-]*|"
+    r"i\s+(?:really\s+)?appreciate\s+you(?:\s+(?:explaining|sharing|taking\s+the\s+time|reaching\s+out|being\s+(?:so\s+)?(?:clear|transparent|honest)))?[^.!?—]*[.!?—]+\s*|"
+    r"thank\s+you\s+for\s+(?:explaining|sharing|breaking\s+that\s+down)[^.!?—]*[.!?—]+\s*|"
+    r"(?:certainly|absolutely|of\s+course)[,!.\s—-]+|"
+    r"as\s+an\s+ai(?:\s+language\s+model)?[,!.\s—-]*"
+    r")+",
+    re.I,
+)
+_LLM_CLICHE_INLINE_RE = re.compile(
+    r"\b(?:that'?s\s+a\s+great\s+question\.?|i\s+appreciate\s+you\s+explaining(?:\s+that|\s+so\s+clearly)?[.!,]?)\s*",
+    re.I,
+)
+_MARKDOWN_BULLET_RE = re.compile(r"(?:^|\n)\s*(?:[-*•]+|\d+[.)])\s+")
+_MARKDOWN_BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
+
+
 def _clean_spoken_reply(raw: str, state: CustomerWorldState | None = None) -> str:
     cleaned = (raw or "").strip().strip('"').strip("'")
     first_name = state.identity.full_name.split()[0] if state else ""
@@ -180,8 +199,15 @@ def _clean_spoken_reply(raw: str, state: CustomerWorldState | None = None) -> st
     if first_name:
         prefix_names += f"|{re.escape(first_name)}"
     cleaned = re.sub(rf"^(?:{prefix_names})\s*:\s*", "", cleaned, flags=re.I)
+    # Strip markdown formatting cleanly while preserving inner text for **bold**
+    cleaned = _MARKDOWN_BOLD_RE.sub(r"\1", cleaned)
     cleaned = re.sub(r"\*[^*]+\*", "", cleaned)
+    cleaned = _MARKDOWN_BULLET_RE.sub(" ", cleaned)
     cleaned = re.sub(r"`+", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    # Deterministically strip slipped LLM-isms without mangling normal English/Hinglish speech
+    cleaned = _LLM_CLICHE_PREFIX_RE.sub("", cleaned).strip()
+    cleaned = _LLM_CLICHE_INLINE_RE.sub("", cleaned).strip()
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
 
     if state is not None:

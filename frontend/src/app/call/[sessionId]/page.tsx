@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  CoworkActionItem,
   DocVerificationDetail,
   LeadCard,
   PinnedVoice,
@@ -13,12 +14,15 @@ import {
   SessionTurnRecord,
   apiFetch,
   endSession,
+  executeCoworkAction,
   extractApiError,
+  fetchCoworkActions,
   fetchSessionDocuments,
   fetchSessionState,
   speculateTurn,
   uploadSessionDocument,
 } from "@/lib/api";
+import { CoworkActionList } from "@/components/StudioVoiceAndCoworkPanel";
 import {
   AudioPlayerQueue,
   BrowserSpeechHandle,
@@ -206,6 +210,39 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [docUploadNote, setDocUploadNote] = useState<string | null>(null);
   const [lastDocStatus, setLastDocStatus] = useState<"confirmed" | "mismatch" | "referenced" | null>(null);
   const [lastDocDetail, setLastDocDetail] = useState<DocVerificationDetail | null>(null);
+  const [coworkActions, setCoworkActions] = useState<CoworkActionItem[]>([]);
+  const [coworkInstruction, setCoworkInstruction] = useState<string>("");
+  const [coworkRecipientEmail, setCoworkRecipientEmail] = useState<string>("");
+  const [coworkSending, setCoworkSending] = useState<boolean>(false);
+  const [coworkError, setCoworkError] = useState<string | null>(null);
+  const [copiedCoworkActionId, setCopiedCoworkActionId] = useState<string | null>(null);
+
+  const handleRunCoworkAction = async (
+    instructionOverride?: string,
+    channelOverride?: "auto" | "email" | "whatsapp" | "calendar"
+  ) => {
+    const instr = (instructionOverride ?? coworkInstruction).trim();
+    if (!instr || coworkSending) return;
+    setCoworkSending(true);
+    setCoworkError(null);
+    try {
+      const res = await executeCoworkAction(sessionId, {
+        instruction: instr,
+        channel: channelOverride ?? "auto",
+        recipient_email: coworkRecipientEmail.trim() || null,
+      });
+      if (Array.isArray(res.actions) && res.actions.length > 0) {
+        setCoworkActions(res.actions);
+      } else if (res.action?.id) {
+        setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
+      }
+      if (!instructionOverride) setCoworkInstruction("");
+    } catch (err) {
+      setCoworkError(err instanceof Error ? err.message : "Could not run Cowork action.");
+    } finally {
+      setCoworkSending(false);
+    }
+  };
 
   const handleShareDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -389,6 +426,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     fetchSessionDocuments(sessionId)
       .then((docs) => {
         if (!cancelled) setSharedDocs(docs);
+      })
+      .catch(() => {});
+
+    fetchCoworkActions(sessionId)
+      .then((res) => {
+        if (!cancelled) setCoworkActions(res.actions || []);
       })
       .catch(() => {});
 
@@ -2704,6 +2747,102 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               <span className="font-semibold">Sarvam Prism System-1</span>
               <span className="text-emerald-300/90">Guard Active</span>
             </div>
+          </div>
+
+          {/* Private In-Call Cowork Copilot */}
+          <div className="space-y-2.5 rounded-2xl border border-cyan-500/25 bg-[#12131c] p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                Cowork Copilot
+              </div>
+              <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[9px] font-semibold text-cyan-200">
+                Private
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  {
+                    label: "Email pricing & SLA",
+                    instruction: `Email ${firstName} the pricing breakdown and SLA terms discussed on this call.`,
+                    channel: "email" as const,
+                  },
+                  {
+                    label: "WhatsApp recap",
+                    instruction: `Send ${firstName} a concise WhatsApp recap of our call and next steps.`,
+                    channel: "whatsapp" as const,
+                  },
+                  {
+                    label: "Schedule 15m demo",
+                    instruction: `Create a 15-minute demo calendar invite for ${firstName} tomorrow.`,
+                    channel: "calendar" as const,
+                  },
+                ] as const
+              ).map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={coworkSending}
+                  onClick={() => void handleRunCoworkAction(chip.instruction, chip.channel)}
+                  className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-white disabled:opacity-40"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleRunCoworkAction();
+              }}
+              className="space-y-1.5"
+            >
+              <input
+                type="text"
+                value={coworkInstruction}
+                onChange={(e) => setCoworkInstruction(e.target.value)}
+                disabled={coworkSending}
+                placeholder={`Tell Cowork what to send to ${firstName}...`}
+                className="w-full rounded-lg border border-white/[0.1] bg-[#090a0f] px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+              />
+              <div className="flex gap-1.5">
+                <input
+                  type="email"
+                  value={coworkRecipientEmail}
+                  onChange={(e) => setCoworkRecipientEmail(e.target.value)}
+                  disabled={coworkSending}
+                  placeholder="Recipient email (optional)"
+                  className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#090a0f] px-2.5 py-1.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+                />
+                <button
+                  type="submit"
+                  disabled={coworkSending || !coworkInstruction.trim()}
+                  className="shrink-0 rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-2.5 py-1.5 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
+                >
+                  {coworkSending ? "Sending..." : "Send via Cowork"}
+                </button>
+              </div>
+            </form>
+
+            {coworkError && (
+              <p role="alert" className="text-[10px] text-rose-300">
+                {coworkError}
+              </p>
+            )}
+
+            <CoworkActionList
+              actions={coworkActions}
+              prospectFirstName={firstName}
+              copiedActionId={copiedCoworkActionId}
+              onCopyAction={(id, text) => {
+                void navigator.clipboard.writeText(text);
+                setCopiedCoworkActionId(id);
+                setTimeout(() => setCopiedCoworkActionId(null), 1500);
+              }}
+              compact
+            />
           </div>
 
           {/* Audio Controls */}

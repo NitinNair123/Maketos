@@ -6,19 +6,16 @@ import { useRouter } from "next/navigation";
 import {
   API_BASE,
   ClonedVoiceItem,
-  CoworkManifestResponse,
   LanguageKey,
   OnboardingQuestion,
   ProductPlaybook,
   SystemStatus,
   apiFetch,
-  callCoworkMcpTool,
   createClonedVoice,
   createCustomProduct,
   deleteClonedVoice,
   extractApiError,
   fetchClonedVoices,
-  fetchCoworkManifest,
   fetchProducts,
   fetchSystemStatus,
   finalizeGuidedProduct,
@@ -28,10 +25,7 @@ import {
   requestVoiceCoachBriefing,
   updateConsent,
 } from "@/lib/api";
-import {
-  StudioCoworkCard,
-  StudioCustomVoicePanel,
-} from "@/components/StudioVoiceAndCoworkPanel";
+import { StudioCustomVoicePanel } from "@/components/StudioVoiceAndCoworkPanel";
 
 const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
   { code: "hinglish", label: "Hinglish" },
@@ -110,13 +104,6 @@ export default function HomePage() {
   const [voiceCloneError, setVoiceCloneError] = useState<string | null>(null);
   const [voiceCloneStatus, setVoiceCloneStatus] = useState<string | null>(null);
 
-  // Sarvam Cowork (Remote MCP) state
-  const [coworkManifest, setCoworkManifest] = useState<CoworkManifestResponse | null>(null);
-  const [coworkTesting, setCoworkTesting] = useState<boolean>(false);
-  const [coworkSummary, setCoworkSummary] = useState<string | null>(null);
-  const [coworkCopiedUrl, setCoworkCopiedUrl] = useState<boolean>(false);
-  const [coworkCopiedPrompt, setCoworkCopiedPrompt] = useState<boolean>(false);
-
   // Quick Custom Product & AI Guided Onboarding modal state
   const [modalTab, setModalTab] = useState<"quick" | "guided">("quick");
   const [customName, setCustomName] = useState("");
@@ -187,11 +174,6 @@ export default function HomePage() {
           if (!isStale()) {
             setClonedVoices(Array.isArray(res?.voices) ? res.voices : []);
           }
-        })
-        .catch(() => {});
-      void fetchCoworkManifest()
-        .then((m) => {
-          if (!isStale()) setCoworkManifest(m);
         })
         .catch(() => {});
 
@@ -655,87 +637,6 @@ export default function HomePage() {
       setVoiceCloneError(err instanceof Error ? err.message : "Could not delete cloned voice.");
     } finally {
       setDeletingVoiceId(null);
-    }
-  }
-
-  function resolveCoworkMcpUrl(): string {
-    if (coworkManifest?.mcp_url) return coworkManifest.mcp_url;
-    const base = API_BASE || (typeof window !== "undefined" ? window.location.origin : "");
-    return `${base}/api/cowork/mcp`;
-  }
-
-  async function handleCopyCoworkUrl() {
-    try {
-      await navigator.clipboard.writeText(resolveCoworkMcpUrl());
-      setCoworkCopiedUrl(true);
-      setTimeout(() => setCoworkCopiedUrl(false), 1800);
-    } catch {
-      setCoworkSummary("Clipboard blocked — copy MCP URL manually.");
-    }
-  }
-
-  async function handleCopyCoworkPrompt() {
-    const firstPrompt =
-      coworkManifest?.prompts?.[0]?.prompt ||
-      coworkManifest?.sample_prompts?.[0]?.prompt ||
-      `Connect to the PitchCraft Remote MCP server at ${resolveCoworkMcpUrl()}. Call get_skill_mastery and recommend_next_drill, then brief me on my weakest sales skill and today's practice drill.`;
-    try {
-      await navigator.clipboard.writeText(firstPrompt);
-      setCoworkCopiedPrompt(true);
-      setTimeout(() => setCoworkCopiedPrompt(false), 1800);
-    } catch {
-      setCoworkSummary("Clipboard blocked — copy prompt manually.");
-    }
-  }
-
-  async function handleTestCoworkTool() {
-    if (coworkTesting) return;
-    setCoworkTesting(true);
-    try {
-      const res = await callCoworkMcpTool("get_skill_mastery");
-      if (res.error) {
-        setCoworkSummary(`MCP Error (${res.error.code}): ${res.error.message}`);
-      } else {
-        const structured = res.result?.structuredContent;
-        const textBlock = res.result?.content?.[0]?.text;
-        if (structured) {
-          const mastery = structured.overall_mastery ?? "—";
-          const level = structured.level_title ?? "Sales Rep";
-          const streak = structured.practice_streak_days ?? 0;
-          const rawWeakest = structured.weakest_skill as
-            | string
-            | { key?: string; label?: string; score?: number }
-            | null
-            | undefined;
-          const weakest = rawWeakest
-            ? typeof rawWeakest === "string"
-              ? rawWeakest
-              : rawWeakest.label
-              ? `${rawWeakest.label} (${rawWeakest.score ?? 0})`
-              : rawWeakest.key || null
-            : null;
-          setCoworkSummary(
-            `Mastery: ${mastery}/100 (${level}) · Streak: ${streak}d${weakest ? ` · Weakest: ${weakest}` : ""}`
-          );
-        } else {
-          setCoworkSummary(textBlock || "MCP tool get_skill_mastery responded OK.");
-        }
-      }
-      setStatus((prev) =>
-        prev?.sarvam_telemetry
-          ? {
-              ...prev,
-              sarvam_telemetry: {
-                ...prev.sarvam_telemetry,
-                cowork_mcp_calls: (prev.sarvam_telemetry.cowork_mcp_calls || 0) + 1,
-              },
-            }
-          : prev
-      );
-    } catch (err) {
-      setCoworkSummary(err instanceof Error ? err.message : "Could not call Cowork MCP tool.");
-    } finally {
-      setCoworkTesting(false);
     }
   }
 
@@ -1492,19 +1393,6 @@ export default function HomePage() {
             </span>
           ))}
         </section>
-
-        {/* Sarvam Cowork (Remote MCP) Card */}
-        <StudioCoworkCard
-          mcpUrl={resolveCoworkMcpUrl()}
-          coworkManifest={coworkManifest}
-          coworkTesting={coworkTesting}
-          coworkSummary={coworkSummary}
-          coworkCopiedUrl={coworkCopiedUrl}
-          coworkCopiedPrompt={coworkCopiedPrompt}
-          onCopyUrl={() => void handleCopyCoworkUrl()}
-          onCopyPrompt={() => void handleCopyCoworkPrompt()}
-          onTestTool={() => void handleTestCoworkTool()}
-        />
       </main>
 
       {/* Modal 1: Add Custom Product (Quick Form + AI Guided 3-4 Qs) */}

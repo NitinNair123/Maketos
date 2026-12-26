@@ -1,6 +1,7 @@
 "use client";
 
-import { DictatedNote } from "@/lib/api";
+import { CoworkActionItem, DictatedNote } from "@/lib/api";
+import { CoworkActionList } from "@/components/StudioVoiceAndCoworkPanel";
 
 export interface DebriefLanguageOption {
   code: string;
@@ -22,7 +23,7 @@ export interface DebriefIntegrationsCardProps {
   onCopyNote: (id: string, text: string) => void;
   onToggleRecordNote: () => void;
   onUploadNoteFile: (file: File) => void;
-  // Sarvam Voice Agents (Samvaad) & Cowork MCP props
+  // Sarvam Voice Agents (Samvaad) & Private Cowork Follow-Up props
   samvaadLoading: boolean;
   samvaadSummary: string | null;
   coachScriptFallback?: string | null;
@@ -30,11 +31,22 @@ export interface DebriefIntegrationsCardProps {
   onPlaySpokenCoachDebrief: () => void;
   onTestSamvaadTool: () => void;
   onCopySamvaadBlueprint: () => void;
+  prospectFirstName: string;
   coworkLoading: boolean;
-  coworkSummary: string | null;
-  coworkCopied: boolean;
-  onTestCoworkFollowup: () => void;
-  onCopyCoworkMcpUrl: () => void;
+  coworkError: string | null;
+  coworkActions: CoworkActionItem[];
+  coworkInstruction: string;
+  onCoworkInstructionChange: (val: string) => void;
+  coworkChannel: "auto" | "email" | "whatsapp" | "calendar";
+  onCoworkChannelChange: (ch: "auto" | "email" | "whatsapp" | "calendar") => void;
+  coworkRecipientEmail: string;
+  onCoworkRecipientEmailChange: (val: string) => void;
+  copiedCoworkActionId: string | null;
+  onCopyCoworkAction: (id: string, text: string) => void;
+  onExecuteCoworkAction: (
+    instructionOverride?: string,
+    channelOverride?: "auto" | "email" | "whatsapp" | "calendar"
+  ) => void;
 }
 
 export function DebriefIntegrationsCard({
@@ -58,11 +70,19 @@ export function DebriefIntegrationsCard({
   onPlaySpokenCoachDebrief,
   onTestSamvaadTool,
   onCopySamvaadBlueprint,
+  prospectFirstName,
   coworkLoading,
-  coworkSummary,
-  coworkCopied,
-  onTestCoworkFollowup,
-  onCopyCoworkMcpUrl,
+  coworkError,
+  coworkActions,
+  coworkInstruction,
+  onCoworkInstructionChange,
+  coworkChannel,
+  onCoworkChannelChange,
+  coworkRecipientEmail,
+  onCoworkRecipientEmailChange,
+  copiedCoworkActionId,
+  onCopyCoworkAction,
+  onExecuteCoworkAction,
 }: DebriefIntegrationsCardProps) {
   return (
     <>
@@ -211,22 +231,6 @@ export function DebriefIntegrationsCard({
             >
               {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
             </button>
-            <button
-              type="button"
-              disabled={coworkLoading}
-              onClick={onTestCoworkFollowup}
-              className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
-            >
-              {coworkLoading ? "Calling MCP..." : "Test Cowork MCP (Follow-Up)"}
-            </button>
-            <button
-              type="button"
-              disabled={coworkLoading}
-              onClick={onCopyCoworkMcpUrl}
-              className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
-            >
-              {coworkCopied ? "MCP URL Copied!" : "Copy Cowork MCP URL"}
-            </button>
           </div>
         </div>
         {(samvaadSummary || coachScriptFallback) && (
@@ -234,14 +238,94 @@ export function DebriefIntegrationsCard({
             {samvaadSummary || coachScriptFallback}
           </p>
         )}
-        {coworkSummary && (
-          <p className="mt-2.5 whitespace-pre-wrap rounded-xl border border-cyan-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-cyan-100">
-            <span className="mr-2 rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-              Cowork MCP
-            </span>
-            {coworkSummary}
+      </section>
+
+      {/* Private Cowork — Send Follow-Up */}
+      <section className="animate-fade-up rounded-3xl border border-cyan-500/25 bg-gradient-to-br from-[#0e1520]/90 to-[#11121a]/90 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-white">
+              Cowork — Send Follow-Up{" "}
+              <span className="ml-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                Private Action Copilot
+              </span>
+            </h2>
+            <p className="mt-1 text-xs text-zinc-400">
+              Draft and dispatch post-call Email, WhatsApp, or Calendar follow-ups grounded in this call.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#0a0b10] p-1 text-[11px]">
+            {(
+              [
+                { id: "email", label: "Email" },
+                { id: "whatsapp", label: "WhatsApp" },
+                { id: "calendar", label: "Calendar" },
+              ] as const
+            ).map((ch) => {
+              const active = coworkChannel === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onCoworkChannelChange(ch.id)}
+                  className={`rounded-lg px-2.5 py-1 font-semibold transition ${
+                    active
+                      ? "bg-cyan-500/25 text-cyan-100"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {ch.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onExecuteCoworkAction();
+          }}
+          className="mt-3 flex flex-wrap items-center gap-2"
+        >
+          <input
+            type="text"
+            value={coworkInstruction}
+            onChange={(e) => onCoworkInstructionChange(e.target.value)}
+            disabled={coworkLoading}
+            placeholder={`Tell Cowork what to send to ${prospectFirstName}...`}
+            className="min-w-[220px] flex-1 rounded-xl border border-white/[0.1] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+          />
+          <input
+            type="email"
+            value={coworkRecipientEmail}
+            onChange={(e) => onCoworkRecipientEmailChange(e.target.value)}
+            disabled={coworkLoading}
+            placeholder="Recipient email (optional)"
+            className="w-full rounded-xl border border-white/[0.1] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40 sm:w-52"
+          />
+          <button
+            type="submit"
+            disabled={coworkLoading || !coworkInstruction.trim()}
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
+          >
+            {coworkLoading ? "Drafting..." : "Send via Cowork"}
+          </button>
+        </form>
+
+        {coworkError && (
+          <p role="alert" className="mt-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {coworkError}
           </p>
         )}
+
+        <CoworkActionList
+          actions={coworkActions}
+          prospectFirstName={prospectFirstName}
+          copiedActionId={copiedCoworkActionId}
+          onCopyAction={onCopyCoworkAction}
+        />
       </section>
     </>
   );

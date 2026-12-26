@@ -1,6 +1,6 @@
 "use client";
 
-import { ClonedVoiceItem, CoworkManifestResponse } from "@/lib/api";
+import { ClonedVoiceItem, CoworkActionItem } from "@/lib/api";
 
 export interface StudioCustomVoicePanelProps {
   clonedVoices: ClonedVoiceItem[];
@@ -136,81 +136,129 @@ export function StudioCustomVoicePanel({
   );
 }
 
-export interface StudioCoworkCardProps {
-  mcpUrl: string;
-  coworkManifest: CoworkManifestResponse | null;
-  coworkTesting: boolean;
-  coworkSummary: string | null;
-  coworkCopiedUrl: boolean;
-  coworkCopiedPrompt: boolean;
-  onCopyUrl: () => void;
-  onCopyPrompt: () => void;
-  onTestTool: () => void;
+export function downloadCoworkIcs(action: CoworkActionItem) {
+  if (!action.ics_content || typeof window === "undefined") return;
+  const blob = new Blob([action.ics_content], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  const safeName = (action.subject || "demo-invite")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 48);
+  a.download = `${safeName || "cowork-event"}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function StudioCoworkCard({
-  mcpUrl,
-  coworkManifest,
-  coworkTesting,
-  coworkSummary,
-  coworkCopiedUrl,
-  coworkCopiedPrompt,
-  onCopyUrl,
-  onCopyPrompt,
-  onTestTool,
-}: StudioCoworkCardProps) {
+export interface CoworkActionListProps {
+  actions: CoworkActionItem[];
+  prospectFirstName: string;
+  copiedActionId: string | null;
+  onCopyAction: (id: string, text: string) => void;
+  compact?: boolean;
+}
+
+export function CoworkActionList({
+  actions,
+  prospectFirstName,
+  copiedActionId,
+  onCopyAction,
+  compact = false,
+}: CoworkActionListProps) {
+  if (actions.length === 0) return null;
   return (
-    <section
-      aria-label="Sarvam Cowork Remote MCP"
-      className="mt-4 rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-[#0e1520]/90 to-[#11121a]/90 p-5"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-white">
-            Sarvam Cowork (Remote MCP){" "}
-            <span className="ml-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-              JSON-RPC 2.0
-            </span>
-          </h2>
-          <p className="mt-1 text-xs text-zinc-400">
-            Connect any MCP client to{" "}
-            <span className="font-mono text-zinc-200">{mcpUrl}</span> for{" "}
-            <span className="text-zinc-300">
-              {coworkManifest?.tools?.length ?? 4} live tools
-            </span>{" "}
-            (mastery, latest debrief, follow-up recap, and next drill).
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onCopyUrl}
-            className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+    <div className={compact ? "space-y-2" : "mt-3 space-y-2.5"}>
+      {actions.map((act) => {
+        const copyText = act.subject ? `Subject: ${act.subject}\n\n${act.body}` : act.body;
+        const channelLabel =
+          act.channel === "whatsapp"
+            ? "WhatsApp"
+            : act.channel === "calendar"
+            ? "Calendar"
+            : "Email";
+        const channelTone =
+          act.channel === "whatsapp"
+            ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
+            : act.channel === "calendar"
+            ? "border-amber-500/35 bg-amber-500/12 text-amber-200"
+            : "border-cyan-500/35 bg-cyan-500/12 text-cyan-200";
+        return (
+          <div
+            key={act.id}
+            className="rounded-xl border border-white/[0.08] bg-[#0a0b10]/90 p-2.5 text-[11px]"
           >
-            {coworkCopiedUrl ? "MCP URL Copied!" : "Copy MCP URL"}
-          </button>
-          <button
-            type="button"
-            onClick={onCopyPrompt}
-            className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]"
-          >
-            {coworkCopiedPrompt ? "Prompt Copied!" : "Copy Cowork Prompt"}
-          </button>
-          <button
-            type="button"
-            disabled={coworkTesting}
-            onClick={onTestTool}
-            className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
-          >
-            {coworkTesting ? "Calling MCP..." : "Test MCP Tool (get_skill_mastery)"}
-          </button>
-        </div>
-      </div>
-      {coworkSummary && (
-        <p className="mt-3 rounded-xl border border-cyan-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 font-mono text-xs text-cyan-100">
-          {coworkSummary}
-        </p>
-      )}
-    </section>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${channelTone}`}
+                >
+                  {channelLabel}
+                </span>
+                {act.recipient_email && (
+                  <span className="truncate font-mono text-[10px] text-zinc-400">
+                    {act.recipient_email}
+                  </span>
+                )}
+              </div>
+              {act.buyer_notified && (
+                <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                  ✓ {prospectFirstName} notified on call
+                </span>
+              )}
+            </div>
+            {act.subject && (
+              <div className="mt-1.5 truncate font-semibold text-zinc-100">{act.subject}</div>
+            )}
+            <p
+              className={`mt-1 whitespace-pre-wrap break-words leading-snug text-zinc-300 ${
+                compact ? "line-clamp-3 text-[10px]" : "text-[11px]"
+              }`}
+            >
+              {act.body || act.summary_for_buyer}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {act.mailto_url && (
+                <a
+                  href={act.mailto_url}
+                  className="rounded-lg border border-cyan-500/35 bg-cyan-500/15 px-2 py-1 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
+                >
+                  Open Mail
+                </a>
+              )}
+              {act.whatsapp_url && (
+                <a
+                  href={act.whatsapp_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  Open WhatsApp
+                </a>
+              )}
+              {act.ics_content && (
+                <button
+                  type="button"
+                  onClick={() => downloadCoworkIcs(act)}
+                  className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-[10px] font-semibold text-amber-100 transition hover:bg-amber-500/25"
+                >
+                  Download .ics
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onCopyAction(act.id, copyText)}
+                className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+              >
+                {copiedActionId === act.id ? "Copied!" : "Copy"}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

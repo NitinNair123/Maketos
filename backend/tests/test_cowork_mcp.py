@@ -19,7 +19,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, init_db
 from app.engines.cowork_mcp import MCP_TOOLS, verify_cowork_auth
 from app.main import app as main_app
-from app.models.entities import CreditUsageLedger
+from app.models.entities import CreditUsageLedger, Customer, ProactiveEvent, SimulationSession
 from tests.auth_helpers import login_as_admin
 
 
@@ -66,9 +66,10 @@ def test_verify_cowork_auth_helper():
         assert verify_cowork_auth(None) is False
         assert verify_cowork_auth("") is False
 
+    # Fail-closed when secret is empty/unset
     with patch.object(settings, "sarvam_cowork_mcp_secret", "", create=True):
-        assert verify_cowork_auth(None) is True
-        assert verify_cowork_auth("Bearer anything") is True
+        assert verify_cowork_auth(None) is False
+        assert verify_cowork_auth("Bearer anything") is False
 
 
 @pytest.mark.asyncio
@@ -259,10 +260,162 @@ async def test_cowork_mcp_bearer_auth_enforcement():
             assert r_ok.status_code == 200
             assert len(r_ok.json()["result"]["tools"]) == 4
 
-        # Unset secret -> open for local dev
+        # Unset secret -> STILL 401 when no session cookie or valid Bearer token!
         with patch.object(settings, "sarvam_cowork_mcp_secret", "", create=True):
-            r_open = await client.post(
+            r_unauth = await client.post(
                 "/api/cowork/mcp",
                 json={"jsonrpc": "2.0", "id": 2, "method": "initialize"},
             )
-            assert r_open.status_code == 200
+            assert r_unauth.status_code == 401
+
+        # Authenticated session cookie -> 200 even when SARVAM_COWORK_MCP_SECRET is empty
+        await login_as_admin(client)
+        with patch.object(settings, "sarvam_cowork_mcp_secret", "", create=True):
+            r_cookie_ok = await client.post(
+                "/api/cowork/mcp",
+                json={"jsonrpc": "2.0", "id": 3, "method": "initialize"},
+            )
+            assert r_cookie_ok.status_code == 200
+            assert r_cookie_ok.json()["result"]["protocolVersion"] == "2024-11-05"
+
+
+@pytest.mark.asyncio
+async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
+    await _ensure_db_ready()
+    test_app = _get_test_app()
+    before_calls = await _count_cowork_telemetry()
+
+    transport = ASGITransport(app=test_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Unauthenticated calls rejected
+        assert (
+            await client.post(
+                "/api/cowork/sessions/fake-id/action",
+                json={"instruction": "Send brochure by email"},
+            )
+        ).status_code == 401
+        assert (await client.get("/api/cowork/sessions/fake-id/actions")).status_code == 401
+
+        await login_as_admin(client)
+
+        products = (await client.get("/api/products")).json()
+        assert products
+        sess_res = await client.post(
+            "/api/sessions",
+            json={
+                "product_id": products[0]["id"],
+                "language_style": "hinglish",
+                "difficulty": "medium",
+                "voice_strategy": "silent_dev",
+            },
+        )
+        assert sess_res.status_code == 200
+        sid = sess_res.json()["session_id"]
+
+        # Capture hidden buyer budget values so we can verify ZERO leak in LLM prompt & output
+        async with AsyncSessionLocal() as db:
+            sim_row = await db.get(SimulationSession, sid)
+            assert sim_row is not None
+            cust_row = await db.get(Customer, sim_row.customer_id)
+            assert cust_row is not None
+            ws = cust_row.world_state_json
+            secret_tokens = [
+                str(ws.get("truth", {}).get("true_budget")),
+                str(ws.get("price", {}).get("hard_budget_cap")),
+                str(ws.get("price", {}).get("current_reservation_price")),
+            ]
+            secret_tokens = [t for t in secret_tokens if t and t != "None"]
+            customer_id = cust_row.id
+
+        captured_prompts: list[str] = []
+
+        async def _fake_generate(system_prompt: str, messages: list[dict[str, str]], **kwargs):
+            captured_prompts.append(system_prompt + "\n" + json.dumps(messages))
+            return "", "local_rule_fallback", 1
+
+        with patch("app.engines.cowork_mcp.llm_router.generate", side_effect=_fake_generate):
+            # 1) Email action
+            r_email = await client.post(
+                f"/api/cowork/sessions/{sid}/action",
+                json={
+                    "instruction": "Send a concise pricing & overview email",
+                    "channel": "email",
+                    "recipient_email": "buyer@example.com",
+                },
+            )
+            assert r_email.status_code == 200
+            email_data = r_email.json()
+            assert email_data["channel"] == "email"
+            assert email_data["recipient_email"] == "buyer@example.com"
+            assert email_data["mailto_url"].startswith("mailto:buyer@example.com?")
+            assert email_data["whatsapp_url"] is None
+            assert email_data["ics_content"] is None
+            assert email_data["buyer_notified"] is True
+            assert email_data["provider"] == "local_rule_fallback"
+            assert email_data["summary_for_buyer"]
+
+            # 2) WhatsApp action (auto-inferred from instruction)
+            r_wa = await client.post(
+                f"/api/cowork/sessions/{sid}/action",
+                json={"instruction": "Send a quick WhatsApp message with product highlights"},
+            )
+            assert r_wa.status_code == 200
+            wa_data = r_wa.json()
+            assert wa_data["channel"] == "whatsapp"
+            assert wa_data["whatsapp_url"].startswith("https://wa.me/?text=")
+            assert wa_data["mailto_url"] is None
+            assert wa_data["buyer_notified"] is True
+
+            # 3) Calendar action (auto-inferred from instruction)
+            r_cal = await client.post(
+                f"/api/cowork/sessions/{sid}/action",
+                json={
+                    "instruction": "Schedule a calendar meeting invite for a demo tomorrow",
+                    "recipient_email": "buyer@example.com",
+                },
+            )
+            assert r_cal.status_code == 200
+            cal_data = r_cal.json()
+            assert cal_data["channel"] == "calendar"
+            assert "BEGIN:VCALENDAR" in cal_data["ics_content"]
+            assert "BEGIN:VEVENT" in cal_data["ics_content"]
+            assert "ATTENDEE" in cal_data["ics_content"]
+            assert cal_data["buyer_notified"] is True
+
+        # Verify ZERO hidden buyer secret values leaked into LLM prompts or drafted bodies
+        combined_text = "\n".join(captured_prompts) + "\n" + json.dumps([email_data, wa_data, cal_data])
+        assert "true_budget" not in combined_text
+        assert "hard_budget_cap" not in combined_text
+        assert "current_reservation_price" not in combined_text
+
+        # Verify ProactiveEvent persistence & live buyer claims_made_to_rep update
+        async with AsyncSessionLocal() as db:
+            events = (
+                await db.execute(
+                    select(ProactiveEvent).where(
+                        ProactiveEvent.customer_id == customer_id,
+                        ProactiveEvent.event_type.like("cowork_%"),
+                    )
+                )
+            ).scalars().all()
+            assert {e.event_type for e in events} == {
+                "cowork_email",
+                "cowork_whatsapp",
+                "cowork_calendar",
+            }
+            refreshed_cust = await db.get(Customer, customer_id)
+            claims = refreshed_cust.world_state_json.get("truth", {}).get("claims_made_to_rep", [])
+            assert len(claims) <= 12
+            assert any("sent you a email via Cowork" in c for c in claims)
+            assert any("sent you a whatsapp via Cowork" in c for c in claims)
+            assert any("sent you a calendar via Cowork" in c for c in claims)
+
+        # GET /api/cowork/sessions/{id}/actions lists all 3
+        r_list = await client.get(f"/api/cowork/sessions/{sid}/actions")
+        assert r_list.status_code == 200
+        listed = r_list.json()
+        assert len(listed) == 3
+        assert {item["channel"] for item in listed} == {"email", "whatsapp", "calendar"}
+
+    after_calls = await _count_cowork_telemetry()
+    assert after_calls - before_calls >= 3

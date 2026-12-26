@@ -15,7 +15,7 @@ from app.prompts.registry import COACHING_DEBRIEF_SYSTEM_TEMPLATE, PROMPT_SUITE_
 
 def test_calibration_profile_loads_with_real_benchmarks():
     profile = get_calibration_profile()
-    assert profile["profile_version"] == "1.0.0"
+    assert profile["profile_version"] == "2.0.0-large-scale-telephony"
     assert len(profile["dataset_sources"]) >= 3
     thresh = get_monologue_word_threshold()
     assert 50 <= thresh <= 85

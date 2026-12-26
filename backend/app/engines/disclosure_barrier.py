@@ -5,7 +5,7 @@ true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter th
 """
 
 import re
-from app.engines.calibration import get_friction_anchors
+from app.engines.calibration import get_friction_anchors, pick_turn_rhythm_directive
 from app.engines.languages import get_language_spec
 from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
 
@@ -112,7 +112,13 @@ def compile_disclosure_policy(
     if anchors:
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
-    communication_rules = f"{lang_directive} {len_directive}{anchor_cue}"
+    human_rhythm_directive = pick_turn_rhythm_directive(
+        turn_index=psych.conviction_flags.trainee_turns_completed,
+        emotion=psych.current_emotion,
+        verbosity=psych.verbosity,
+        language_style=psych.language_style,
+    )
+    communication_rules = f"{lang_directive} {len_directive} {human_rhythm_directive}{anchor_cue}"
     if is_cold_call_opening:
         communication_rules += (
             " UNSOLICITED COLD CALL: You did NOT request this call and do NOT know the caller's product until they tell you. "

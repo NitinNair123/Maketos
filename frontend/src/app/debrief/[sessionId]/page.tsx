@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  CoworkActionItem,
   DictatedNote,
   FollowUpArtifacts,
   LanguageKey,
@@ -16,13 +17,13 @@ import {
   TranslatedDebriefResponse,
   VoiceAgentHandoff,
   apiFetch,
-  callCoworkMcpTool,
   createBranchSession,
   createFollowUpSession,
   deleteSession,
   dictateDebriefNote,
+  executeCoworkAction,
   extractApiError,
-  fetchCoworkManifest,
+  fetchCoworkActions,
   fetchDebriefReport,
   fetchSamvaadBlueprint,
   fetchSessionState,
@@ -307,26 +308,34 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [samvaadSummary, setSamvaadSummary] = useState<string | null>(null);
   const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
   const [coworkLoading, setCoworkLoading] = useState<boolean>(false);
-  const [coworkSummary, setCoworkSummary] = useState<string | null>(null);
-  const [coworkCopied, setCoworkCopied] = useState<boolean>(false);
+  const [coworkError, setCoworkError] = useState<string | null>(null);
+  const [coworkActions, setCoworkActions] = useState<CoworkActionItem[]>([]);
+  const [coworkInstruction, setCoworkInstruction] = useState<string>("");
+  const [coworkChannel, setCoworkChannel] = useState<"auto" | "email" | "whatsapp" | "calendar">("email");
+  const [coworkRecipientEmail, setCoworkRecipientEmail] = useState<string>("");
+  const [copiedCoworkActionId, setCopiedCoworkActionId] = useState<string | null>(null);
   const noteRecorderRef = useRef<MediaRecorder | null>(null);
 
-  async function handleTestCoworkFollowup() {
+  async function handleExecuteCoworkAction(
+    instructionOverride?: string,
+    channelOverride?: "auto" | "email" | "whatsapp" | "calendar"
+  ) {
+    const instr = (instructionOverride ?? coworkInstruction).trim();
+    if (!instr || coworkLoading) return;
     setCoworkLoading(true);
+    setCoworkError(null);
     try {
-      const res = await callCoworkMcpTool("get_followup_recap");
-      if (res.error) {
-        setCoworkSummary(`MCP Error (${res.error.code}): ${res.error.message}`);
-      } else {
-        const structured = res.result?.structuredContent;
-        const textBlock = res.result?.content?.[0]?.text;
-        const recap =
-          (structured?.whatsapp_recap as string | undefined) ||
-          (structured?.email_subject as string | undefined) ||
-          textBlock ||
-          "Cowork MCP get_followup_recap responded OK.";
-        setCoworkSummary(recap);
+      const res = await executeCoworkAction(sessionId, {
+        instruction: instr,
+        channel: channelOverride ?? coworkChannel,
+        recipient_email: coworkRecipientEmail.trim() || null,
+      });
+      if (Array.isArray(res.actions) && res.actions.length > 0) {
+        setCoworkActions(res.actions);
+      } else if (res.action?.id) {
+        setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
       }
+      if (!instructionOverride) setCoworkInstruction("");
       setReport((prev) =>
         prev
           ? {
@@ -338,23 +347,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           : prev
       );
     } catch (err) {
-      setCoworkSummary(err instanceof Error ? err.message : "Could not call Cowork MCP");
-    } finally {
-      setCoworkLoading(false);
-    }
-  }
-
-  async function handleCopyCoworkMcpUrl() {
-    setCoworkLoading(true);
-    try {
-      const manifest = await fetchCoworkManifest().catch(() => null);
-      const base = API_BASE || (typeof window !== "undefined" ? window.location.origin : "");
-      const url = manifest?.mcp_url || `${base}/api/cowork/mcp`;
-      await navigator.clipboard.writeText(url);
-      setCoworkCopied(true);
-      setTimeout(() => setCoworkCopied(false), 1800);
-    } catch (err) {
-      setCoworkSummary(err instanceof Error ? err.message : "Could not copy Cowork MCP URL");
+      setCoworkError(err instanceof Error ? err.message : "Could not run Cowork action");
     } finally {
       setCoworkLoading(false);
     }
@@ -519,13 +512,15 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
     setError(null);
     setIsActiveSessionError(false);
     try {
-      const [data, sessionState] = await Promise.all([
+      const [data, sessionState, actionsRes] = await Promise.all([
         fetchDebriefReport<DebriefData>(sessionId),
         fetchSessionState(sessionId).catch(() => null),
+        fetchCoworkActions(sessionId).catch(() => ({ actions: [] })),
       ]);
       if (isStale()) return;
       setReport(data);
       if (sessionState) setSessionDetails(sessionState);
+      if (Array.isArray(actionsRes?.actions)) setCoworkActions(actionsRes.actions);
     } catch (e) {
       if (isStale()) return;
       const status = (e as { status?: number })?.status;
@@ -1071,11 +1066,23 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           onPlaySpokenCoachDebrief={() => void handlePlaySpokenCoachDebrief()}
           onTestSamvaadTool={() => void handleTestSamvaadTool()}
           onCopySamvaadBlueprint={() => void handleCopySamvaadBlueprint()}
+          prospectFirstName={prospectFirstName}
           coworkLoading={coworkLoading}
-          coworkSummary={coworkSummary}
-          coworkCopied={coworkCopied}
-          onTestCoworkFollowup={() => void handleTestCoworkFollowup()}
-          onCopyCoworkMcpUrl={() => void handleCopyCoworkMcpUrl()}
+          coworkError={coworkError}
+          coworkActions={coworkActions}
+          coworkInstruction={coworkInstruction}
+          onCoworkInstructionChange={setCoworkInstruction}
+          coworkChannel={coworkChannel}
+          onCoworkChannelChange={setCoworkChannel}
+          coworkRecipientEmail={coworkRecipientEmail}
+          onCoworkRecipientEmailChange={setCoworkRecipientEmail}
+          copiedCoworkActionId={copiedCoworkActionId}
+          onCopyCoworkAction={(id, text) => {
+            void navigator.clipboard.writeText(text);
+            setCopiedCoworkActionId(id);
+            setTimeout(() => setCopiedCoworkActionId(null), 1500);
+          }}
+          onExecuteCoworkAction={(instr, ch) => void handleExecuteCoworkAction(instr, ch)}
         />
 
         {/* Actionable Follow-Up & Next Drill */}

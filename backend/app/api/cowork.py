@@ -1,15 +1,27 @@
-"""Sarvam Cowork Remote MCP (JSON-RPC 2.0) API Router."""
+"""Sarvam Cowork Remote MCP (JSON-RPC 2.0) & Private Client Actions API Router."""
 
 from __future__ import annotations
 
+import copy
 import json
-from typing import Any
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
-from app.auth import get_current_user
+from app.api.sessions_runtime import _get_owned_session, _get_session_lock
+from app.auth import (
+    _check_csrf_origin,
+    decode_access_token,
+    get_current_user,
+    is_admin_user,
+)
+from app.config import settings
 from app.database import get_db
 from app.engines.cowork_mcp import (
     MCP_PROTOCOL_VERSION,
@@ -17,13 +29,45 @@ from app.engines.cowork_mcp import (
     MCP_TOOLS,
     MCP_TOOL_NAMES,
     build_cowork_manifest,
+    draft_cowork_client_action,
     verify_cowork_auth,
 )
 from app.engines.skill_progression import compute_skill_summary
-from app.models.entities import CoachingDebrief, Customer, Product, SimulationSession, User
+from app.models.entities import (
+    CoachingDebrief,
+    Customer,
+    ProactiveEvent,
+    Product,
+    SessionTurn,
+    SimulationSession,
+    User,
+)
 from app.voice.router import log_credit_usage
 
 router = APIRouter(prefix="/api/cowork", tags=["cowork"])
+
+
+class CoworkActionRequest(BaseModel):
+    instruction: str = Field(..., min_length=1, max_length=500)
+    channel: Literal["auto", "email", "whatsapp", "calendar"] = "auto"
+    recipient_email: str | None = Field(default=None, max_length=255)
+
+
+async def _resolve_cookie_user(request: Request, db: AsyncSession) -> User | None:
+    """Resolve authenticated PitchCraft user solely from the session cookie (returns None if missing/invalid)."""
+    cookie_token = request.cookies.get(settings.cookie_name)
+    if not cookie_token:
+        return None
+    payload = decode_access_token(cookie_token)
+    if not payload:
+        return None
+    user = await db.get(User, str(payload["sub"]))
+    if not user or not user.is_active:
+        return None
+    if int(user.token_version or 1) != int(payload.get("tv", -1)):
+        return None
+    _check_csrf_origin(request)
+    return user
 
 
 def _jsonrpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -81,10 +125,16 @@ async def _run_mcp_tool(
     db: AsyncSession,
     tool_name: str,
     arguments: dict[str, Any],
+    scoped_user: User | None = None,
 ) -> tuple[dict[str, Any], str | None]:
-    req_user_id = arguments.get("user_id") if isinstance(arguments.get("user_id"), str) else None
+    is_non_admin_cookie = scoped_user is not None and not is_admin_user(scoped_user)
+    if is_non_admin_cookie:
+        req_user_id: str | None = scoped_user.id
+        resolved_user_id: str | None = scoped_user.id
+    else:
+        req_user_id = arguments.get("user_id") if isinstance(arguments.get("user_id"), str) else None
+        resolved_user_id = await _resolve_user_id(db, req_user_id)
     req_session_id = arguments.get("session_id") if isinstance(arguments.get("session_id"), str) else None
-    resolved_user_id = await _resolve_user_id(db, req_user_id)
 
     if tool_name == "get_skill_mastery":
         if not resolved_user_id:
@@ -237,10 +287,18 @@ async def cowork_mcp_rpc(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """JSON-RPC 2.0 Remote MCP endpoint for Sarvam Cowork Agents."""
+    """JSON-RPC 2.0 Remote MCP endpoint for Sarvam Cowork Agents.
+
+    Requires EITHER a valid PitchCraft session cookie OR a valid Bearer token
+    matching SARVAM_COWORK_MCP_SECRET. Never allows unauthenticated public access.
+    """
     auth_header = request.headers.get("Authorization")
-    if not verify_cowork_auth(auth_header):
-        raise HTTPException(status_code=401, detail="Invalid or missing Cowork MCP bearer token.")
+    bearer_valid = verify_cowork_auth(auth_header)
+    cookie_user: User | None = None
+    if not bearer_valid:
+        cookie_user = await _resolve_cookie_user(request, db)
+    if not bearer_valid and cookie_user is None:
+        raise HTTPException(status_code=401, detail="Authentication required for Cowork MCP")
 
     try:
         payload = await request.json()
@@ -261,7 +319,7 @@ async def cowork_mcp_rpc(
             unit_type="cowork_mcp_calls",
             units_used=1,
             session_id=None,
-            user_id=None,
+            user_id=cookie_user.id if cookie_user else None,
         )
         await db.commit()
         return _jsonrpc_result(
@@ -280,7 +338,7 @@ async def cowork_mcp_rpc(
             unit_type="cowork_mcp_calls",
             units_used=1,
             session_id=None,
-            user_id=None,
+            user_id=cookie_user.id if cookie_user else None,
         )
         await db.commit()
         return _jsonrpc_result(req_id, {"tools": MCP_TOOLS})
@@ -291,14 +349,16 @@ async def cowork_mcp_rpc(
         if tool_name not in MCP_TOOL_NAMES:
             return _jsonrpc_error(req_id, -32602, f"Unknown tool: {tool_name}")
 
-        data, telemetry_user_id = await _run_mcp_tool(db, tool_name, arguments)
+        data, telemetry_user_id = await _run_mcp_tool(
+            db, tool_name, arguments, scoped_user=cookie_user
+        )
         await log_credit_usage(
             db=db,
             provider="sarvam",
             unit_type="cowork_mcp_calls",
             units_used=1,
             session_id=data.get("session_id") if isinstance(data, dict) else None,
-            user_id=telemetry_user_id,
+            user_id=cookie_user.id if cookie_user else telemetry_user_id,
         )
         await db.commit()
         return _jsonrpc_result(
@@ -310,3 +370,143 @@ async def cowork_mcp_rpc(
         )
 
     return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
+
+
+@router.post("/sessions/{session_id}/action")
+async def create_cowork_session_action(
+    session_id: str,
+    body: CoworkActionRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Draft, persist, and optionally notify the active AI buyer of a Cowork client action."""
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    customer = await db.get(Customer, sim_session.customer_id)
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found for session")
+    product = await db.get(Product, sim_session.product_id)
+
+    turns_res = await db.execute(
+        select(SessionTurn)
+        .where(SessionTurn.session_id == sim_session.id)
+        .order_by(SessionTurn.turn_index.desc())
+        .limit(8)
+    )
+    recent_turns = list(reversed(list(turns_res.scalars().all())))
+    recent_transcript = [
+        {"speaker": t.speaker, "transcript": t.transcript} for t in recent_turns
+    ]
+
+    raw_ws = customer.world_state_json if isinstance(customer.world_state_json, dict) else {}
+    identity = raw_ws.get("identity") if isinstance(raw_ws.get("identity"), dict) else {}
+    recipient_name = str(identity.get("full_name") or customer.full_name or "Prospect").strip()
+    recipient_profession = str(identity.get("profession") or "").strip() or None
+    recipient_city = str(identity.get("city") or "").strip() or None
+
+    draft = await draft_cowork_client_action(
+        instruction=body.instruction,
+        channel=body.channel,
+        recipient_name=recipient_name,
+        recipient_email=body.recipient_email,
+        recipient_profession=recipient_profession,
+        recipient_city=recipient_city,
+        product_name=product.name if product else "the offer",
+        product_price=product.selling_price if product else None,
+        product_currency=product.currency if product else "INR",
+        product_summary=product.short_description if product else "",
+        product_verified_facts=product.verified_facts_json if product else None,
+        recent_transcript=recent_transcript,
+    )
+
+    resolved_channel = draft["channel"]
+    action_id = str(uuid.uuid4())
+    now_dt = datetime.now(timezone.utc)
+    created_at = now_dt.isoformat()
+    buyer_notified = False
+
+    async with _get_session_lock(session_id):
+        await db.refresh(sim_session)
+        await db.refresh(customer)
+        if sim_session.status == "active" and isinstance(customer.world_state_json, dict):
+            ws_copy = copy.deepcopy(customer.world_state_json)
+            truth = ws_copy.setdefault("truth", {})
+            claims = list(truth.get("claims_made_to_rep") or [])
+            claims.append(
+                f"Salesperson just sent you a {resolved_channel} via Cowork: {draft['summary_for_buyer']}"
+            )
+            truth["claims_made_to_rep"] = claims[-12:]
+            customer.world_state_json = ws_copy
+            flag_modified(customer, "world_state_json")
+            buyer_notified = True
+
+        action_payload = {
+            "id": action_id,
+            "channel": resolved_channel,
+            "recipient_name": draft["recipient_name"],
+            "recipient_email": draft["recipient_email"],
+            "subject": draft["subject"],
+            "body": draft["body"],
+            "summary_for_buyer": draft["summary_for_buyer"],
+            "mailto_url": draft["mailto_url"],
+            "whatsapp_url": draft["whatsapp_url"],
+            "ics_content": draft["ics_content"],
+            "provider": draft["provider"],
+            "buyer_notified": buyer_notified,
+            "created_at": created_at,
+        }
+
+        db.add(
+            ProactiveEvent(
+                id=action_id,
+                customer_id=sim_session.customer_id,
+                event_type=f"cowork_{resolved_channel}",
+                channel_type=resolved_channel,
+                message_payload=json.dumps(action_payload, ensure_ascii=False),
+                trigger_at=now_dt,
+                is_consumed=buyer_notified,
+            )
+        )
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="cowork_mcp_calls",
+            units_used=1,
+            session_id=sim_session.id,
+            user_id=current_user.id,
+        )
+        await db.commit()
+    return action_payload
+
+
+@router.get("/sessions/{session_id}/actions")
+async def list_cowork_session_actions(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """List saved Cowork actions (ProactiveEvent cowork_*) for a session's customer."""
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    rows = (
+        await db.execute(
+            select(ProactiveEvent)
+            .where(
+                ProactiveEvent.customer_id == sim_session.customer_id,
+                ProactiveEvent.event_type.like("cowork_%"),
+            )
+            .order_by(ProactiveEvent.trigger_at.desc())
+        )
+    ).scalars().all()
+
+    actions: list[dict[str, Any]] = []
+    for ev in rows:
+        try:
+            payload = json.loads(ev.message_payload) if ev.message_payload else {}
+            if not isinstance(payload, dict):
+                payload = {}
+        except Exception:
+            payload = {}
+        payload.setdefault("id", ev.id)
+        payload.setdefault("channel", ev.channel_type)
+        payload.setdefault("created_at", ev.trigger_at.isoformat() if ev.trigger_at else None)
+        actions.append(payload)
+    return actions
