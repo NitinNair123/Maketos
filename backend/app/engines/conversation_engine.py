@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from app.config import settings
+from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
@@ -79,6 +80,43 @@ _POLITE_EXIT_HIST_RE = re.compile(
     r"won't\s+push\s+you|completely\s+understand\s+if\s+you\s+stay)\b",
     re.I,
 )
+
+# Buffer only explicit callback proposals, so an accepted time can be spoken
+# without emitting a contradictory new sales objection first.
+_CALLBACK_OFFER_RE = re.compile(r"\b(?:call\s+(?:you\s+)?back|callback|call\s+(?:you\s+)?(?:tomorrow|later|next\s+week)|(?:tomorrow|later|next\s+week).{0,45}\bcall|(?:call|callback).{0,45}\b(?:tomorrow|later|next\s+week|\d{1,2}\s*(?:am|pm)))\b", re.I)
+_CALLBACK_ACCEPT_RE = re.compile(r"\b(?:works(?:\s+for\s+me)?|(?:that|it|tomorrow|\d{1,2}(?:\s*(?:am|pm))?)\s+is\s+(?:fine|good|okay|ok)|(?:yes|yeah|sure|okay|ok|fine)[,!. ]+(?:call|tomorrow|that|see|speak))\b", re.I)
+_CALLBACK_NEGATIVE_RE = re.compile(r"\b(?:does(?:n't| not) work|won't work|not (?:good|okay|ok|fine|available)|can't|cannot|no,?)\b", re.I)
+_SALES_QUESTION_RE = re.compile(r"\b(?:fee|price|pricing|cost|discount|product|program|course|offer|refund|features|company)\b", re.I)
+
+
+def is_callback_offer(rep_text: str, language: str = "english") -> bool:
+    return bool(_CALLBACK_OFFER_RE.search(rep_text or "")) or has_native_callback_offer(rep_text, language)
+
+
+def finish_accepted_callback(rep_text: str, reply: str, language: str = "english") -> str:
+    """Keep the buyer's acceptance; suppress only a trailing sales question.
+
+    Rejections, counteroffers, and conditions are left to the model. This does
+    not schedule anything or end the call on the user's behalf.
+    """
+    if not is_callback_offer(rep_text, language):
+        return reply
+    if language != "english":
+        reply = trim_native_callback_question(reply, language)
+    match = _CALLBACK_ACCEPT_RE.search(reply or "")
+    if not match or _CALLBACK_NEGATIVE_RE.search(reply):
+        return reply
+    tail = reply[match.end():]
+    if "?" not in tail or not _SALES_QUESTION_RE.search(tail):
+        return reply
+    # Only cut an obvious transition after the explicit acceptance; preserve
+    # other conditions and scheduling details rather than fabricating consent.
+    split = re.search(r"\s*(?:[,;—-]\s*)?(?:but|however)\b|(?<=[.!])\s+", tail, re.I)
+    next_clause = re.split(r"[.!।]", tail[split.end():], maxsplit=1)[0] if split else ""
+    if not split or "?" not in next_clause or not _SALES_QUESTION_RE.search(next_clause):
+        return reply
+    accepted = (reply[:match.end()] + tail[:split.start()]).rstrip(" ,;—-.")
+    return accepted + "."
 
 
 def _normalize_for_repeat(text: str) -> str:
@@ -442,7 +480,7 @@ async def run_fast_speaking_turn(
         temperature=0.78,
         session_affinity=session_affinity,
     )
-    reply = _clean_spoken_reply(raw_reply, state)
+    reply = _clean_spoken_reply(finish_accepted_callback(rep_transcript, raw_reply, state.psych.language_style), state)
     _record_spoken_budget_claim(state, reply)
     state = apply_customer_disconnect_if_spoken(state, reply, sync_signals)
 

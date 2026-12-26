@@ -53,6 +53,8 @@ from app.engines.conversation_engine import (
     _record_spoken_budget_claim,
     apply_customer_disconnect_if_spoken,
     evaluate_rubric_delta,
+    finish_accepted_callback,
+    is_callback_offer,
     prepare_fast_speaking_turn,
     run_fast_speaking_turn,
     run_slow_rubric_update,
@@ -773,7 +775,7 @@ async def process_conversation_turn(
             "llm_provider": fast_res.llm_provider,
             "is_fallback": is_fallback,
             "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
-            "coach_whisper": compute_coach_whisper(world_state, next_idx + 1),
+            "coach_whisper": compute_coach_whisper(world_state, next_idx + 1, [*history, {"role": "assistant", "content": fast_res.customer_reply}]),
             "customer_interrupted_trainee": customer_interrupted_trainee,
             "doc_verification_status": doc_verification_status,
             "doc_verification_detail": doc_verification_detail,
@@ -1228,11 +1230,14 @@ async def process_conversation_turn_stream(
             )
         )
         try:
+            callback_buffer = is_callback_offer(rep_text, world_state.psych.language_style)
             async for delta, prov in token_stream:
                 provider_used = prov
                 if leak_aborted:
                     break
                 raw_parts.append(delta)
+                if callback_buffer:
+                    continue
                 yield _sse_event("text_delta", {"delta": delta})
 
                 for flushed in chunker.feed(delta):
@@ -1244,6 +1249,12 @@ async def process_conversation_turn_stream(
                     evt = await pending_tts_tasks.pop(0)
                     if evt:
                         yield evt
+
+            if callback_buffer and not leak_aborted:
+                callback_reply = finish_accepted_callback(rep_text, "".join(raw_parts), world_state.psych.language_style)
+                yield _sse_event("text_delta", {"delta": callback_reply})
+                for flushed in chunker.feed(callback_reply):
+                    _schedule_chunk(flushed)
 
             if not leak_aborted:
                 trailing = chunker.flush()
@@ -1417,7 +1428,7 @@ async def process_conversation_turn_stream(
                     "pinned_voice_id": final_state.pinned_voice.voice_id,
                 },
                 "live_mood_indicator": final_state.psych.current_emotion.replace("_", " "),
-                "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx),
+                "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx, [*history, {"role": "assistant", "content": final_reply}]),
                 "customer_interrupted_trainee": customer_interrupted_trainee,
                 "doc_verification_status": doc_verification_status,
                 "doc_verification_detail": doc_verification_detail,
