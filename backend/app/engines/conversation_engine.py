@@ -11,6 +11,7 @@ from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
 from app.engines.pricing_decision import evaluate_pricing_and_gates
 from app.engines.prism_evaluator import evaluate_turn_with_prism
 from app.engines.rubric_scorer import apply_bounded_rubric_update, heuristic_rubric_fallback
+from app.engines.situational_context import recent_buyer_situation, situation_prompt
 from app.models.domain import CustomerWorldState
 from app.prompts.registry import RUBRIC_JUDGE_SYSTEM_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
 
@@ -86,7 +87,7 @@ _POLITE_EXIT_HIST_RE = re.compile(
 _CALLBACK_OFFER_RE = re.compile(r"\b(?:call\s+(?:you\s+)?back|callback|call\s+(?:you\s+)?(?:tomorrow|later|next\s+week)|(?:tomorrow|later|next\s+week).{0,45}\bcall|(?:call|callback).{0,45}\b(?:tomorrow|later|next\s+week|\d{1,2}\s*(?:am|pm)))\b", re.I)
 _CALLBACK_ACCEPT_RE = re.compile(r"\b(?:works(?:\s+for\s+me)?|(?:that|it|tomorrow|\d{1,2}(?:\s*(?:am|pm))?)\s+is\s+(?:fine|good|okay|ok)|(?:yes|yeah|sure|okay|ok|fine)[,!. ]+(?:call|tomorrow|that|see|speak))\b", re.I)
 _CALLBACK_NEGATIVE_RE = re.compile(r"\b(?:does(?:n't| not) work|won't work|not (?:good|okay|ok|fine|available)|can't|cannot|no,?)\b", re.I)
-_SALES_QUESTION_RE = re.compile(r"\b(?:fee|price|pricing|cost|discount|product|program|course|offer|refund|features|company)\b", re.I)
+_SALES_QUESTION_RE = re.compile(r"\b(?:fee|price|pricing|cost|discount|product|program|course|offer|refund|features|company|pitch)\b", re.I)
 
 
 def is_callback_offer(rep_text: str, language: str = "english") -> bool:
@@ -440,6 +441,9 @@ def prepare_fast_speaking_turn(
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
+    context_instruction = situation_prompt(recent_buyer_situation(conversation_history))
+    if context_instruction:
+        system_prompt += "\n\n=== RECENT BUYER CIRCUMSTANCES ===\n" + context_instruction
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]
     return state, sync_signals, system_prompt, recent_msgs
 

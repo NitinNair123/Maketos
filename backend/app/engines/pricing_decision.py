@@ -44,6 +44,8 @@ def evaluate_pricing_and_gates(
     truth = state.truth
     psych = state.psych
     authority = state.authority
+    initial_trust, initial_patience = psych.trust_score, psych.patience_score
+    previous_emotion = psych.current_emotion
 
     # Preserve already-finalized terminal outcomes (prevents slow rubric re-eval from regressing purchased/disqualified!)
     if psych.deal_outcome in TERMINAL_OUTCOMES:
@@ -231,4 +233,23 @@ def evaluate_pricing_and_gates(
     psych.current_emotion = derive_emotion_from_psych(
         psych.trust_score, psych.patience_score, psych.perceived_value_score, psych.initial_mood
     )
+    # A low initial trust score is not itself a new offense. Preserve a guarded
+    # opening through a neutral first exchange, while retaining real penalties,
+    # inherently hostile personas, and low-patience reactions.
+    if (
+        previous_emotion in ("guarded", "guarded_but_listening")
+        and psych.current_emotion == "suspicious_and_defensive"
+        and psych.conviction_flags.trainee_turns_completed <= 1
+        and psych.archetype_key != "hostile_cold_call"
+        and psych.trust_score >= initial_trust
+        and psych.patience_score >= initial_patience
+        and not signals.asked_to_close
+        and not signals.interrupted_customer
+        and signals.offered_price is None
+        and not signals.off_topic_or_trolling
+        and not signals.admitted_time_wasting
+        and not signals.severe_disrespect_or_spam_push
+        and not signals.consecutive_repeat_count
+    ):
+        psych.current_emotion = "guarded_but_listening"
     return state

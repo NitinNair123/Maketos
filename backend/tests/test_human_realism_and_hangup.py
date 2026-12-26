@@ -14,6 +14,7 @@ from app.engines.offer_parser import SyncTurnSignals, parse_sync_turn_signals
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.engines.pricing_decision import evaluate_pricing_and_gates
 from app.engines.skill_progression import compute_coach_whisper
+from app.engines.situational_context import recent_buyer_situation
 
 
 def _make_state(archetype_key: str = "quality_skeptic"):
@@ -49,9 +50,60 @@ def test_speaker_receives_consistency_and_situation_guidance():
     assert history[0]["content"] == "I'm driving right now."
 
 
+def test_buyer_situation_guides_speaker_and_coach_then_expires():
+    state = _make_state()
+    history = [
+        {"role": "user", "content": "I'm driving right now"},
+        {"role": "assistant", "content": "I'm in the middle of dropping my daughter at school."},
+        {"role": "user", "content": "I can call back later."},
+    ]
+    _, _, prompt, _ = prepare_fast_speaking_turn(state, history, "Would tomorrow work?")
+    assert "You recently said you are occupied" in prompt
+    assert "callback" in compute_coach_whisper(state, 3, history)
+    assert recent_buyer_situation([{"role": "user", "content": "I'm driving right now"}]) is None
+    history.append({"role": "assistant", "content": "I'm free now."})
+    assert recent_buyer_situation(history) is None
+
+
+def test_between_meetings_is_brief_buyer_context():
+    history = [{"role": "assistant", "content": "I'm between meetings right now. Make it quick."}]
+    assert recent_buyer_situation(history) == "occupied"
+    assert "callback" in compute_coach_whisper(_make_state(), 1, history)
+    assert recent_buyer_situation([{"role": "assistant", "content": "I'm in the middle of a standup."}]) == "occupied"
+    assert recent_buyer_situation([{"role": "assistant", "content": "I'm standing up now."}]) is None
+    history = [{"role": "assistant", "content": "I'm driving right now"}] + [
+        {"role": "assistant", "content": "Go ahead."} for _ in range(3)
+    ]
+    assert recent_buyer_situation(history) is None
+
+
+def test_neutral_opening_does_not_create_new_suspicion_but_pressure_does():
+    state = _make_state()
+    state.psych.current_emotion = "guarded"
+    state.psych.trust_score = 20
+    state.psych.patience_score = 65
+    state.psych.archetype_key = "quality_skeptic"
+    signals = parse_sync_turn_signals("Hello, may I briefly explain why I called?", 25000)
+    result = evaluate_pricing_and_gates(state, signals)
+    assert result.psych.current_emotion == "guarded_but_listening"
+    assert result.psych.trust_score == 20
+    assert result.psych.patience_score == 65
+
+    pressured = _make_state()
+    pressured.psych.current_emotion = "guarded"
+    pressured.psych.trust_score = 20
+    pressured.psych.patience_score = 65
+    pressured.psych.archetype_key = "quality_skeptic"
+    signals = parse_sync_turn_signals("No no, listen to me, just buy now!", 25000, interrupted_customer=True)
+    result = evaluate_pricing_and_gates(pressured, signals)
+    assert result.psych.current_emotion != "guarded_but_listening"
+    assert result.psych.patience_score < 65
+
+
 @pytest.mark.parametrize("reply, expected", [
     ("Tomorrow at 6 pm works, but what's the actual fee?", "Tomorrow at 6 pm works."),
     ("Tomorrow at 6 pm works. What is the price?", "Tomorrow at 6 pm works."),
+    ("Tomorrow at 6 pm works, but tell me the actual pitch right now— is this for my daughter in Class 12?", "Tomorrow at 6 pm works."),
     ("Tomorrow at 6 pm doesn't work, but what is the price?", "Tomorrow at 6 pm doesn't work, but what is the price?"),
     ("Tomorrow at 6 pm works, but only for ten minutes.", "Tomorrow at 6 pm works, but only for ten minutes."),
     ("Tomorrow at 6 pm works, but can we make it 6:30?", "Tomorrow at 6 pm works, but can we make it 6:30?"),
