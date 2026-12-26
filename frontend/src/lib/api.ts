@@ -1075,6 +1075,64 @@ export async function fetchCoworkActions(
   return { actions: Array.isArray(data?.actions) ? (data.actions as CoworkActionItem[]) : [] };
 }
 
+export interface VaultDocItem {
+  filename: string;
+  title: string;
+  category: string;
+  size_bytes: number;
+  preview: string;
+}
+
+export interface CoworkVoiceCommandResponse {
+  transcript: string;
+  command: string;
+  matched_docs: Array<{ filename: string; title: string; category: string; score: number }>;
+  shared_rag_docs: SessionDocumentItem[];
+  action: CoworkActionItem;
+  buyer_notified: boolean;
+}
+
+export async function fetchCoworkVaultDocs(): Promise<{ docs: VaultDocItem[] }> {
+  const res = await apiFetch(`${API_BASE}/api/cowork/vault/docs`, { cache: "no-store" });
+  if (!res.ok) {
+    if (res.status === 404) return { docs: [] };
+    await throwApiError(res, "Failed to load Cowork vault documents");
+  }
+  const data = await res.json();
+  return { docs: Array.isArray(data?.docs) ? (data.docs as VaultDocItem[]) : [] };
+}
+
+export async function sendCoworkVoiceCommand(
+  sessionId: string,
+  opts: {
+    transcript?: string;
+    audioBlob?: Blob;
+    filename?: string;
+    channel?: "auto" | "email" | "whatsapp" | "calendar";
+    recipient_email?: string | null;
+  }
+): Promise<CoworkVoiceCommandResponse> {
+  const form = new FormData();
+  if (opts.transcript) form.append("transcript", opts.transcript);
+  if (opts.filename) form.append("filename", opts.filename);
+  form.append("channel", opts.channel ?? "auto");
+  if (opts.recipient_email) form.append("recipient_email", opts.recipient_email);
+  if (opts.audioBlob) {
+    const mime = (opts.audioBlob.type || "").toLowerCase();
+    const ext = mime.includes("mp4") ? "mp4" : mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : "webm";
+    form.append("audio_file", opts.audioBlob, `cowork.${ext}`);
+  }
+  const res = await apiFetch(
+    `${API_BASE}/api/cowork/sessions/${encodeURIComponent(sessionId)}/voice-command`,
+    {
+      method: "POST",
+      body: form,
+    }
+  );
+  if (!res.ok) await throwApiError(res, "Cowork voice command failed");
+  return res.json();
+}
+
 export async function callCoworkMcpTool(
   toolName:
     | "get_skill_mastery"

@@ -12,13 +12,16 @@ import {
   RelationshipMemoryEntry,
   SessionDocumentItem,
   SessionTurnRecord,
+  VaultDocItem,
   apiFetch,
   endSession,
   executeCoworkAction,
   extractApiError,
   fetchCoworkActions,
+  fetchCoworkVaultDocs,
   fetchSessionDocuments,
   fetchSessionState,
+  sendCoworkVoiceCommand,
   speculateTurn,
   uploadSessionDocument,
 } from "@/lib/api";
@@ -216,6 +219,160 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [coworkSending, setCoworkSending] = useState<boolean>(false);
   const [coworkError, setCoworkError] = useState<string | null>(null);
   const [copiedCoworkActionId, setCopiedCoworkActionId] = useState<string | null>(null);
+  const [vaultDocs, setVaultDocs] = useState<VaultDocItem[]>([]);
+  const [coworkListening, setCoworkListening] = useState<boolean>(false);
+  const [coworkToast, setCoworkToast] = useState<string | null>(null);
+  const coworkRecorderRef = useRef<MediaRecorder | null>(null);
+  const coworkStreamRef = useRef<MediaStream | null>(null);
+  const coworkChunksRef = useRef<Blob[]>([]);
+  const coworkSpeechRef = useRef<BrowserSpeechHandle | null>(null);
+  const coworkListeningRef = useRef<boolean>(false);
+
+  const submitCoworkVoiceResult = useCallback(
+    async (payload: { transcript?: string; audioBlob?: Blob; filename?: string }) => {
+      setCoworkSending(true);
+      setCoworkError(null);
+      setCoworkToast(null);
+      try {
+        const res = await sendCoworkVoiceCommand(sessionId, {
+          ...payload,
+          channel: "auto",
+          recipient_email: coworkRecipientEmail.trim() || null,
+        });
+        if (Array.isArray(res.shared_rag_docs) && res.shared_rag_docs.length > 0) {
+          setSharedDocs((prev) => {
+            const seen = new Set(prev.map((d) => d.filename));
+            return [...res.shared_rag_docs.filter((d) => !seen.has(d.filename)), ...prev];
+          });
+        }
+        if (res.action?.id) {
+          setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
+        }
+        const docName = res.matched_docs?.[0]?.filename || "document";
+        setCoworkToast(
+          `Cowork shared "${docName}"${res.buyer_notified ? " — RAG active & buyer notified" : ""}`
+        );
+        setTimeout(() => setCoworkToast(null), 5000);
+      } catch (err) {
+        setCoworkError(err instanceof Error ? err.message : "Cowork voice command failed.");
+      } finally {
+        setCoworkSending(false);
+      }
+    },
+    [sessionId, coworkRecipientEmail]
+  );
+
+  const stopCoworkListening = useCallback(() => {
+    coworkListeningRef.current = false;
+    setCoworkListening(false);
+    if (coworkSpeechRef.current) {
+      try {
+        coworkSpeechRef.current.stop();
+      } catch {
+        // ignore
+      }
+      coworkSpeechRef.current = null;
+    }
+    if (coworkRecorderRef.current && coworkRecorderRef.current.state !== "inactive") {
+      try {
+        coworkRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (coworkStreamRef.current) {
+      coworkStreamRef.current.getTracks().forEach((t) => t.stop());
+      coworkStreamRef.current = null;
+    }
+  }, []);
+
+  const toggleHeyCowork = useCallback(async () => {
+    if (coworkSending || callEnded) return;
+    if (coworkListeningRef.current) {
+      stopCoworkListening();
+      return;
+    }
+    // Stop playing audio locally without triggering a customer interruption penalty
+    playVoiceGenRef.current += 1;
+    playerRef.current.stop();
+    setIsAiSpeaking(false);
+    setCoworkError(null);
+    setCoworkToast(null);
+    coworkListeningRef.current = true;
+    setCoworkListening(true);
+
+    if (sttCaptureMode === "browser_free") {
+      let latest = "";
+      coworkSpeechRef.current = startBrowserSpeechCapture(
+        pinnedVoice?.language_code || "en-IN",
+        (txt) => {
+          latest = txt;
+        },
+        (finalTxt) => {
+          const spoken = (finalTxt || latest).trim();
+          coworkListeningRef.current = false;
+          setCoworkListening(false);
+          coworkSpeechRef.current = null;
+          if (spoken) {
+            void submitCoworkVoiceResult({ transcript: spoken });
+          } else {
+            setCoworkError("Didn't catch a Cowork command. Try: 'Hey Cowork, share the pricing doc'.");
+          }
+        },
+        (msg) => {
+          coworkListeningRef.current = false;
+          setCoworkListening(false);
+          coworkSpeechRef.current = null;
+          setCoworkError(msg);
+        }
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!coworkListeningRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      coworkStreamRef.current = stream;
+      coworkChunksRef.current = [];
+      const mimeType = pickSupportedAudioMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      coworkRecorderRef.current = recorder;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) coworkChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(coworkChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        coworkChunksRef.current = [];
+        coworkRecorderRef.current = null;
+        if (coworkStreamRef.current) {
+          coworkStreamRef.current.getTracks().forEach((t) => t.stop());
+          coworkStreamRef.current = null;
+        }
+        coworkListeningRef.current = false;
+        setCoworkListening(false);
+        if (blob.size > 500) {
+          void submitCoworkVoiceResult({ audioBlob: blob });
+        } else {
+          setCoworkError("Recording was too short. Click Hey Cowork and say which doc to share.");
+        }
+      };
+      recorder.start();
+    } catch (err) {
+      coworkListeningRef.current = false;
+      setCoworkListening(false);
+      setCoworkError(err instanceof Error ? err.message : "Microphone access denied for Cowork.");
+    }
+  }, [
+    coworkSending,
+    callEnded,
+    stopCoworkListening,
+    sttCaptureMode,
+    pinnedVoice?.language_code,
+    submitCoworkVoiceResult,
+  ]);
 
   const handleRunCoworkAction = async (
     instructionOverride?: string,
@@ -432,6 +589,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     fetchCoworkActions(sessionId)
       .then((res) => {
         if (!cancelled) setCoworkActions(res.actions || []);
+      })
+      .catch(() => {});
+
+    fetchCoworkVaultDocs()
+      .then((res) => {
+        if (!cancelled) setVaultDocs(res.docs || []);
       })
       .catch(() => {});
 
@@ -1812,19 +1975,21 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   <span>{isRecording ? "Send" : canInterruptNow ? "Interrupt" : "Speak"}</span>
                 </button>
 
-                {/* Mute AI Voice */}
+                {/* Wake Cowork Voice Button */}
                 <button
                   type="button"
-                  disabled={!isAiSpeaking}
-                  onClick={stopVoicePlayback}
-                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] py-3 font-medium text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                  disabled={callEnded || loadingSession || coworkSending}
+                  onClick={() => void toggleHeyCowork()}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-semibold transition disabled:opacity-40 ${
+                    coworkListening
+                      ? "animate-pulse border-cyan-400/80 bg-cyan-500 text-zinc-950 shadow-[0_0_24px_rgba(6,182,212,0.45)]"
+                      : "border-cyan-500/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20"
+                  }`}
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                    <line x1="23" y1="9" x2="17" y2="15" />
-                    <line x1="17" y1="9" x2="23" y2="15" />
+                    <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z" />
                   </svg>
-                  <span>Mute AI</span>
+                  <span>{coworkListening ? "Send Doc" : coworkSending ? "Sharing..." : "Hey Cowork"}</span>
                 </button>
               </div>
 
@@ -2412,7 +2577,43 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     )}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  disabled={callEnded || loadingSession || coworkSending}
+                  onClick={() => void toggleHeyCowork()}
+                  title="Wake Cowork by voice to share a document from the shared vault directly with this prospect"
+                  className={`flex shrink-0 items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-3 text-xs font-semibold transition active:scale-[0.98] disabled:opacity-40 sm:px-4 sm:py-3.5 ${
+                    coworkListening
+                      ? "animate-pulse border-cyan-300/80 bg-cyan-500 text-zinc-950 shadow-[0_0_24px_rgba(6,182,212,0.5)]"
+                      : "border-cyan-500/40 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25"
+                  }`}
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z" />
+                  </svg>
+                  <span className="hidden sm:inline">
+                    {coworkListening ? "Send to Cowork" : coworkSending ? "Sharing..." : "Hey Cowork"}
+                  </span>
+                  <span className="sm:hidden">{coworkListening ? "Send" : "Cowork"}</span>
+                </button>
               </div>
+
+              {(coworkListening || coworkToast) && (
+                <div className="flex justify-center">
+                  <span
+                    className={`rounded-full border px-3 py-0.5 text-[11px] font-medium ${
+                      coworkListening
+                        ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                        : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                    }`}
+                  >
+                    {coworkListening
+                      ? "Listening for Cowork... Say 'Hey Cowork, share the pricing doc' then click Send"
+                      : `✓ ${coworkToast}`}
+                  </span>
+                </div>
+              )}
 
               {customerCutInBanner && (
                 <div className="flex justify-center">
@@ -2832,6 +3033,33 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               <p role="alert" className="text-[10px] text-rose-300">
                 {coworkError}
               </p>
+            )}
+
+            {vaultDocs.length > 0 && (
+              <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Shared Vault ({vaultDocs.length} docs) — Click or Say &ldquo;Hey Cowork&rdquo;
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {vaultDocs.map((doc) => (
+                    <button
+                      key={doc.filename}
+                      type="button"
+                      disabled={coworkSending}
+                      onClick={() =>
+                        void submitCoworkVoiceResult({
+                          filename: doc.filename,
+                          transcript: `Share ${doc.title} with ${firstName}`,
+                        })
+                      }
+                      title={doc.preview}
+                      className="max-w-full truncate rounded-md border border-white/[0.08] bg-[#090a0f] px-2 py-1 text-[10px] text-zinc-300 transition hover:border-cyan-500/45 hover:bg-cyan-500/10 hover:text-cyan-100 disabled:opacity-40"
+                    >
+                      {doc.title.split("—")[0].trim()}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             <CoworkActionList

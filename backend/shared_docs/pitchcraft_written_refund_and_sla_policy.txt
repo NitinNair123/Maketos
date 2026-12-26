@@ -1,0 +1,16 @@
+# Standard Written Refund Guarantee, Onboarding SLA & Exit Policy
+
+1. 14-Day Refund Guarantee:
+   Every new annual subscription qualifies for a 100% written refund within 14 calendar days of activation if the product fails to meet the agreed SLA or onboarding checklist. Refunds are processed to the original payment method within 5 business days.
+
+2. Onboarding SLA:
+   Dedicated onboarding specialist assigned within 4 business hours of signup. Written kickoff timeline delivered before payment is finalized.
+
+3. Zero Hidden Fees Clause:
+   All recurring costs, taxes, optional add-ons, and renewal pricing are listed in writing on the order sheet. No surprise SIM rentals, seat charges, or unapproved slab hikes.
+
+4. Exit & Data Portability:
+   Clients may cancel renewal anytime with 7 days' written notice and receive a full structured export (CSV/PDF/JSON) of their data at zero charge.
+
+5. Approval & Finance Review Packet:
+   Shareable 1-page summary covering list price, SLA credits, compliance credentials, and refund terms for CFO, co-founder, spouse, or procurement review.

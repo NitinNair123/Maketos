@@ -1,0 +1,13 @@
+# ShieldPay Smart POS — Pricing, Zero-Hidden-Fee Terms & Instant Settlement
+
+Product: ShieldPay Smart POS & Instant Settlement Bundle
+All-In Annual Price: ₹18,000/year (covers Smart POS terminal + software + support)
+Monthly SIM Rental: ₹0 (4G dual-SIM data included free for the full year)
+Thermal Paper Rolls: ₹0 (10 free rolls/quarter shipped automatically)
+Settlement Speed: Instant 2-minute bank settlement — including Saturdays, Sundays, and bank holidays
+Transparent MDR Slabs:
+- UPI & RuPay Debit: 0% MDR
+- Visa/Mastercard Domestic Debit: 0.40% (≤ ₹2,000) / 0.90% (> ₹2,000)
+- Credit Cards: 1.55% flat written rate (zero surprise slab jumps)
+Written Refund SLA: 14-day 100% refund guarantee if settlement speed or uptime falls short
+Comparison Note: Unlike ₹3,600 generic QR soundboxes, ShieldPay accepts cards, UPI, EMI, GST e-receipts, and settles instantly 24×7.

@@ -3,7 +3,7 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-11_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad_%7C_Content_Studio_%7C_Cowork_MCP-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-165%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-173%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -27,6 +27,7 @@
 ## Release History & Shipped Improvements
 
 ### Dec 26, 2026
+- **Voice-Activated Cowork Shared Document Vault ("Hey Cowork"):** Added a dedicated **`Hey Cowork`** wake button inside the Live Call bar and Phone View powered by `backend/shared_docs/` (**7 grounded sales collateral docs** across RankBoost Live, FlowSync Ops CRM, ShieldPay Smart POS, and refund/SLA policy). Saying *"Hey Cowork, please share the pricing doc"* transcribes via Sarvam Saaras v4 (or browser speech), matches the file via [`cowork_vault.py`](backend/app/engines/cowork_vault.py) (`GET /api/cowork/vault/docs`, `POST /api/cowork/sessions/{id}/voice-command`), automatically shares it into **In-Call RAG (`SessionDocument`)**, drafts the Email/WhatsApp/Calendar packet, and notifies the live AI buyer on the call (`173` passing pytest tests).
 - **Private In-Call Cowork Action Copilot & Authenticated Remote MCP:** Replaced the public Studio Remote MCP card with a private **Cowork Copilot** sidebar panel inside Live Call (`frontend/src/app/call/[sessionId]/page.tsx`) and a **Cowork — Send Follow-Up** command bar on Debrief (`POST /api/cowork/sessions/{sessionId}/action`, `GET /api/cowork/sessions/{sessionId}/actions`), featuring 1-click quick chips (*Email pricing & SLA*, *WhatsApp recap*, *Schedule 15m demo*), free-text instructions with optional recipient email, 1-click **Open Mail (`mailto:`)**, **Open WhatsApp**, **Download `.ics`**, **Copy**, and live buyer-notification badges (`buyer_notified`), while locking down `/api/cowork/mcp` with authentication.
 - **Large-Scale Telephony Calibration (`v2.0.0`):** Expanded empirical negotiation calibration to `v2.0.0` across 4 open datasets — **AIxBlock 92k**, **CaSiNo**, **CraigslistBargains**, and **Sales Transcripts** — tightening real-world telephony pacing, anchor ratios, and walk-away behavior.
 - **Cold-Call Telephony Immersion & Phone View UX:** Added `call_type: "cold_call" | "warm_inbound"` (defaulting to **Cold Call** in Studio) with authentic unknown-number pickups across all 12 language modes, 8 randomized Indian mid-day interruption scenarios, a strict Turn `< 2` cold-call disclosure barrier (product name hidden until introduced), client-side Web Audio Indian dual-tone ringback (`400+425 Hz`) and hang-up beeps, toggleable `300–3400 Hz` phone-line comfort noise, a **Phone View** mobile dialer toggle alongside Full Stage, and a 10s dead-air silence check-in.

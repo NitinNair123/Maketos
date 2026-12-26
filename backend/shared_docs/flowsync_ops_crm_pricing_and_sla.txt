@@ -1,0 +1,12 @@
+# FlowSync Ops CRM — Pricing, Onboarding & Uptime SLA
+
+Product: FlowSync Ops CRM (B2B Revenue & Follow-Up Automation)
+Annual Plan Price: ₹60,000/year flat (includes up to 15 team seats — zero hidden per-seat fees)
+Additional Seats: ₹2,500/seat/year only beyond 15 users
+Core Integrations: Native WhatsApp Business API sync, Google Sheets / Excel 2-way sync, IndiaMART & Meta lead capture
+Automation Features: Instant follow-up assignment, missed-call callback reminders, pipeline aging alerts
+Onboarding Guarantee: Live in 7 working days with a dedicated solutions engineer (zero extra setup charge)
+Uptime SLA: 99.9% guaranteed uptime with ₹500/hour service credit if breached
+Support SLA: First response under 30 minutes on WhatsApp & phone (Mon–Sat, 9 AM – 8 PM IST)
+Written Refund & Exit Policy: 14-day full refund after kickoff + full CSV/JSON data export on exit anytime
+Security: ISO 27001 aligned, India-hosted encrypted cloud storage, role-based access control

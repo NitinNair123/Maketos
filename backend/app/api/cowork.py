@@ -8,13 +8,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.api.sessions_runtime import _get_owned_session, _get_session_lock
+from app.api.sessions_runtime import _get_owned_session, _get_session_lock, _read_upload_bounded
 from app.auth import (
     _check_csrf_origin,
     decode_access_token,
@@ -32,17 +32,25 @@ from app.engines.cowork_mcp import (
     draft_cowork_client_action,
     verify_cowork_auth,
 )
+from app.engines.cowork_vault import (
+    list_shared_vault_docs,
+    match_vault_docs,
+    read_vault_doc_text,
+    strip_cowork_wake_phrase,
+)
+from app.engines.rag_engine import chunk_document_text
 from app.engines.skill_progression import compute_skill_summary
 from app.models.entities import (
     CoachingDebrief,
     Customer,
     ProactiveEvent,
     Product,
+    SessionDocument,
     SessionTurn,
     SimulationSession,
     User,
 )
-from app.voice.router import log_credit_usage
+from app.voice.router import log_credit_usage, transcribe_trainee_audio
 
 router = APIRouter(prefix="/api/cowork", tags=["cowork"])
 
@@ -510,3 +518,238 @@ async def list_cowork_session_actions(
         payload.setdefault("created_at", ev.trigger_at.isoformat() if ev.trigger_at else None)
         actions.append(payload)
     return actions
+
+
+@router.get("/vault/docs")
+async def list_cowork_vault_documents(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """List documents stored in the shared Cowork vault (backend/shared_docs/)."""
+    del current_user
+    return {"docs": list_shared_vault_docs()}
+
+
+@router.post("/sessions/{session_id}/voice-command")
+async def cowork_voice_command(
+    session_id: str,
+    transcript: str | None = Form(default=None),
+    channel: str = Form(default="auto"),
+    recipient_email: str | None = Form(default=None),
+    filename: str | None = Form(default=None),
+    audio_file: UploadFile | None = File(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Wake Cowork vocally (or via text/quick-pick) to find & share a vault doc directly on the live call."""
+    sim_session = await _get_owned_session(db, session_id, current_user)
+    customer = await db.get(Customer, sim_session.customer_id)
+    product = await db.get(Product, sim_session.product_id)
+    if not customer or not product:
+        raise HTTPException(status_code=404, detail="Session entities not found")
+
+    raw_transcript = (transcript or "").strip()
+    if not raw_transcript and audio_file is not None:
+        audio_bytes = await _read_upload_bounded(audio_file)
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Empty audio recording for Cowork command")
+        ws_lang = "hinglish"
+        if isinstance(customer.world_state_json, dict):
+            ws_lang = str(((customer.world_state_json.get("psych") or {}).get("language_style")) or "hinglish")
+        try:
+            stt_res = await transcribe_trainee_audio(
+                db=db,
+                audio_bytes=audio_bytes,
+                filename=audio_file.filename or "cowork.webm",
+                language_hint=ws_lang,
+                session_id=session_id,
+                user_id=current_user.id,
+            )
+            await db.commit()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raw_transcript = (stt_res.transcript or "").strip()
+
+    if not raw_transcript and not (filename or "").strip():
+        raise HTTPException(status_code=400, detail="No voice command or document filename provided")
+
+    clean_command = strip_cowork_wake_phrase(raw_transcript) if raw_transcript else f"Share {filename}"
+    matched_docs: list[dict[str, Any]] = []
+    if (filename or "").strip():
+        try:
+            safe_name, text = read_vault_doc_text(filename or "")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        title = next((ln.strip().lstrip("#").strip() for ln in text.splitlines() if ln.strip()), safe_name)
+        matched_docs = [
+            {
+                "filename": safe_name,
+                "title": title,
+                "category": "Shared Vault",
+                "size_bytes": len(text.encode("utf-8")),
+                "preview": text[:180],
+                "text": text,
+                "score": 100.0,
+            }
+        ]
+    else:
+        matched_docs = match_vault_docs(clean_command, product_name=product.name, top_k=1)
+
+    if not matched_docs:
+        raise HTTPException(status_code=404, detail="No matching document found in the shared Cowork vault")
+
+    # Build doc-grounded instruction for Cowork draft (zero hidden buyer secrets)
+    doc_snippets = "\n".join(
+        f"- Document '{d['filename']}' ({d['title']}): {d['text'][:380].strip()}"
+        for d in matched_docs
+    )
+    enriched_instruction = (
+        f"{clean_command}\n\n"
+        f"Attach/share key details from these approved vault documents:\n{doc_snippets}"
+    )
+
+    ws = customer.world_state_json if isinstance(customer.world_state_json, dict) else {}
+    identity = ws.get("identity") if isinstance(ws.get("identity"), dict) else {}
+    turns = (
+        await db.execute(
+            select(SessionTurn)
+            .where(SessionTurn.session_id == session_id)
+            .order_by(SessionTurn.turn_index.desc())
+            .limit(8)
+        )
+    ).scalars().all()
+    recent_transcript = [
+        {"speaker": t.speaker, "transcript": t.transcript} for t in reversed(turns)
+    ]
+    safe_channel = channel.strip().lower() if channel else "auto"
+    if safe_channel not in ("auto", "email", "whatsapp", "calendar"):
+        safe_channel = "auto"
+
+    draft = await draft_cowork_client_action(
+        instruction=enriched_instruction,
+        channel=safe_channel,
+        recipient_name=str(identity.get("full_name") or customer.full_name or "Prospect").strip(),
+        recipient_email=recipient_email,
+        recipient_profession=str(identity.get("profession") or "").strip() or None,
+        recipient_city=str(identity.get("city") or "").strip() or None,
+        product_name=product.name,
+        product_price=product.selling_price,
+        product_currency=product.currency or "INR",
+        product_summary=product.short_description or "",
+        product_verified_facts=product.verified_facts_json or {},
+        recent_transcript=recent_transcript,
+    )
+
+    resolved_channel = draft["channel"]
+    action_id = str(uuid.uuid4())
+    now_dt = datetime.now(timezone.utc)
+    created_at = now_dt.isoformat()
+    buyer_notified = False
+    shared_rag_docs: list[dict[str, Any]] = []
+
+    async with _get_session_lock(session_id):
+        await db.refresh(sim_session)
+        await db.refresh(customer)
+
+        # Share each matched vault doc into SessionDocument (In-Call RAG) if not already shared
+        existing_names = {
+            row[0]
+            for row in (
+                await db.execute(
+                    select(SessionDocument.filename).where(SessionDocument.session_id == session_id)
+                )
+            ).all()
+        }
+        for d in matched_docs:
+            if d["filename"] in existing_names:
+                continue
+            chunks = chunk_document_text(d["text"])
+            rag_doc = SessionDocument(
+                session_id=session_id,
+                user_id=current_user.id,
+                filename=d["filename"],
+                parser_provider="cowork_vault",
+                full_text=d["text"],
+                chunks_json=chunks,
+            )
+            db.add(rag_doc)
+            await db.flush()
+            shared_rag_docs.append(
+                {
+                    "id": rag_doc.id,
+                    "filename": rag_doc.filename,
+                    "provider": rag_doc.parser_provider,
+                    "chunk_count": len(chunks),
+                    "preview": d["preview"],
+                    "created_at": rag_doc.created_at.isoformat() if rag_doc.created_at else created_at,
+                }
+            )
+
+        if sim_session.status == "active" and isinstance(customer.world_state_json, dict):
+            ws_copy = copy.deepcopy(customer.world_state_json)
+            truth = ws_copy.setdefault("truth", {})
+            claims = list(truth.get("claims_made_to_rep") or [])
+            doc_list = ", ".join(d["filename"] for d in matched_docs)
+            claims.append(
+                f"Salesperson just shared '{doc_list}' via Cowork ({resolved_channel}): {draft['summary_for_buyer']}"
+            )
+            truth["claims_made_to_rep"] = claims[-12:]
+            customer.world_state_json = ws_copy
+            flag_modified(customer, "world_state_json")
+            buyer_notified = True
+
+        action_payload = {
+            "id": action_id,
+            "channel": resolved_channel,
+            "recipient_name": draft["recipient_name"],
+            "recipient_email": draft["recipient_email"],
+            "subject": draft["subject"],
+            "body": draft["body"],
+            "summary_for_buyer": draft["summary_for_buyer"],
+            "mailto_url": draft["mailto_url"],
+            "whatsapp_url": draft["whatsapp_url"],
+            "ics_content": draft["ics_content"],
+            "provider": draft["provider"],
+            "buyer_notified": buyer_notified,
+            "shared_files": [d["filename"] for d in matched_docs],
+            "created_at": created_at,
+        }
+
+        db.add(
+            ProactiveEvent(
+                id=action_id,
+                customer_id=sim_session.customer_id,
+                event_type=f"cowork_{resolved_channel}",
+                channel_type=resolved_channel,
+                message_payload=json.dumps(action_payload, ensure_ascii=False),
+                trigger_at=now_dt,
+                is_consumed=buyer_notified,
+            )
+        )
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="cowork_mcp_calls",
+            units_used=1,
+            session_id=sim_session.id,
+            user_id=current_user.id,
+        )
+        await db.commit()
+
+    return {
+        "transcript": raw_transcript or clean_command,
+        "command": clean_command,
+        "matched_docs": [
+            {
+                "filename": d["filename"],
+                "title": d["title"],
+                "category": d["category"],
+                "score": d["score"],
+            }
+            for d in matched_docs
+        ],
+        "shared_rag_docs": shared_rag_docs,
+        "action": action_payload,
+        "buyer_notified": buyer_notified,
+    }

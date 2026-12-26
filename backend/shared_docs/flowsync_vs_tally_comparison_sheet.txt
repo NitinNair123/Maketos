@@ -1,0 +1,11 @@
+# FlowSync Ops CRM vs. Tally Prime & Manual Spreadsheets — Comparison Sheet
+
+Dimension | Tally Prime / Excel + WhatsApp | FlowSync Ops CRM
+---|---|---
+Lead Follow-Up Tracking | Manual copy-paste; ~22% leads missed | Automated WhatsApp + call log sync (0 missed)
+Monthly Inquiry Volume (600+) | Slow reporting delay (2–3 days) | Real-time dashboard in < 2 seconds
+Accounting Integration | Native ledger in Tally | Two-way Tally invoice/payment sync included
+Annual Cost (10–15 users) | ₹30,000/yr + ~18 hrs/week manual staff time | ₹60,000/yr all-in (zero hidden per-seat fees)
+Setup & Migration Time | Self-managed | 7-day guided migration from Excel/Tally included
+Missed-Lead Recovery ROI | None | Recovering just 2 extra deals/month pays 4× annual cost
+Written Exit Guarantee | N/A | 14-day full refund + 1-click full data export

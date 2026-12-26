@@ -1,0 +1,16 @@
+# ShieldPay Smart POS — RBI Compliance, Security & Hardware Warranty
+
+Regulatory Compliance:
+- RBI-authorized payment aggregator settlement rails
+- PCI-DSS v4.0 certified end-to-end card tokenization (zero raw card storage on terminal)
+- Automated GST-ready digital receipts & monthly reconciliation exports
+
+Hardware Warranty & Swap SLA:
+- 12-month comprehensive hardware warranty (battery, screen, printer, keypad)
+- 24-hour doorstep replacement terminal swap in Tier-1/Tier-2 cities (48 hrs pan-India)
+- Zero downtime backup: Instant mobile UPI QR fallback auto-activates if terminal is offline
+
+Merchant Support SLA:
+- Dedicated merchant helpline in Hindi, English, and 9 regional languages (7 AM – 11 PM IST)
+- Average ticket resolution: under 45 minutes
+- Zero lock-in: Written 14-day cancellation & refund clause included with every order
