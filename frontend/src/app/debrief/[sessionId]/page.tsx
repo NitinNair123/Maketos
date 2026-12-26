@@ -16,11 +16,13 @@ import {
   TranslatedDebriefResponse,
   VoiceAgentHandoff,
   apiFetch,
+  callCoworkMcpTool,
   createBranchSession,
   createFollowUpSession,
   deleteSession,
   dictateDebriefNote,
   extractApiError,
+  fetchCoworkManifest,
   fetchDebriefReport,
   fetchSamvaadBlueprint,
   fetchSessionState,
@@ -303,7 +305,59 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [samvaadLoading, setSamvaadLoading] = useState<boolean>(false);
   const [samvaadSummary, setSamvaadSummary] = useState<string | null>(null);
   const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
+  const [coworkLoading, setCoworkLoading] = useState<boolean>(false);
+  const [coworkSummary, setCoworkSummary] = useState<string | null>(null);
+  const [coworkCopied, setCoworkCopied] = useState<boolean>(false);
   const noteRecorderRef = useRef<MediaRecorder | null>(null);
+
+  async function handleTestCoworkFollowup() {
+    setCoworkLoading(true);
+    try {
+      const res = await callCoworkMcpTool("get_followup_recap");
+      if (res.error) {
+        setCoworkSummary(`MCP Error (${res.error.code}): ${res.error.message}`);
+      } else {
+        const structured = res.result?.structuredContent;
+        const textBlock = res.result?.content?.[0]?.text;
+        const recap =
+          (structured?.whatsapp_recap as string | undefined) ||
+          (structured?.email_subject as string | undefined) ||
+          textBlock ||
+          "Cowork MCP get_followup_recap responded OK.";
+        setCoworkSummary(recap);
+      }
+      setReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              sarvam_stack_used: (prev.sarvam_stack_used || []).map((b) =>
+                b.key === "cowork" ? { ...b, active: true } : b
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setCoworkSummary(err instanceof Error ? err.message : "Could not call Cowork MCP");
+    } finally {
+      setCoworkLoading(false);
+    }
+  }
+
+  async function handleCopyCoworkMcpUrl() {
+    setCoworkLoading(true);
+    try {
+      const manifest = await fetchCoworkManifest().catch(() => null);
+      const base = API_BASE || (typeof window !== "undefined" ? window.location.origin : "");
+      const url = manifest?.mcp_url || `${base}/api/cowork/mcp`;
+      await navigator.clipboard.writeText(url);
+      setCoworkCopied(true);
+      setTimeout(() => setCoworkCopied(false), 1800);
+    } catch (err) {
+      setCoworkSummary(err instanceof Error ? err.message : "Could not copy Cowork MCP URL");
+    } finally {
+      setCoworkLoading(false);
+    }
+  }
 
   async function handlePlaySpokenCoachDebrief() {
     setSamvaadLoading(true);
@@ -1123,11 +1177,35 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               >
                 {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
               </button>
+              <button
+                type="button"
+                disabled={coworkLoading}
+                onClick={() => void handleTestCoworkFollowup()}
+                className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
+              >
+                {coworkLoading ? "Calling MCP..." : "Test Cowork MCP (Follow-Up)"}
+              </button>
+              <button
+                type="button"
+                disabled={coworkLoading}
+                onClick={() => void handleCopyCoworkMcpUrl()}
+                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
+              >
+                {coworkCopied ? "MCP URL Copied!" : "Copy Cowork MCP URL"}
+              </button>
             </div>
           </div>
           {(samvaadSummary || report.voice_agent_handoff?.coach_script) && (
             <p className="mt-3 rounded-xl border border-indigo-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-indigo-100">
               {samvaadSummary || report.voice_agent_handoff?.coach_script}
+            </p>
+          )}
+          {coworkSummary && (
+            <p className="mt-2.5 whitespace-pre-wrap rounded-xl border border-cyan-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-cyan-100">
+              <span className="mr-2 rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                Cowork MCP
+              </span>
+              {coworkSummary}
             </p>
           )}
         </section>

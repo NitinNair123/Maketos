@@ -169,6 +169,28 @@ async def synthesize_pinned_customer_voice(
                 raise ValueError("db is required when precomputed_provider_chars is None")
             used = await get_provider_used_chars(db, "sarvam")
         if used + len(text) <= settings.sarvam_char_budget_limit:
+            if pinned_voice.voice_id.startswith("svc-"):
+                try:
+                    from app.engines.content_studio import synthesize_cloned_voice
+
+                    audio_b64, mime_type, latency_ms = await synthesize_cloned_voice(
+                        text, pinned_voice.voice_id, pinned_voice.language_code
+                    )
+                    if audio_b64:
+                        res = TTSResult(
+                            audio_base64=audio_b64,
+                            mime_type=mime_type or "audio/wav",
+                            provider="sarvam",
+                            voice_id=pinned_voice.voice_id,
+                            characters_billed=len(text),
+                            latency_ms=latency_ms,
+                            use_browser_speech_fallback=False,
+                        )
+                        if not skip_credit_log and db is not None:
+                            await log_credit_usage(db, "sarvam", "characters", res.characters_billed, session_id, user_id=user_id)
+                        return res
+                except Exception as exc:
+                    logger.warning("Cloned voice TTS failed (voice=%s); falling back to Bulbul: %s", pinned_voice.voice_id, exc)
             try:
                 res = await sarvam_provider.synthesize(
                     text,

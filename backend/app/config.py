@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     sarvam_voice_agent_id: str = ""
     sarvam_voice_agent_webhook_secret: str = ""
     sarvam_voice_agent_base_url: str = "https://apps.sarvam.ai/api"
+    sarvam_content_studio_base_url: str = "https://api.sarvam.ai"
+    sarvam_cowork_mcp_secret: str = ""
     sarvam_tts_model: str = "bulbul:v4-flash"
     # Optional private-beta TTS model ID (kept in local .env only; empty = disabled)
     sarvam_tts_beta_model: str = ""

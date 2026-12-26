@@ -1,9 +1,9 @@
 # PitchCraft — Voice-First AI Sales & Negotiation Coach
 
-![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-9_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad-6366f1)
+![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-11_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad_%7C_Content_Studio_%7C_Cowork_MCP-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-104%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Tests](https://img.shields.io/badge/Tests-117%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -27,6 +27,7 @@
 ## Release History & Shipped Improvements
 
 ### Dec 26, 2026
+- **10th & 11th Sarvam AI Products — Content Studio (Instant Voice Cloning) & Sarvam Cowork (Remote MCP) + Base Infra Hardening:** Added **Content Studio** (`/api/content-studio/voices`, `/preview`, `DELETE /voices/{id}`) with a compact Studio Call Setup panel to clone custom buyer voices (10–15s audio clip), select/delete saved voices, and pin `custom_voice_id` on new calls; added **Sarvam Cowork (Remote MCP)** (`/api/cowork/manifest`, `/api/cowork/mcp` JSON-RPC 2.0 server with 4 real tools: `get_skill_mastery`, `get_latest_debrief`, `get_followup_recap`, `recommend_next_drill`) with live test & copy controls on both Studio and Debrief; upgraded Studio stack telemetry to **11 Active** (`content_studio_ops`, `cowork_mcp_calls`); and hardened base infrastructure with **SQLite WAL mode** (`synchronous=NORMAL`, `busy_timeout=15000`), SSE-safe **`RequestBodySizeLimitMiddleware`** (`413 Payload Too Large`), and enriched `/health/ready` (`db_journal_mode`, `uptime_seconds`).
 - **Core Sarvam Voice Agents (Samvaad) Handoff & Spoken Coach Briefing:** Promoted Samvaad into a core product loop across both **Studio** and **Debrief** — every completed call debrief now generates a deterministic **`voice_agent_handoff`** (`coach_script`, `focus_skill`, `drill_title`, `webhook_tools`), `POST /api/voice-agents/webhook` now serves **`get_latest_debrief`** alongside `get_recommended_drill` and `list_playbooks`, and the new **`POST /api/voice-agents/coach-briefing`** powers 1-click **Voice Coach Briefing** on Studio and **Play Spoken Coach Debrief** on `/debrief/[sessionId]` (zero paid credits in Browser/Silent mode; **`104` passing pytest tests**).
 - **9th Sarvam AI Product — Sarvam Voice Agents (Samvaad):** Added HMAC-verified webhook tools & lifecycle hooks ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py), [`voice_agents.py`](backend/app/api/voice_agents.py): `/api/voice-agents/blueprint`, `/api/voice-agents/webhook`, `/api/voice-agents/dispatch`), live **Coach Webhook** tester & **Copy Agent Blueprint** controls on `/debrief/[sessionId]`, **`Sarvam AI Stack · 9 Active`** strip with `voice_agent_events` telemetry on Studio, and **`103` passing pytest tests**.
 - **8th Sarvam AI Product — Sarvam Dictate (`POST /v2/dictate`):** Added **Voice-Dictated Post-Call CRM Notes** on `/debrief/[sessionId]` ([`dictate_engine.py`](backend/app/engines/dictate_engine.py), `POST /api/sessions/{id}/debrief/dictate`), turning short spoken reflections into clean, filler-free CRM notes across `auto` + 10 Indian languages + Hinglish/English with raw-vs-formatted diff, copy button, live `dictate_requests` telemetry on Studio (**8 Active**), and **`100` passing pytest tests**.
@@ -114,6 +115,8 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 | **Document AI** | `doc-ai/v1` (`POST /doc-ai/v1/job/parse`) | Parse uploaded PDF brochures, images, or pricing sheets into structured Markdown to auto-fill custom product playbooks ([`document_ai.py`](backend/app/engines/document_ai.py)) |
 | **Dictate (Post-Call Notes)** | `dictate-v1` (`POST /v2/dictate`) | Turns post-call spoken reflections (up to 30s) into clean, filler-free CRM notes with raw-vs-formatted comparison across `auto`, Hinglish, English & 10 Indian languages ([`dictate_engine.py`](backend/app/engines/dictate_engine.py)) |
 | **Voice Agents (Samvaad)** | `samvaad-webhook-v1` (`/api/voice-agents/*`) | Core pre-call & post-call coaching loop: automatic debrief **`voice_agent_handoff`**, **`POST /api/voice-agents/coach-briefing`** spoken briefing, ready-to-import Samvaad blueprint, HMAC-verified webhook tools (`on_start`, `get_latest_debrief`, `get_recommended_drill`, `list_playbooks`, `on_end`), and outbound/web coach session dispatch ([`samvaad_agent.py`](backend/app/engines/samvaad_agent.py)) |
+| **Content Studio (Voice Cloning)** | `voices-clone-v1` (`/api/content-studio/*`) | Instant Voice Cloning from 10–15s audio samples to create, preview, delete, and pin custom buyer voices (`custom_voice_id`) per call with seamless fallback to standard Bulbul TTS ([`content_studio.py`](backend/app/engines/content_studio.py)) |
+| **Cowork (Remote MCP)** | `cowork-mcp-v1` (`/api/cowork/mcp`) | Remote MCP JSON-RPC 2.0 server exposing 4 live PitchCraft tools (`get_skill_mastery`, `get_latest_debrief`, `get_followup_recap`, `recommend_next_drill`), optional Bearer auth, manifest, and ready-to-paste agent prompts ([`cowork_mcp.py`](backend/app/engines/cowork_mcp.py)) |
 
 > **Preview Access Note:** Optional support for **Sarvam's latest TTS model** is built in via a private environment variable (`SARVAM_TTS_BETA_MODEL` in your local `.env`), leaving it disabled by default in the public repository with seamless fallback to `bulbul:v4-flash` → `bulbul:v3`. Users can switch anytime between **Expressive** (*Sarvam's latest TTS model*) and **Fast** (`bulbul:v4-flash`, lower latency) right from Call Setup or mid-call.
 
@@ -166,6 +169,9 @@ flowchart LR
     Debrief -->|"voice CRM note"| Dictate["Sarvam Dictate<br/>POST /v2/dictate"]
     Debrief -->|"voice_agent_handoff"| Samvaad["Sarvam Voice Agents (Samvaad)<br/>Webhook Tools & Coach Briefing"]
     Samvaad -->|"warm-up briefing"| Studio["Studio Skill Mastery"]
+    ContentStudio["Sarvam Content Studio<br/>Instant Voice Cloning"] -->|"custom_voice_id"| TTS
+    Cowork["Sarvam Cowork (Remote MCP)<br/>JSON-RPC 2.0 · 4 Live Tools"] -->|"mastery / debrief / recap / drill"| Studio
+    Cowork -->|"follow-up recap"| Debrief
     Doc["PDF Brochure / Pricing Sheet"] -->|"parse job"| DocAI["Sarvam Document AI<br/>doc-ai/v1"]
     DocAI -->|"verified facts"| Gate
     Gate -.->|"async eval + safety"| Prism["Sarvam Prism<br/>POST /v2/systemone"]
@@ -222,7 +228,7 @@ Key environment variables in `.env`:
 
 | Variable | Required? | Purpose |
 | :--- | :---: | :--- |
-| `SARVAM_API_KEY` | Recommended | Enables all 9 Sarvam AI products (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, `doc-ai/v1`, `dictate-v1`, and Voice Agents) |
+| `SARVAM_API_KEY` | Recommended | Enables all 11 Sarvam AI products (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, `doc-ai/v1`, `dictate-v1`, Voice Agents, Content Studio & Cowork MCP) |
 | `SARVAM_VOICE_AGENT_ID` | Optional | Your live agent ID from `apps.sarvam.ai` for outbound/web Samvaad session dispatch (blueprint & webhook tools work without it) |
 | `SARVAM_VOICE_AGENT_WEBHOOK_SECRET` | Optional | HMAC-SHA256 secret used to verify `X-Sarvam-Signature` on `POST /api/voice-agents/webhook` |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` | Optional | Fallback LLM providers if Sarvam LLM is unavailable |

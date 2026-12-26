@@ -509,6 +509,12 @@ def _compute_sarvam_stack_used(
     voice_agents_active = bool((settings.sarvam_voice_agent_id or "").strip()) or any(
         p == "sarvam" and u == "voice_agent_events" and n > 0 for p, u, n in ledger
     )
+    content_studio_active = any(
+        p == "sarvam" and u == "content_studio_ops" and n > 0 for p, u, n in ledger
+    )
+    cowork_active = bool((settings.sarvam_cowork_mcp_secret or "").strip()) or any(
+        p == "sarvam" and u == "cowork_mcp_calls" and n > 0 for p, u, n in ledger
+    )
 
     return [
         {"product": "Sarvam 105B Conversations", "key": "llm", "active": bool(llm_active)},
@@ -520,6 +526,8 @@ def _compute_sarvam_stack_used(
         {"product": "Document AI (doc-ai/v1)", "key": "doc_ai", "active": bool(doc_ai_active)},
         {"product": "Sarvam Dictate (v2/dictate)", "key": "dictate", "active": bool(dictate_active)},
         {"product": "Sarvam Voice Agents (Samvaad)", "key": "voice_agents", "active": bool(voice_agents_active)},
+        {"product": "Content Studio (Voice Cloning)", "key": "content_studio", "active": bool(content_studio_active)},
+        {"product": "Sarvam Cowork (Remote MCP)", "key": "cowork", "active": bool(cowork_active)},
     ]
 
 

@@ -1,21 +1,26 @@
 """FastAPI Application Entrypoint for SalesSim AI."""
 
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from app.api.auth import admin_router, auth_router
+from app.api.content_studio import router as content_studio_router
+from app.api.cowork import router as cowork_router
 from app.api.products import ensure_flagship_playbook_seeded, router as products_router
 from app.api.sessions import router as sessions_router, shutdown_session_runtime
 from app.api.system import router as system_router
 from app.api.voice_agents import router as voice_agents_router
 from app.auth import ensure_default_accounts_seeded
 from app.config import settings
-from app.database import AsyncSessionLocal, init_db
+from app.database import AsyncSessionLocal, init_db, is_sqlite
 from app.engines.speculator import speculator
 from app.http_pool import close_shared_http_clients
 from app.observability import ObservabilityMiddleware
-from app.security import SecurityHeadersMiddleware, validate_production_security
+from app.security import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware, validate_production_security
+
+_APP_STARTED_AT = time.monotonic()
 
 
 @asynccontextmanager
@@ -43,6 +48,7 @@ app = FastAPI(
 
 app.add_middleware(ObservabilityMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestBodySizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins_list,
@@ -57,6 +63,8 @@ app.include_router(system_router)
 app.include_router(products_router)
 app.include_router(sessions_router)
 app.include_router(voice_agents_router)
+app.include_router(content_studio_router)
+app.include_router(cowork_router)
 
 
 @app.get("/health")
@@ -66,9 +74,19 @@ async def health_check() -> dict:
 
 @app.get("/health/ready")
 async def readiness_check() -> dict:
+    db_journal_mode = "non_sqlite"
     try:
         async with AsyncSessionLocal() as db:
             await db.execute(text("SELECT 1"))
+            if is_sqlite:
+                res = await db.execute(text("PRAGMA journal_mode"))
+                db_journal_mode = str(res.scalar_one() or "unknown").lower()
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Database not ready") from exc
-    return {"status": "ok", "service": settings.app_name, "database": "ok"}
+    return {
+        "status": "ok",
+        "service": settings.app_name,
+        "database": "ok",
+        "db_journal_mode": db_journal_mode,
+        "uptime_seconds": round(max(0.0, time.monotonic() - _APP_STARTED_AT), 2),
+    }

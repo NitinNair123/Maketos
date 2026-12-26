@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from collections import deque
@@ -135,6 +136,94 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_security_headers)
+
+
+class _RequestBodyTooLargeError(Exception):
+    pass
+
+
+class RequestBodySizeLimitMiddleware:
+    """Pure ASGI middleware enforcing request body size limits without buffering SSE responses."""
+
+    DEFAULT_MAX_BYTES = 2 * 1024 * 1024  # 2 MB
+    LARGE_MAX_BYTES = 12 * 1024 * 1024   # 12 MB for audio/doc uploads & content studio
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    @classmethod
+    def _max_bytes_for_path(cls, path: str) -> int:
+        if (
+            path.startswith("/api/content-studio")
+            or "/documents" in path
+            or path.endswith("/document/parse")
+            or "/turn" in path
+            or path.endswith("/debrief/dictate")
+        ):
+            return cls.LARGE_MAX_BYTES
+        return cls.DEFAULT_MAX_BYTES
+
+    @staticmethod
+    async def _send_413(send, limit_bytes: int) -> None:
+        limit_mb = limit_bytes // (1024 * 1024)
+        body = json.dumps({"detail": f"Request body too large (max {limit_mb} MB)."}).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("latin-1")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = (scope.get("method") or "GET").upper()
+        if method in {"GET", "HEAD", "OPTIONS"}:
+            await self.app(scope, receive, send)
+            return
+
+        limit = self._max_bytes_for_path(scope.get("path") or "")
+        for name, value in scope.get("headers") or []:
+            if name.lower() == b"content-length":
+                try:
+                    content_length = int(value.decode("latin-1").strip())
+                except (ValueError, UnicodeDecodeError):
+                    content_length = 0
+                if content_length > limit:
+                    await self._send_413(send, limit)
+                    return
+                break
+
+        bytes_seen = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal bytes_seen
+            message = await receive()
+            if message.get("type") == "http.request":
+                bytes_seen += len(message.get("body") or b"")
+                if bytes_seen > limit:
+                    raise _RequestBodyTooLargeError()
+            return message
+
+        async def tracking_send(message) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracking_send)
+        except _RequestBodyTooLargeError:
+            if not response_started:
+                await self._send_413(send, limit)
 
 
 def validate_production_security() -> None:

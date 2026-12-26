@@ -99,6 +99,37 @@ export interface SarvamTelemetry {
   doc_ai_pages: number;
   dictate_requests?: number;
   voice_agent_events?: number;
+  content_studio_ops?: number;
+  cowork_mcp_calls?: number;
+}
+
+export interface ClonedVoiceItem {
+  voice_id: string;
+  name: string;
+  description?: string;
+  created_at?: string;
+  provider?: string;
+}
+
+export interface CoworkManifestTool {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface CoworkManifestPrompt {
+  title?: string;
+  label?: string;
+  prompt: string;
+}
+
+export interface CoworkManifestResponse {
+  mcp_url: string;
+  protocol: string;
+  secret_configured?: boolean;
+  tools: CoworkManifestTool[];
+  prompts?: CoworkManifestPrompt[];
+  sample_prompts?: CoworkManifestPrompt[];
 }
 
 export interface DictatedNote {
@@ -259,6 +290,8 @@ export interface SystemStatus {
     doc_ai?: string;
     dictate?: string;
     voice_agents?: string;
+    content_studio?: string;
+    cowork?: string;
   };
   supported_languages?: SupportedLanguageOption[];
   archetypes?: ArchetypeOption[];
@@ -892,5 +925,116 @@ export async function requestVoiceCoachBriefing(opts: {
     }),
   });
   if (!res.ok) await throwApiError(res, "Failed to generate voice coach briefing");
+  return res.json();
+}
+
+export async function fetchClonedVoices(): Promise<{
+  voices: ClonedVoiceItem[];
+  provider: string;
+}> {
+  const res = await apiFetch(`${API_BASE}/api/content-studio/voices`, {
+    cache: "no-store",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to load cloned voices");
+  return res.json();
+}
+
+export async function createClonedVoice(
+  file: File | Blob,
+  name: string,
+  description: string = ""
+): Promise<
+  Partial<ClonedVoiceItem> & {
+    ok?: boolean;
+    status?: string;
+    message?: string;
+    voice?: ClonedVoiceItem;
+  }
+> {
+  const form = new FormData();
+  const filename = file instanceof File ? file.name : "sample.wav";
+  form.append("audio_file", file, filename);
+  form.append("name", name);
+  if (description) form.append("description", description);
+  const res = await apiFetch(`${API_BASE}/api/content-studio/voices`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) await throwApiError(res, "Failed to clone voice");
+  return res.json();
+}
+
+export async function previewClonedVoice(opts: {
+  voice_id: string;
+  text: string;
+  language_code?: string;
+  silent_dev?: boolean;
+}): Promise<{
+  audio_base64?: string | null;
+  audio_mime_type?: string;
+  use_browser_speech_fallback: boolean;
+  provider?: string;
+  latency_ms?: number;
+}> {
+  const res = await apiFetch(`${API_BASE}/api/content-studio/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      voice_id: opts.voice_id,
+      text: opts.text,
+      language_code: opts.language_code ?? "hi-IN",
+      silent_dev: opts.silent_dev ?? false,
+    }),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to preview cloned voice");
+  return res.json();
+}
+
+export async function deleteClonedVoice(
+  voiceId: string
+): Promise<{ ok?: boolean; status?: string; message?: string }> {
+  const res = await apiFetch(
+    `${API_BASE}/api/content-studio/voices/${encodeURIComponent(voiceId)}`,
+    { method: "DELETE" }
+  );
+  if (!res.ok) await throwApiError(res, "Failed to delete cloned voice");
+  return res.json().catch(() => ({ ok: true }));
+}
+
+export async function fetchCoworkManifest(): Promise<CoworkManifestResponse> {
+  const res = await apiFetch(`${API_BASE}/api/cowork/manifest`, {
+    cache: "no-store",
+  });
+  if (!res.ok) await throwApiError(res, "Failed to load Cowork MCP manifest");
+  return res.json();
+}
+
+export async function callCoworkMcpTool(
+  toolName:
+    | "get_skill_mastery"
+    | "get_latest_debrief"
+    | "get_followup_recap"
+    | "recommend_next_drill",
+  args: Record<string, unknown> = {}
+): Promise<{
+  jsonrpc: string;
+  id?: string | number;
+  result?: {
+    content?: Array<{ type: string; text: string }>;
+    structuredContent?: Record<string, unknown>;
+  };
+  error?: { code: number; message: string };
+}> {
+  const res = await apiFetch(`${API_BASE}/api/cowork/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: { name: toolName, arguments: args },
+    }),
+  });
+  if (!res.ok) await throwApiError(res, "Cowork MCP call failed");
   return res.json();
 }

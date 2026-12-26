@@ -5,13 +5,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  ClonedVoiceItem,
+  CoworkManifestResponse,
   LanguageKey,
   OnboardingQuestion,
   ProductPlaybook,
   SystemStatus,
   apiFetch,
+  callCoworkMcpTool,
+  createClonedVoice,
   createCustomProduct,
+  deleteClonedVoice,
   extractApiError,
+  fetchClonedVoices,
+  fetchCoworkManifest,
   fetchProducts,
   fetchSystemStatus,
   finalizeGuidedProduct,
@@ -79,6 +86,23 @@ export default function HomePage() {
   const [consentError, setConsentError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Content Studio — Custom Cloned Voices state
+  const [clonedVoices, setClonedVoices] = useState<ClonedVoiceItem[]>([]);
+  const [selectedCustomVoiceId, setSelectedCustomVoiceId] = useState<string>("");
+  const [voiceCloneName, setVoiceCloneName] = useState<string>("");
+  const [voiceCloneFile, setVoiceCloneFile] = useState<File | null>(null);
+  const [cloningVoice, setCloningVoice] = useState<boolean>(false);
+  const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
+  const [voiceCloneError, setVoiceCloneError] = useState<string | null>(null);
+  const [voiceCloneStatus, setVoiceCloneStatus] = useState<string | null>(null);
+
+  // Sarvam Cowork (Remote MCP) state
+  const [coworkManifest, setCoworkManifest] = useState<CoworkManifestResponse | null>(null);
+  const [coworkTesting, setCoworkTesting] = useState<boolean>(false);
+  const [coworkSummary, setCoworkSummary] = useState<string | null>(null);
+  const [coworkCopiedUrl, setCoworkCopiedUrl] = useState<boolean>(false);
+  const [coworkCopiedPrompt, setCoworkCopiedPrompt] = useState<boolean>(false);
+
   // Quick Custom Product & AI Guided Onboarding modal state
   const [modalTab, setModalTab] = useState<"quick" | "guided">("quick");
   const [customName, setCustomName] = useState("");
@@ -140,6 +164,12 @@ export default function HomePage() {
       setStatus(sys);
       setProducts(prods);
       setSelectedProductId((prev) => (prev && prods.some((p) => p.id === prev) ? prev : prods[0]?.id || ""));
+      void fetchClonedVoices()
+        .then((res) => setClonedVoices(Array.isArray(res?.voices) ? res.voices : []))
+        .catch(() => {});
+      void fetchCoworkManifest()
+        .then((m) => setCoworkManifest(m))
+        .catch(() => {});
 
       const defaultStrat = sys.providers_configured.default_voice_strategy;
       const elevenAvailable =
@@ -234,6 +264,7 @@ export default function HomePage() {
           voice_strategy: resolvedVoice,
           tts_mode: ttsMode,
           archetype_override: resolvedArchetype,
+          custom_voice_id: selectedCustomVoiceId || null,
         }),
       });
       if (res.status === 401) {
@@ -512,6 +543,170 @@ export default function HomePage() {
       );
     } finally {
       setCoachBriefingLoading(false);
+    }
+  }
+
+  async function handleCloneVoice() {
+    if (!voiceCloneFile || !voiceCloneName.trim() || cloningVoice) return;
+    setCloningVoice(true);
+    setVoiceCloneError(null);
+    setVoiceCloneStatus(null);
+    try {
+      const created = await createClonedVoice(voiceCloneFile, voiceCloneName.trim());
+      if (created.ok === false) {
+        setVoiceCloneError(
+          created.message || "Voice cloning is unavailable right now (check API key or try again)."
+        );
+        return;
+      }
+      const newVoice: ClonedVoiceItem | null =
+        created.voice ||
+        (created.voice_id
+          ? {
+              voice_id: created.voice_id,
+              name: created.name || voiceCloneName.trim(),
+              description: created.description,
+              created_at: created.created_at,
+              provider: created.provider,
+            }
+          : null);
+      if (newVoice?.voice_id) {
+        setClonedVoices((prev) => [newVoice, ...prev.filter((v) => v.voice_id !== newVoice.voice_id)]);
+        setSelectedCustomVoiceId(newVoice.voice_id);
+        setVoiceCloneStatus(`Cloned "${newVoice.name || voiceCloneName.trim()}" (${newVoice.voice_id})`);
+      } else {
+        const refreshed = await fetchClonedVoices();
+        setClonedVoices(refreshed.voices || []);
+        setVoiceCloneStatus(`Saved voice "${voiceCloneName.trim()}"`);
+      }
+      setVoiceCloneName("");
+      setVoiceCloneFile(null);
+      setStatus((prev) =>
+        prev?.sarvam_telemetry
+          ? {
+              ...prev,
+              sarvam_telemetry: {
+                ...prev.sarvam_telemetry,
+                content_studio_ops: (prev.sarvam_telemetry.content_studio_ops || 0) + 1,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      setVoiceCloneError(err instanceof Error ? err.message : "Could not clone voice.");
+    } finally {
+      setCloningVoice(false);
+    }
+  }
+
+  async function handleDeleteClonedVoice(voiceId: string) {
+    if (deletingVoiceId) return;
+    setDeletingVoiceId(voiceId);
+    setVoiceCloneError(null);
+    try {
+      const delRes = await deleteClonedVoice(voiceId);
+      if (delRes?.ok === false) {
+        setVoiceCloneError(delRes.message || "Could not delete cloned voice.");
+        return;
+      }
+      setClonedVoices((prev) => prev.filter((v) => v.voice_id !== voiceId));
+      if (selectedCustomVoiceId === voiceId) setSelectedCustomVoiceId("");
+      setStatus((prev) =>
+        prev?.sarvam_telemetry
+          ? {
+              ...prev,
+              sarvam_telemetry: {
+                ...prev.sarvam_telemetry,
+                content_studio_ops: (prev.sarvam_telemetry.content_studio_ops || 0) + 1,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      setVoiceCloneError(err instanceof Error ? err.message : "Could not delete cloned voice.");
+    } finally {
+      setDeletingVoiceId(null);
+    }
+  }
+
+  function resolveCoworkMcpUrl(): string {
+    if (coworkManifest?.mcp_url) return coworkManifest.mcp_url;
+    const base = API_BASE || (typeof window !== "undefined" ? window.location.origin : "");
+    return `${base}/api/cowork/mcp`;
+  }
+
+  async function handleCopyCoworkUrl() {
+    try {
+      await navigator.clipboard.writeText(resolveCoworkMcpUrl());
+      setCoworkCopiedUrl(true);
+      setTimeout(() => setCoworkCopiedUrl(false), 1800);
+    } catch {
+      setCoworkSummary("Clipboard blocked — copy MCP URL manually.");
+    }
+  }
+
+  async function handleCopyCoworkPrompt() {
+    const firstPrompt =
+      coworkManifest?.prompts?.[0]?.prompt ||
+      coworkManifest?.sample_prompts?.[0]?.prompt ||
+      `Connect to the PitchCraft Remote MCP server at ${resolveCoworkMcpUrl()}. Call get_skill_mastery and recommend_next_drill, then brief me on my weakest sales skill and today's practice drill.`;
+    try {
+      await navigator.clipboard.writeText(firstPrompt);
+      setCoworkCopiedPrompt(true);
+      setTimeout(() => setCoworkCopiedPrompt(false), 1800);
+    } catch {
+      setCoworkSummary("Clipboard blocked — copy prompt manually.");
+    }
+  }
+
+  async function handleTestCoworkTool() {
+    if (coworkTesting) return;
+    setCoworkTesting(true);
+    try {
+      const res = await callCoworkMcpTool("get_skill_mastery");
+      if (res.error) {
+        setCoworkSummary(`MCP Error (${res.error.code}): ${res.error.message}`);
+      } else {
+        const structured = res.result?.structuredContent;
+        const textBlock = res.result?.content?.[0]?.text;
+        if (structured) {
+          const mastery = structured.overall_mastery ?? "—";
+          const level = structured.level_title ?? "Sales Rep";
+          const streak = structured.practice_streak_days ?? 0;
+          const rawWeakest = structured.weakest_skill as
+            | string
+            | { key?: string; label?: string; score?: number }
+            | null
+            | undefined;
+          const weakest = rawWeakest
+            ? typeof rawWeakest === "string"
+              ? rawWeakest
+              : rawWeakest.label
+              ? `${rawWeakest.label} (${rawWeakest.score ?? 0})`
+              : rawWeakest.key || null
+            : null;
+          setCoworkSummary(
+            `Mastery: ${mastery}/100 (${level}) · Streak: ${streak}d${weakest ? ` · Weakest: ${weakest}` : ""}`
+          );
+        } else {
+          setCoworkSummary(textBlock || "MCP tool get_skill_mastery responded OK.");
+        }
+      }
+      setStatus((prev) =>
+        prev?.sarvam_telemetry
+          ? {
+              ...prev,
+              sarvam_telemetry: {
+                ...prev.sarvam_telemetry,
+                cowork_mcp_calls: (prev.sarvam_telemetry.cowork_mcp_calls || 0) + 1,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      setCoworkSummary(err instanceof Error ? err.message : "Could not call Cowork MCP tool.");
+    } finally {
+      setCoworkTesting(false);
     }
   }
 
@@ -1156,6 +1351,108 @@ export default function HomePage() {
                 )}
               </div>
 
+              {/* Content Studio — Custom Buyer Voice */}
+              <div className="rounded-2xl border border-fuchsia-500/20 bg-fuchsia-500/[0.04] p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-fuchsia-200">
+                      Content Studio — Custom Buyer Voice
+                    </span>
+                    <p className="mt-0.5 text-[10px] text-zinc-400">
+                      Upload a 10–15s audio clip to clone a buyer voice, or keep the default persona voice.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-fuchsia-500/30 bg-fuchsia-500/10 px-2 py-0.5 font-mono text-[10px] text-fuchsia-200">
+                    {selectedCustomVoiceId ? "Custom" : "Default"}
+                  </span>
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCustomVoiceId("")}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      !selectedCustomVoiceId
+                        ? "border-violet-500/50 bg-violet-500/20 text-white"
+                        : "border-white/[0.08] bg-[#0a0b10] text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    Default Persona Voice
+                  </button>
+                  {clonedVoices.map((v) => {
+                    const isSelected = selectedCustomVoiceId === v.voice_id;
+                    return (
+                      <div
+                        key={v.voice_id}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
+                          isSelected
+                            ? "border-fuchsia-400/60 bg-fuchsia-500/20 text-white"
+                            : "border-white/[0.08] bg-[#0a0b10] text-zinc-300"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCustomVoiceId(v.voice_id)}
+                          className="font-medium hover:underline"
+                        >
+                          {v.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete voice ${v.name}`}
+                          disabled={deletingVoiceId === v.voice_id}
+                          onClick={() => void handleDeleteClonedVoice(v.voice_id)}
+                          className="ml-0.5 text-zinc-400 transition hover:text-rose-300 disabled:opacity-40"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={voiceCloneName}
+                    onChange={(e) => setVoiceCloneName(e.target.value)}
+                    placeholder="Voice name (e.g. Tough CFO)"
+                    maxLength={80}
+                    className="min-w-[140px] flex-1 rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
+                  />
+                  <label className="cursor-pointer rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.09]">
+                    {voiceCloneFile ? voiceCloneFile.name.slice(0, 14) : "Choose Clip"}
+                    <input
+                      type="file"
+                      accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        setVoiceCloneFile(f);
+                        setVoiceCloneError(null);
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={!voiceCloneFile || !voiceCloneName.trim() || cloningVoice}
+                    onClick={() => void handleCloneVoice()}
+                    className="rounded-lg border border-fuchsia-500/40 bg-fuchsia-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-fuchsia-100 transition hover:bg-fuchsia-500/30 disabled:opacity-40"
+                  >
+                    {cloningVoice ? "Cloning..." : "Clone"}
+                  </button>
+                </div>
+
+                {voiceCloneError && (
+                  <p role="alert" className="mt-2 text-[11px] text-rose-300">
+                    {voiceCloneError}
+                  </p>
+                )}
+                {voiceCloneStatus && (
+                  <p className="mt-2 text-[11px] text-emerald-300">{voiceCloneStatus}</p>
+                )}
+              </div>
+
               {/* Primary Dial CTA */}
               <button
                 type="button"
@@ -1181,13 +1478,13 @@ export default function HomePage() {
           </section>
         </div>
 
-        {/* Live 7-Product Sarvam AI Stack Strip */}
+        {/* Live 11-Product Sarvam AI Stack Strip */}
         <section
           aria-label="Active Sarvam AI products"
           className="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.07] bg-[#12131c]/80 px-4 py-3 text-[11px]"
         >
           <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
-            Sarvam AI Stack · 9 Active
+            Sarvam AI Stack · 11 Active
           </span>
           {(
             [
@@ -1200,6 +1497,8 @@ export default function HomePage() {
               { label: "Document AI", count: status?.sarvam_telemetry?.doc_ai_pages, unit: "pgs" },
               { label: "Dictate (v2/dictate)", count: status?.sarvam_telemetry?.dictate_requests, unit: "notes" },
               { label: "Voice Agents (Samvaad)", count: status?.sarvam_telemetry?.voice_agent_events, unit: "events" },
+              { label: "Content Studio", count: status?.sarvam_telemetry?.content_studio_ops, unit: "ops" },
+              { label: "Cowork MCP", count: status?.sarvam_telemetry?.cowork_mcp_calls, unit: "calls" },
             ] as const
           ).map((item) => (
             <span
@@ -1214,6 +1513,60 @@ export default function HomePage() {
               )}
             </span>
           ))}
+        </section>
+
+        {/* Sarvam Cowork (Remote MCP) Card */}
+        <section
+          aria-label="Sarvam Cowork Remote MCP"
+          className="mt-4 rounded-2xl border border-cyan-500/25 bg-gradient-to-br from-[#0e1520]/90 to-[#11121a]/90 p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Sarvam Cowork (Remote MCP){" "}
+                <span className="ml-1.5 rounded-full border border-cyan-500/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+                  JSON-RPC 2.0
+                </span>
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Connect any MCP client to{" "}
+                <span className="font-mono text-zinc-200">{resolveCoworkMcpUrl()}</span> for{" "}
+                <span className="text-zinc-300">
+                  {coworkManifest?.tools?.length ?? 4} live tools
+                </span>{" "}
+                (mastery, latest debrief, follow-up recap, and next drill).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyCoworkUrl()}
+                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+              >
+                {coworkCopiedUrl ? "MCP URL Copied!" : "Copy MCP URL"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyCoworkPrompt()}
+                className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+              >
+                {coworkCopiedPrompt ? "Prompt Copied!" : "Copy Cowork Prompt"}
+              </button>
+              <button
+                type="button"
+                disabled={coworkTesting}
+                onClick={() => void handleTestCoworkTool()}
+                className="rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
+              >
+                {coworkTesting ? "Calling MCP..." : "Test MCP Tool (get_skill_mastery)"}
+              </button>
+            </div>
+          </div>
+          {coworkSummary && (
+            <p className="mt-3 rounded-xl border border-cyan-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 font-mono text-xs text-cyan-100">
+              {coworkSummary}
+            </p>
+          )}
         </section>
       </main>
 

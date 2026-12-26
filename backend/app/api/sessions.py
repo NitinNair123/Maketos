@@ -202,6 +202,7 @@ class StartSessionRequest(BaseModel):
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
     archetype_override: str | None = None
+    custom_voice_id: str | None = Field(default=None, max_length=120)
 
 
 class TranslateDebriefRequest(BaseModel):
@@ -439,6 +440,13 @@ async def start_simulation_session(
         product_description=product.short_description or "",
         target_buyer_summary=product.target_buyer_summary or "",
     )
+
+    custom_vid = (body.custom_voice_id or "").strip()
+    if custom_vid:
+        if effective_voice != "silent_dev":
+            world_state.pinned_voice.provider = "sarvam"
+        world_state.pinned_voice.voice_id = custom_vid
+        world_state.pinned_voice.voice_label = "Custom Cloned Voice"
 
     customer = Customer(
         user_id=user.id,
