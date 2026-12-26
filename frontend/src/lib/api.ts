@@ -408,6 +408,7 @@ export interface SessionStateResponse {
   session_id: string;
   status: string;
   final_outcome: string;
+  call_type?: "cold_call" | "warm_inbound";
   is_practice_branch?: boolean;
   parent_session_id?: string | null;
   branch_from_turn_index?: number | null;

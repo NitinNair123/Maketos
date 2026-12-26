@@ -27,6 +27,12 @@ import {
   startBrowserSpeechCapture,
   startMicLevelMonitor,
 } from "@/lib/audio-recorder";
+import {
+  RingbackHandle,
+  TelephonyAmbience,
+  playHangupTone,
+  playIndianRingback,
+} from "@/lib/telephony-audio";
 
 type TurnItem = SessionTurnRecord & {
   optimistic_id?: string;
@@ -49,6 +55,7 @@ interface BootPayload {
   };
   turns?: TurnItem[];
   live_mood_indicator?: string;
+  call_type?: "cold_call" | "warm_inbound";
   is_practice_branch?: boolean;
   parent_session_id?: string | null;
   branch_from_turn_index?: number | null;
@@ -134,6 +141,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const utteranceIdRef = useRef<string | null>(null);
   const autoListenActiveRef = useRef<boolean>(false);
   const bootCacheRef = useRef<{ sessionId: string; payload: BootPayload } | null>(null);
+  const ringbackHandleRef = useRef<RingbackHandle | null>(null);
+  const ambienceRef = useRef<TelephonyAmbience | null>(null);
+  const deadAirFiredTurnRef = useRef<number | null>(null);
+  const prevCallEndedRef = useRef<boolean>(false);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
 
   const [loadingSession, setLoadingSession] = useState<boolean>(true);
@@ -148,6 +159,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [liveMood, setLiveMood] = useState<string>("guarded");
   const [callEnded, setCallEnded] = useState<boolean>(false);
   const [callOutcome, setCallOutcome] = useState<string>("in_progress");
+  const [callType, setCallType] = useState<"cold_call" | "warm_inbound">("cold_call");
+  const [isRinging, setIsRinging] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"full" | "phone">("full");
+  const [lineAudioEnabled, setLineAudioEnabled] = useState<boolean>(false);
+  const [deadAirPromptVisible, setDeadAirPromptVisible] = useState<boolean>(false);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
 
   // Phase 2 metadata: Follow-up memory, Practice branch, Persona self-memory
@@ -249,12 +265,26 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     []
   );
 
+  const toggleLineAudio = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (!ambienceRef.current) {
+      ambienceRef.current = new TelephonyAmbience();
+    }
+    if (ambienceRef.current.isRunning()) {
+      ambienceRef.current.stop();
+      setLineAudioEnabled(false);
+    } else {
+      ambienceRef.current.start();
+      setLineAudioEnabled(ambienceRef.current.isRunning());
+    }
+  }, []);
+
   // Live call duration timer
   useEffect(() => {
-    if (callEnded || loadingSession) return;
+    if (callEnded || loadingSession || isRinging) return;
     const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(id);
-  }, [callEnded, loadingSession]);
+  }, [callEnded, loadingSession, isRinging]);
 
   // Hydrate call from sessionStorage (StrictMode-safe) or backend API
   useEffect(() => {
@@ -292,6 +322,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setDaysElapsed(boot.days_elapsed ?? null);
       setRelationshipMemory(boot.relationship_memory ?? []);
       setSelfMemoryActive(Boolean(boot.self_memory_active));
+      if (boot.call_type) {
+        setCallType(boot.call_type);
+      }
       if (boot.live_mood_indicator) {
         setLiveMood(boot.live_mood_indicator);
       }
@@ -305,22 +338,49 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           setSilentDevVoice(true);
         }
         setLoadingSession(false);
-        void playVoice({
-          text: boot.opening_turn.transcript,
-          audioBase64: boot.opening_turn.audio_base64,
-          mimeType: boot.opening_turn.audio_mime_type,
-          useBrowserFallback: boot.opening_turn.use_browser_speech_fallback,
-          languageCode: boot.pinned_voice?.language_code,
-        });
+        const opening = boot.opening_turn;
+        const shouldRing = !boot.is_practice_branch && boot.call_type === "cold_call";
+        if (shouldRing) {
+          setIsRinging(true);
+          const handle = playIndianRingback(1);
+          ringbackHandleRef.current = handle;
+          void handle.promise.then(() => {
+            if (ringbackHandleRef.current === handle) {
+              ringbackHandleRef.current = null;
+            }
+            if (cancelled) return;
+            setIsRinging(false);
+            void playVoice({
+              text: opening.transcript,
+              audioBase64: opening.audio_base64,
+              mimeType: opening.audio_mime_type,
+              useBrowserFallback: opening.use_browser_speech_fallback,
+              languageCode: boot.pinned_voice?.language_code,
+            });
+          });
+        } else {
+          setIsRinging(false);
+          void playVoice({
+            text: opening.transcript,
+            audioBase64: opening.audio_base64,
+            mimeType: opening.audio_mime_type,
+            useBrowserFallback: opening.use_browser_speech_fallback,
+            languageCode: boot.pinned_voice?.language_code,
+          });
+        }
       } else {
         setTurns(boot.turns || []);
         if (boot.pinned_voice?.provider === "browser_fallback") {
           setSilentDevVoice(true);
         }
+        setIsRinging(false);
         setLoadingSession(false);
       }
       return () => {
         cancelled = true;
+        ringbackHandleRef.current?.cancel();
+        ringbackHandleRef.current = null;
+        setIsRinging(false);
         stopVoicePlayback();
       };
     }
@@ -339,6 +399,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setPinnedVoice(data.pinned_voice);
         setProductInfo(data.product);
         setTurns(data.turns || []);
+        if (data.call_type) {
+          setCallType(data.call_type);
+        }
         const latestRagTurn = [...(data.turns || [])]
           .reverse()
           .find((t) => t.speaker === "trainee" && (t.doc_verification_status || t.doc_verification_detail));
@@ -358,6 +421,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           setSilentDevVoice(true);
         }
         if (data.status === "completed") {
+          prevCallEndedRef.current = true;
           setCallEnded(true);
           setCallOutcome(data.final_outcome);
         }
@@ -901,10 +965,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     return true;
   }, [stopVoicePlayback]);
 
-  // Ensure mic streams & recognition stop cleanly on unmount or call end
+  // Ensure mic streams, ringback, ambience & recognition stop cleanly on unmount or call end
   useEffect(() => {
     return () => {
       autoListenActiveRef.current = false;
+      ringbackHandleRef.current?.cancel();
+      ringbackHandleRef.current = null;
+      if (ambienceRef.current) {
+        ambienceRef.current.stop();
+        ambienceRef.current = null;
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
       if (streamAbortRef.current) {
         streamAbortRef.current.abort();
         streamAbortRef.current = null;
@@ -933,9 +1010,91 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     if (callEnded) {
       autoListenActiveRef.current = false;
       setAutoListenActive(false);
+      setDeadAirPromptVisible(false);
+      ringbackHandleRef.current?.cancel();
+      ringbackHandleRef.current = null;
+      setIsRinging(false);
+      if (ambienceRef.current?.isRunning()) {
+        ambienceRef.current.stop();
+        setLineAudioEnabled(false);
+      }
       stopMicCapture(true);
     }
   }, [callEnded, stopMicCapture]);
+
+  // Play authentic hang-up tone when callEnded transitions to true with callOutcome === "hung_up"
+  useEffect(() => {
+    if (loadingSession) return;
+    if (!prevCallEndedRef.current && callEnded && callOutcome === "hung_up") {
+      playHangupTone();
+    }
+    prevCallEndedRef.current = callEnded;
+  }, [callEnded, callOutcome, loadingSession]);
+
+  // Dead-air silence check-in: 10s after a customer turn while idle (0-credit browser speech, max once per turn)
+  useEffect(() => {
+    const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+    const isIdle =
+      !callEnded &&
+      !loadingSession &&
+      !isRinging &&
+      !processingTurn &&
+      !isRecording &&
+      !isAiSpeaking &&
+      lastTurn !== null &&
+      lastTurn.speaker === "customer" &&
+      !lastTurn.streaming_id &&
+      lastTurn.turn_index >= 0;
+
+    if (!isIdle) {
+      setDeadAirPromptVisible(false);
+      return;
+    }
+
+    if (deadAirFiredTurnRef.current === lastTurn.turn_index) {
+      return;
+    }
+
+    const turnIdx = lastTurn.turn_index;
+    const timer = window.setTimeout(() => {
+      if (deadAirFiredTurnRef.current === turnIdx) return;
+      deadAirFiredTurnRef.current = turnIdx;
+      setDeadAirPromptVisible(true);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        try {
+          const langRaw = (
+            pinnedVoice?.language_code ||
+            leadCard?.preferred_language ||
+            "hinglish"
+          ).toLowerCase();
+          const isEnglish =
+            langRaw === "english" || (langRaw.startsWith("en") && !langRaw.includes("hi"));
+          const phrase = isEnglish
+            ? "Hello? Are you still there?"
+            : "Hello? Awaaz aa rahi hai?";
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(phrase);
+          utter.lang = isEnglish ? "en-IN" : "hi-IN";
+          utter.rate = 0.98;
+          window.speechSynthesis.speak(utter);
+        } catch {
+          // safe no-op if speech synthesis unavailable
+        }
+      }
+    }, 10000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    callEnded,
+    isAiSpeaking,
+    isRecording,
+    isRinging,
+    leadCard?.preferred_language,
+    loadingSession,
+    pinnedVoice?.language_code,
+    processingTurn,
+    turns,
+  ]);
 
   const startMicCapture = useCallback(async () => {
     const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
@@ -1355,6 +1514,37 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <div
+            role="group"
+            aria-label="Call view layout"
+            className="inline-flex rounded-xl border border-white/[0.08] bg-white/[0.03] p-0.5 text-[11px]"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === "full"}
+              onClick={() => setViewMode("full")}
+              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                viewMode === "full"
+                  ? "bg-white/[0.12] text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Full Stage
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === "phone"}
+              onClick={() => setViewMode("phone")}
+              className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                viewMode === "phone"
+                  ? "bg-violet-500/25 text-violet-100"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              Phone View
+            </button>
+          </div>
+
           <button
             type="button"
             aria-pressed={coachWhisperEnabled}
@@ -1396,6 +1586,223 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       {/* Main Split Workspace */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Center Call Stage */}
+        {viewMode === "phone" ? (
+          <section className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(124,58,237,0.12),transparent_55%)] px-4 py-6">
+            <div className="flex w-full max-w-sm flex-col items-center rounded-[2.5rem] border border-white/[0.1] bg-[#0e1019]/95 px-6 py-7 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]">
+              {/* Top Phone Status */}
+              <div className="flex w-full items-center justify-between text-[11px] text-zinc-400">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      callEnded
+                        ? "bg-rose-500"
+                        : isRinging
+                        ? "animate-ping bg-amber-400"
+                        : "animate-pulse bg-emerald-400"
+                    }`}
+                  />
+                  {callType === "cold_call" ? "Cold Call" : "Warm Inbound"}
+                </span>
+                <span className="font-mono text-zinc-300">
+                  {isRinging ? "Ringing..." : formatDuration(elapsedSec)}
+                </span>
+              </div>
+
+              {/* Caller Avatar + Pulse */}
+              <div className="relative mt-8 flex h-28 w-28 items-center justify-center">
+                {(isAiSpeaking || isRinging) && (
+                  <>
+                    <span
+                      className={`animate-pulse-ring absolute inset-0 rounded-full border-2 ${
+                        isRinging ? "border-amber-400/70" : "border-violet-400/70"
+                      }`}
+                    />
+                    <span
+                      className={`animate-pulse-ring absolute -inset-3 rounded-full border ${
+                        isRinging ? "border-amber-400/35" : "border-violet-400/35"
+                      } [animation-delay:300ms]`}
+                    />
+                  </>
+                )}
+                <div
+                  className={`flex h-24 w-24 items-center justify-center rounded-full border-2 text-2xl font-bold transition-all ${
+                    isRinging
+                      ? "border-amber-400/80 bg-gradient-to-br from-amber-500/30 to-orange-600/30 text-amber-100"
+                      : isAiSpeaking
+                      ? "border-violet-400/80 bg-gradient-to-br from-violet-600/40 to-indigo-600/40 text-white shadow-[0_0_32px_rgba(139,92,246,0.45)]"
+                      : isRecording
+                      ? "border-rose-400/80 bg-gradient-to-br from-rose-500/30 to-pink-600/25 text-white"
+                      : "border-white/[0.15] bg-white/[0.06] text-zinc-100"
+                  }`}
+                >
+                  {getInitials(leadCard?.full_name)}
+                </div>
+              </div>
+
+              {/* Caller Name & Status */}
+              <h2 className="mt-5 text-center text-xl font-bold tracking-tight text-white">
+                {leadCard?.full_name || "Connecting..."}
+              </h2>
+              <p className="mt-1 text-center text-xs font-medium text-zinc-400">
+                {isRinging
+                  ? `Ringing ${firstName}...`
+                  : callEnded
+                  ? `Call Ended · ${callOutcome.replace(/_/g, " ")}`
+                  : isAiSpeaking
+                  ? `${firstName} is speaking...`
+                  : processingTurn
+                  ? "Thinking..."
+                  : isRecording
+                  ? "Listening to you..."
+                  : deadAirPromptVisible
+                  ? "Prospect waiting on the line..."
+                  : "On the line"}
+              </p>
+              <span
+                className={`mt-2.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium capitalize ${getMoodStyle(
+                  liveMood
+                )}`}
+              >
+                {liveMood}
+              </span>
+
+              {/* Live Mic Level / Speaking Waveform Bars */}
+              <div
+                aria-label="Audio level waveform"
+                className="mt-6 flex h-10 items-center justify-center gap-1"
+              >
+                {[0.35, 0.7, 1.0, 0.85, 0.55, 0.9, 0.6, 0.4, 0.75, 0.5, 0.3].map((weight, idx) => {
+                  const activeMicHeight = Math.max(12, Math.min(100, Math.round(micLevel * 140 * weight)));
+                  return (
+                    <span
+                      key={idx}
+                      style={
+                        isRecording
+                          ? { height: `${activeMicHeight}%` }
+                          : isAiSpeaking
+                          ? { animationDelay: `${idx * 75}ms`, height: `${Math.round(30 + weight * 65)}%` }
+                          : undefined
+                      }
+                      className={`w-1 rounded-full transition-[height] duration-75 ${
+                        isRecording
+                          ? "bg-emerald-400"
+                          : isAiSpeaking
+                          ? "animate-wave-bar bg-violet-400"
+                          : isRinging
+                          ? "animate-pulse h-2 bg-amber-400/70"
+                          : "h-1.5 bg-white/[0.14]"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Latest-Turn Caption */}
+              <div className="mt-5 w-full rounded-2xl border border-white/[0.08] bg-[#141724]/90 px-4 py-3 text-center">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  {liveDraft
+                    ? "You (Speaking)"
+                    : turns.length > 0
+                    ? turns[turns.length - 1].speaker === "customer"
+                      ? firstName
+                      : "You"
+                    : "Caption"}
+                </span>
+                <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-zinc-200">
+                  {liveDraft
+                    ? liveDraft
+                    : isRinging
+                    ? `Dialing ${firstName}... waiting for pickup.`
+                    : turns.length > 0
+                    ? turns[turns.length - 1].transcript
+                    : "Connected — say hello to start your pitch."}
+                </p>
+              </div>
+
+              {deadAirPromptVisible && !callEnded && !isRinging && (
+                <p className="mt-3 rounded-full border border-amber-500/35 bg-amber-500/12 px-3 py-1 text-[11px] font-medium text-amber-200">
+                  Prospect waiting on the line...
+                </p>
+              )}
+
+              {/* Dialer Action Buttons */}
+              <div className="mt-6 grid w-full grid-cols-3 gap-3 text-[11px]">
+                {/* Line Audio Ambience Toggle */}
+                <button
+                  type="button"
+                  aria-pressed={lineAudioEnabled}
+                  disabled={callEnded}
+                  onClick={toggleLineAudio}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-medium transition disabled:opacity-40 ${
+                    lineAudioEnabled
+                      ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
+                      : "border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]"
+                  }`}
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                    <path d="M15.54 8.46a5 5 0 010 7.07" />
+                    <path d="M19.07 4.93a10 10 0 010 14.14" />
+                  </svg>
+                  <span>{lineAudioEnabled ? "Line: ON" : "Line: OFF"}</span>
+                </button>
+
+                {/* Speak / Stop / Interrupt */}
+                <button
+                  type="button"
+                  disabled={callEnded || loadingSession || isRinging || (processingTurn && !canInterruptNow)}
+                  onClick={() => (isRecording ? stopMicCapture() : void startMicCapture())}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-semibold transition disabled:opacity-40 ${
+                    isRecording
+                      ? "border-rose-400/70 bg-rose-500 text-white shadow-[0_0_24px_rgba(244,63,94,0.4)]"
+                      : canInterruptNow
+                      ? "border-amber-400/70 bg-amber-500 text-zinc-950"
+                      : "border-violet-400/60 bg-violet-600 text-white hover:bg-violet-500"
+                  }`}
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                    <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                  </svg>
+                  <span>{isRecording ? "Send" : canInterruptNow ? "Interrupt" : "Speak"}</span>
+                </button>
+
+                {/* Mute AI Voice */}
+                <button
+                  type="button"
+                  disabled={!isAiSpeaking}
+                  onClick={stopVoicePlayback}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-white/[0.04] py-3 font-medium text-zinc-300 transition hover:bg-white/[0.08] disabled:opacity-40"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                    <line x1="23" y1="9" x2="17" y2="15" />
+                    <line x1="17" y1="9" x2="23" y2="15" />
+                  </svg>
+                  <span>Mute AI</span>
+                </button>
+              </div>
+
+              {/* End Call Button */}
+              <button
+                type="button"
+                disabled={endingCall || loadingSession}
+                onClick={handleEndAndDebrief}
+                className="mt-5 flex h-14 w-14 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_10px_30px_-6px_rgba(244,63,94,0.7)] transition hover:bg-rose-400 active:scale-95 disabled:opacity-50"
+                aria-label={endingCall ? "Analyzing call" : callEnded ? "Open debrief" : "End call"}
+                title={callEnded ? "Open Debrief" : "End Call"}
+              >
+                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10.68 13.31a16 16 0 003.41 2.6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7 2 2 0 011.72 2v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.42 19.42 0 01-3.33-2.67m-2.67-3.34a19.79 19.79 0 01-3.07-8.63A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91" />
+                  <line x1="22" y1="2" x2="2" y2="22" />
+                </svg>
+              </button>
+              <span className="mt-2 text-[11px] font-medium text-zinc-400">
+                {endingCall ? "Analyzing..." : callEnded ? "Open Debrief" : "End Call"}
+              </span>
+            </div>
+          </section>
+        ) : (
         <section className="flex min-w-0 flex-1 flex-col">
           {/* Prospect Live Presence Strip */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] bg-[#0c0d14]/70 px-4 py-3 sm:px-5">
@@ -1469,6 +1876,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={lineAudioEnabled}
+                disabled={callEnded}
+                onClick={toggleLineAudio}
+                title="Toggle subtle 300-3400 Hz phone-line comfort noise"
+                className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition disabled:opacity-40 ${
+                  lineAudioEnabled
+                    ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
+                    : "border-white/[0.1] bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
+                }`}
+              >
+                Line Audio: {lineAudioEnabled ? "ON" : "OFF"}
+              </button>
               {!silentDevVoice && pinnedVoice?.provider === "sarvam" && (
                 <div
                   className="inline-flex rounded-xl border border-white/[0.1] bg-white/[0.04] p-0.5 text-[11px]"
@@ -1518,6 +1939,37 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               )}
             </div>
           </div>
+
+          {/* Cold-Call Ringing Banner */}
+          {isRinging && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/12 px-4 py-2.5 text-xs text-amber-100 sm:mx-5"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+                <span className="font-semibold">Ringing {firstName}...</span>
+                <span className="hidden text-amber-200/80 sm:inline">
+                  Cold call dialing · pickup greeting incoming
+                </span>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                400+425 Hz
+              </span>
+            </div>
+          )}
+
+          {/* Dead-Air Silence Check-In Banner */}
+          {deadAirPromptVisible && !callEnded && !isRinging && (
+            <div
+              role="status"
+              className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 sm:mx-5"
+            >
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+              <span>Prospect waiting on the line...</span>
+            </div>
+          )}
 
           {/* Practice Branch Banner */}
           {isPracticeBranch && (
@@ -2030,6 +2482,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </div>
           </div>
         </section>
+        )}
 
         {/* Mobile Drawer Backdrop */}
         {showSidebarMobile && (

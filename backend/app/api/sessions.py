@@ -124,6 +124,7 @@ class StartSessionRequest(BaseModel):
     product_id: str
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     language_style: LanguageKey = "hinglish"
+    call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
     voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
@@ -325,6 +326,7 @@ async def start_simulation_session(
         product_category=product.category or "",
         product_description=product.short_description or "",
         target_buyer_summary=product.target_buyer_summary or "",
+        call_type=body.call_type,
     )
 
     custom_vid = (body.custom_voice_id or "").strip()
@@ -366,6 +368,7 @@ async def start_simulation_session(
         world_state.psych.language_style,
         first_name,
         world_state.pinned_voice.gender,
+        call_type=world_state.psych.call_type,
     )
 
     tts_res = await synthesize_pinned_customer_voice(
@@ -395,6 +398,7 @@ async def start_simulation_session(
     payload = {
         "session_id": sim_session.id,
         "status": sim_session.status,
+        "call_type": world_state.psych.call_type,
         "self_memory_active": bool(
             world_state.self_memory.buying_for or world_state.self_memory.current_situation
         ),
@@ -447,6 +451,7 @@ async def get_session_state_for_client(
     return {
         "session_id": sim_session.id,
         "status": sim_session.status,
+        "call_type": world_state.psych.call_type,
         "final_outcome": sim_session.final_outcome,
         "is_practice_branch": sim_session.is_practice_branch,
         "parent_session_id": sim_session.parent_session_id,

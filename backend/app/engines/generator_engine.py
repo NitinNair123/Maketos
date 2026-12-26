@@ -2,6 +2,7 @@
 
 import random
 import re
+from typing import Literal
 from app.config import settings
 from app.engines.languages import get_language_spec
 from app.models.domain import (
@@ -311,6 +312,17 @@ _FINANCE_KEYWORDS_RE = re.compile(
     re.I,
 )
 
+_COLD_CALL_DAILY_CONTEXTS = (
+    "Stuck in bumper-to-bumper traffic heading to a client meeting; picked up on Bluetooth with limited patience.",
+    "Just stepped out of a daily standup with literally 2 minutes before the next review call.",
+    "Reviewing GST invoices at the shop counter while staff keep waiting for sign-off.",
+    "Between back-to-back calls during a rushed lunch break at your desk.",
+    "Wrapping up a tense vendor follow-up call; picked up thinking this might be a delivery or callback.",
+    "In the middle of school drop-off / family errand in a noisy parking lot, short on time.",
+    "Clearing urgent WhatsApp approvals and month-end emails before a 4 PM deadline.",
+    "Stepped into the office corridor between meetings; can only spare a minute if it's genuinely relevant.",
+)
+
 
 def _infer_product_domain(
     product_name: str,
@@ -488,6 +500,7 @@ def generate_customer_world_state(
     product_category: str = "",
     product_description: str = "",
     target_buyer_summary: str = "",
+    call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound",
 ) -> CustomerWorldState:
     rng = random.Random(seed)
     domain = _infer_product_domain(
@@ -651,6 +664,23 @@ def generate_customer_world_state(
         authority=authority,
     )
 
+    is_cold_call = call_type == "cold_call"
+    if is_cold_call:
+        lead_source_value = "Cold outbound call (unsolicited)"
+        background_summary_value = f"{persona['profession']} based in {persona['city']}."
+        known_requirement_value = (
+            "Unsolicited cold call — prospect has NOT inquired and does not know your company or product yet."
+        )
+        self_memory.daily_context = rng.choice(_COLD_CALL_DAILY_CONTEXTS)
+        initial_trust = max(20, arch["trust"] - 10)
+        initial_patience = max(45, max(25, min(95, arch["patience"] + diff_patience_mod)) - 10)
+    else:
+        lead_source_value = rng.choice(lead_sources)
+        background_summary_value = f"{persona['profession']} based in {persona['city']} evaluating {product_name}."
+        known_requirement_value = f"Inquired about {product_name} pricing and outcome track record."
+        initial_trust = arch["trust"]
+        initial_patience = max(25, min(95, arch["patience"] + diff_patience_mod))
+
     pinned_voice = select_pinned_voice(
         gender=persona["gender"],
         language_style=language_style,
@@ -663,9 +693,9 @@ def generate_customer_world_state(
             age=persona["age"],
             profession=persona["profession"],
             city=persona["city"],
-            lead_source=rng.choice(lead_sources),
-            background_summary=f"{persona['profession']} based in {persona['city']} evaluating {product_name}.",
-            known_requirement=f"Inquired about {product_name} pricing and outcome track record.",
+            lead_source=lead_source_value,
+            background_summary=background_summary_value,
+            known_requirement=known_requirement_value,
             speaking_style=arch.get("speaking_style", "natural conversational Indian phone caller"),
         ),
         self_memory=self_memory,
@@ -701,12 +731,13 @@ def generate_customer_world_state(
             permanent_personality=arch["personality"],
             knowledge_profile=knowledge,  # type: ignore[arg-type]
             language_style=language_style,  # type: ignore[arg-type]
+            call_type=call_type,
             verbosity=rng.choice(["blunt_short", "blunt_short", "moderate"]),  # type: ignore[arg-type]
             directness=rng.choice(["direct", "indirect_polite"]),  # type: ignore[arg-type]
             initial_mood=rng.choice(["cautious", "slightly_rushed", "skeptical", "focused"]),
             current_emotion="guarded",
-            trust_score=arch["trust"],
-            patience_score=max(25, min(95, arch["patience"] + diff_patience_mod)),
+            trust_score=initial_trust,
+            patience_score=initial_patience,
             perceived_value_score=40,
         ),
     )

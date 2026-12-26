@@ -87,6 +87,7 @@ export default function HomePage() {
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [languageStyle, setLanguageStyle] = useState<LanguageKey>("hinglish");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [callType, setCallType] = useState<"cold_call" | "warm_inbound">("cold_call");
   const [selectedArchetype, setSelectedArchetype] = useState<string>("");
   const [leadInfoLevel, setLeadInfoLevel] = useState<"minimal" | "basic" | "detailed">("basic");
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
@@ -287,6 +288,7 @@ export default function HomePage() {
           lead_info_level: leadInfoLevel,
           voice_strategy: resolvedVoice,
           tts_mode: ttsMode,
+          call_type: callType,
           archetype_override: resolvedArchetype,
           custom_voice_id: selectedCustomVoiceId || null,
         }),
@@ -300,7 +302,10 @@ export default function HomePage() {
       }
       const data = await res.json();
       try {
-        sessionStorage.setItem(`session_boot_${data.session_id}`, JSON.stringify(data));
+        sessionStorage.setItem(
+          `session_boot_${data.session_id}`,
+          JSON.stringify({ ...data, call_type: data.call_type ?? callType })
+        );
       } catch {
         // Ignore storage quota errors; call page cleanly hydrates from GET /api/sessions/{id}
       }
@@ -1194,6 +1199,37 @@ export default function HomePage() {
                       {lang.native && (
                         <span className="block text-[10px] text-zinc-500 leading-tight">{lang.native}</span>
                       )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Call Type */}
+              <div>
+                <span className="mb-2 block text-xs font-medium text-zinc-400">Call Type</span>
+                <div
+                  role="group"
+                  aria-label="Select call type"
+                  className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/[0.06] bg-[#0a0b10] p-1"
+                >
+                  {(
+                    [
+                      { id: "cold_call", label: "Cold Call (Unknown Number)" },
+                      { id: "warm_inbound", label: "Warm Inbound Lead" },
+                    ] as const
+                  ).map((ct) => (
+                    <button
+                      key={ct.id}
+                      type="button"
+                      aria-pressed={callType === ct.id}
+                      onClick={() => setCallType(ct.id)}
+                      className={`rounded-lg px-2.5 py-2 text-[11px] font-semibold leading-tight transition-all ${
+                        callType === ct.id
+                          ? "bg-white/[0.1] text-white shadow-sm"
+                          : "text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {ct.label}
                     </button>
                   ))}
                 </div>

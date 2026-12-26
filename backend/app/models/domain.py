@@ -96,6 +96,7 @@ class DynamicPsychologicalState(BaseModel):
         "punjabi",
         "odia",
     ] = "hinglish"
+    call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound"
     verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
     directness: Literal["direct", "indirect_polite"] = "direct"
     initial_mood: str = "cautious"

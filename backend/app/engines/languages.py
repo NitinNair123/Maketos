@@ -215,10 +215,48 @@ def get_language_spec(key: str | None) -> LanguageSpec:
     return SUPPORTED_LANGUAGES["hinglish"]
 
 
-def get_opening_greeting(language_style: str, first_name: str, gender: str) -> str:
-    """Natural, native opening greeting for Call #1 across all 11 supported languages."""
+def get_opening_greeting(
+    language_style: str,
+    first_name: str,
+    gender: str,
+    call_type: str = "warm_inbound",
+) -> str:
+    """Natural, native opening greeting for Call #1 across all 12 supported modes."""
     lang = (language_style or "hinglish").strip().lower()
     is_male = gender == "male"
+    if (call_type or "warm_inbound").strip().lower() == "cold_call":
+        if lang == "hinglish":
+            return (
+                "Hello? Haan, kaun bol raha hai?"
+                if is_male
+                else "Hello... ji, kahan se bol rahe hain?"
+            )
+        if lang == "hindi":
+            return (
+                "हैलो? हाँ, कौन बोल रहा है?"
+                if is_male
+                else "हैलो... जी, कहाँ से बोल रहे हैं?"
+            )
+        if lang == "tamil":
+            return "ஹலோ? யாரு பேசுறீங்க?"
+        if lang == "telugu":
+            return "హలో? ఎవరు మాట్లాడుతున్నారు?"
+        if lang == "kannada":
+            return "ಹಲೋ? ಯಾರು ಮಾತಾಡ್ತಿರೋದು?"
+        if lang == "bengali":
+            return "হ্যালো? কে বলছেন?"
+        if lang == "marathi":
+            return "हॅलो? कोण बोलतंय?"
+        if lang == "gujarati":
+            return "હેલો? કોણ બોલો છો?"
+        if lang == "malayalam":
+            return "ഹലോ? ആരാണ് സംസാരിക്കുന്നത്?"
+        if lang == "punjabi":
+            return "ਹੈਲੋ? ਕੌਣ ਬੋਲ ਰਹੇ ਹੋ ਜੀ?"
+        if lang == "odia":
+            return "ହ୍ୟାଲୋ? କିଏ କହୁଛନ୍ତି?"
+        return "Hello? Who's this?"
+
     if lang == "hinglish":
         return (
             f"Hello? Haan, {first_name} bol raha hoon—kis silsile mein call kiya?"

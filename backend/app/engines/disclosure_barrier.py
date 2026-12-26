@@ -47,10 +47,23 @@ def compile_disclosure_policy(
 
     # 1. Persona Summary (Public & experiential traits + product list price, NO raw financial ceilings)
     list_price_int = int(round(price.product_selling_price))
+    is_cold_call_opening = (
+        psych.call_type == "cold_call" and psych.conviction_flags.trainee_turns_completed < 2
+    )
+    if is_cold_call_opening:
+        enquiry_clause = (
+            f"What you enquired about: None — unsolicited cold call from an unknown number "
+            f"(public list price reference: ₹{list_price_int:,}). "
+        )
+    else:
+        enquiry_clause = (
+            f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} "
+            f"(public list price: ₹{list_price_int:,}). "
+        )
     persona_summary = (
         f"Name: {_safe_prompt_text(identity.full_name, 80)}, {identity.age}, "
         f"{_safe_prompt_text(identity.profession, 100)} in {_safe_prompt_text(identity.city, 60)}. "
-        f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} (public list price: ₹{list_price_int:,}). "
+        f"{enquiry_clause}"
         f"Personality: {', '.join(psych.permanent_personality)}. "
         f"Speaking style: {_safe_prompt_text(identity.speaking_style, 140)}. "
         f"Category familiarity: {psych.knowledge_profile.replace('_', ' ')}. "
@@ -100,6 +113,13 @@ def compile_disclosure_policy(
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
     communication_rules = f"{lang_directive} {len_directive}{anchor_cue}"
+    if is_cold_call_opening:
+        communication_rules += (
+            " UNSOLICITED COLD CALL: You did NOT request this call and do NOT know the caller's product until they tell you. "
+            "NEVER say their product name before they do. If they launch into a robotic sales pitch without respecting your time, "
+            "cut in skeptically ('Busy hoon abhi, seedha batao kaam kya hai' / 'Not interested, WhatsApp pe bhej do'). "
+            "If they use a sharp, respectful pattern-interrupt opener, pause and give them 30 seconds."
+        )
     if psych.trust_score < 30 or psych.patience_score < 45:
         communication_rules += (
             " You are annoyed/guarded right now: DO NOT indulge off-topic trivia, directions, or general chat"
