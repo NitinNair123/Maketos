@@ -16,7 +16,7 @@ export function SpotlightCard({
   children,
   className = "",
   active = false,
-  accentColor = "rgba(16, 185, 129, 0.16)",
+  accentColor = "rgba(125, 211, 252, 0.24)",
   onClick,
   role,
   tabIndex,
@@ -38,10 +38,10 @@ export function SpotlightCard({
       role={role}
       tabIndex={tabIndex}
       style={style}
-      className={`spotlight-card rounded-2xl border transition-all duration-200 hover:-translate-y-0.5 ${
+      className={`spotlight-card liquid-glass-subtle rounded-2xl border transition-all duration-200 hover:-translate-y-0.5 ${
         active
-          ? "border-emerald-500/40 bg-emerald-500/[0.06] shadow-[0_0_24px_rgba(16,185,129,0.12)]"
-          : "border-white/[0.08] bg-white/[0.025] hover:border-white/[0.16]"
+          ? "border-sky-300/60 bg-sky-400/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_0_28px_rgba(56,189,248,0.24)]"
+          : "border-sky-200/[0.16] hover:border-sky-200/[0.34]"
       } ${className}`}
     >
       {children}

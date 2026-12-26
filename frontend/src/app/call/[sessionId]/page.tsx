@@ -117,7 +117,7 @@ function getMoodStyle(mood: string): string {
   if (m.includes("interested") || m.includes("curious") || m.includes("warming")) {
     return "border-sky-500/30 bg-sky-500/10 text-sky-200";
   }
-  return "border-white/[0.1] bg-white/[0.04] text-zinc-300";
+  return "border-sky-200/[0.22] bg-white/[0.04] text-zinc-300";
 }
 
 function getCustomerInterruptThresholdSec(mood: string): number {
@@ -1753,14 +1753,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const canInterruptNow = (isAiSpeaking || streamingReplyActive) && !isRecording && !callEnded;
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#090a0f]">
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#071f3b]/65">
       {/* Slim Top Call Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-[#0d0e15]/90 px-4 backdrop-blur-xl sm:px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-sky-200/[0.15] bg-[#0d0e15]/90 px-4 backdrop-blur-xl sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
             aria-label="Back to Home"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white"
             title="Back to Home"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1794,7 +1794,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           <div
             role="group"
             aria-label="Call view layout"
-            className="inline-flex rounded-xl border border-white/[0.08] bg-white/[0.03] p-0.5 text-[11px]"
+            className="inline-flex rounded-xl border border-sky-200/[0.18] bg-white/[0.03] p-0.5 text-[11px]"
           >
             <button
               type="button"
@@ -1814,7 +1814,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               onClick={() => setViewMode("phone")}
               className={`rounded-lg px-2.5 py-1 font-medium transition ${
                 viewMode === "phone"
-                  ? "bg-violet-500/25 text-violet-100"
+                  ? "bg-sky-400/25 text-violet-100"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -1838,8 +1838,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             title="Toggle real-time skill coaching hint"
             className={`hidden rounded-xl border px-3 py-1.5 text-xs font-medium transition sm:inline-flex sm:items-center sm:gap-1.5 ${
               coachWhisperEnabled
-                ? "border-violet-500/40 bg-violet-500/15 text-violet-200"
-                : "border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+                ? "border-sky-300/40 bg-sky-400/15 text-sky-100"
+                : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
             }`}
           >
             Coach: {coachWhisperEnabled ? "ON" : "OFF"}
@@ -1849,7 +1849,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             type="button"
             aria-expanded={showSidebarMobile}
             onClick={() => setShowSidebarMobile((v) => !v)}
-            className="rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.08] lg:hidden"
+            className="rounded-xl border border-sky-200/[0.18] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.08] lg:hidden"
           >
             {showSidebarMobile ? "Hide Info" : "Lead Info"}
           </button>
@@ -1873,8 +1873,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Center Call Stage */}
         {viewMode === "phone" ? (
-          <section className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(124,58,237,0.12),transparent_55%)] px-4 py-6">
-            <div className="flex w-full max-w-sm flex-col items-center rounded-[2.5rem] border border-white/[0.1] bg-[#0e1019]/95 px-6 py-7 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]">
+          <section className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.12),transparent_55%)] px-4 py-6">
+            <div className="flex w-full max-w-sm flex-col items-center rounded-[2.5rem] border border-sky-200/[0.22] bg-[#0e1019]/95 px-6 py-7 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.85)]">
               {/* Top Phone Status */}
               <div className="flex w-full items-center justify-between text-[11px] text-zinc-400">
                 <span className="inline-flex items-center gap-1.5 font-medium">
@@ -1955,7 +1955,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         isRecording
                           ? "bg-emerald-400"
                           : isAiSpeaking
-                          ? "animate-wave-bar bg-violet-400"
+                          ? "animate-wave-bar bg-sky-300"
                           : isRinging
                           ? "animate-pulse h-2 bg-amber-400/70"
                           : "h-1.5 bg-white/[0.14]"
@@ -1966,7 +1966,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
 
               {/* Latest-Turn Caption */}
-              <div className="mt-5 w-full rounded-2xl border border-white/[0.08] bg-[#141724]/90 px-4 py-3 text-center">
+              <div className="mt-5 w-full rounded-2xl border border-sky-200/[0.18] bg-[#141724]/90 px-4 py-3 text-center">
                 <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   {liveDraft
                     ? "You (Speaking)"
@@ -2004,7 +2004,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-medium transition disabled:opacity-40 ${
                     lineAudioEnabled
                       ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                      : "border-white/[0.08] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]"
+                      : "border-sky-200/[0.18] bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]"
                   }`}
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2025,7 +2025,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       ? "border-rose-400/70 bg-rose-500 text-white shadow-[0_0_24px_rgba(244,63,94,0.4)]"
                       : canInterruptNow
                       ? "border-amber-400/70 bg-amber-500 text-zinc-950"
-                      : "border-violet-400/60 bg-violet-600 text-white hover:bg-violet-500"
+                      : "border-sky-200/60 bg-sky-500 text-white hover:bg-sky-400"
                   }`}
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2075,7 +2075,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         ) : (
         <section className="flex min-w-0 flex-1 flex-col">
           {/* Prospect Live Presence Strip */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] bg-[#0c0d14]/70 px-4 py-3 sm:px-5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-sky-200/[0.14] bg-[#092445]/52 px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3.5">
               <VoiceAuraOrb
                 initials={getInitials(leadCard?.full_name)}
@@ -2091,13 +2091,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-white">{firstName}</span>
                   {isAiSpeaking ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-violet-300">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-200">
                       <span className="flex h-3 items-center gap-0.5">
                         {[0, 120, 240, 80, 180].map((delay, i) => (
                           <span
                             key={i}
                             style={{ animationDelay: `${delay}ms` }}
-                            className="animate-wave-bar h-3 w-0.5 rounded-full bg-violet-400"
+                            className="animate-wave-bar h-3 w-0.5 rounded-full bg-sky-300"
                           />
                         ))}
                       </span>
@@ -2150,14 +2150,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition disabled:opacity-40 ${
                   lineAudioEnabled
                     ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                    : "border-white/[0.1] bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
+                    : "border-sky-200/[0.22] bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
                 }`}
               >
                 Line Audio: {lineAudioEnabled ? "ON" : "OFF"}
               </button>
               {!silentDevVoice && pinnedVoice?.provider === "sarvam" && (
                 <div
-                  className="inline-flex rounded-xl border border-white/[0.1] bg-white/[0.04] p-0.5 text-[11px]"
+                  className="inline-flex rounded-xl border border-sky-200/[0.22] bg-white/[0.04] p-0.5 text-[11px]"
                   role="group"
                   aria-label="Voice speed or quality"
                 >
@@ -2197,7 +2197,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 <button
                   type="button"
                   onClick={stopVoicePlayback}
-                  className="rounded-xl border border-white/[0.1] bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
+                  className="rounded-xl border border-sky-200/[0.22] bg-white/[0.05] px-3 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
                 >
                   Mute / Stop Voice
                 </button>
@@ -2276,9 +2276,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           )}
 
           {callEnded && (
-            <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-500/40 bg-violet-500/15 px-4 py-3 sm:mx-5">
+            <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-300/40 bg-sky-400/15 px-4 py-3 sm:mx-5">
               <div className="text-xs text-zinc-100">
-                <strong className="capitalize text-violet-200">
+                <strong className="capitalize text-sky-100">
                   Call Ended · {callOutcome.replace(/_/g, " ")}
                 </strong>{" "}
                 — Ready to reveal hidden budget, bluffs, and coaching feedback.
@@ -2287,7 +2287,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 type="button"
                 disabled={endingCall}
                 onClick={handleEndAndDebrief}
-                className="rounded-xl bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+                className="rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-400 disabled:opacity-50"
               >
                 {endingCall ? "Analyzing..." : "Open Debrief →"}
               </button>
@@ -2298,7 +2298,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5">
             {loadingSession ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-                <span className="h-6 w-6 animate-spin rounded-full border-2 border-violet-500/30 border-t-violet-400" />
+                <span className="h-6 w-6 animate-spin rounded-full border-2 border-sky-300/30 border-t-sky-300" />
                 <p className="text-xs text-zinc-400">Connecting to prospect...</p>
               </div>
             ) : (
@@ -2313,15 +2313,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                       className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                         isRep
                           ? t.optimistic_id
-                            ? "rounded-br-md bg-gradient-to-br from-violet-600/80 to-indigo-600/80 text-white/95 shadow-md shadow-violet-950/20"
-                            : "rounded-br-md bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-950/30"
-                          : "rounded-bl-md border border-white/[0.08] bg-[#141621] text-zinc-100"
+                            ? "rounded-br-md bg-gradient-to-br from-sky-500/80 to-blue-500/80 text-white/95 shadow-md shadow-violet-950/20"
+                            : "rounded-br-md bg-gradient-to-br from-sky-400 to-blue-500 text-white shadow-md shadow-violet-950/30"
+                          : "rounded-bl-md border border-sky-200/[0.18] bg-[#141621] text-zinc-100"
                       }`}
                     >
                       <p className="whitespace-pre-wrap break-words">
                         {t.transcript}
                         {t.streaming_id && (
-                          <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-violet-400 align-middle" />
+                          <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-sky-300 align-middle" />
                         )}
                       </p>
                     </div>
@@ -2358,7 +2358,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         </span>
                       )}
                       {!isRep && t.llm_provider && !t.is_fallback && (
-                        <span className="rounded-md border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-200">
+                        <span className="rounded-md border border-sky-300/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-100">
                           {t.llm_provider === "sarvam" ? "Sarvam 105B" : t.llm_provider}
                         </span>
                       )}
@@ -2392,9 +2392,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
             {liveDraft && (
               <div className="animate-message-in flex flex-col items-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md border border-violet-500/35 bg-violet-500/10 px-4 py-2.5 text-sm italic text-violet-200 sm:max-w-[78%]">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md border border-sky-300/35 bg-sky-400/10 px-4 py-2.5 text-sm italic text-sky-100 sm:max-w-[78%]">
                   <span className="whitespace-pre-wrap break-words">{liveDraft}</span>
-                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-violet-300 align-middle" />
+                  <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-sky-200 align-middle" />
                 </div>
                 {speculatingDraft && (
                   <span className="mt-1 px-1 text-[10px] text-emerald-300/90">
@@ -2406,7 +2406,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
             {processingTurn && !streamingReplyActive && (
               <div className="animate-message-in flex items-start" aria-label="Prospect is responding">
-                <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-white/[0.07] bg-[#141621] px-4 py-3">
+                <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-sky-200/[0.16] bg-[#141621] px-4 py-3">
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:0ms]" />
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:150ms]" />
                   <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-zinc-400 [animation-delay:300ms]" />
@@ -2418,14 +2418,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Ergonomic Voice & Input Dock */}
-          <div className="shrink-0 border-t border-white/[0.07] bg-[#0c0d14]/95 px-4 py-3.5 backdrop-blur-xl sm:px-5 sm:py-4">
+          <div className="shrink-0 border-t border-sky-200/[0.16] bg-[#092445]/58/95 px-4 py-3.5 backdrop-blur-xl sm:px-5 sm:py-4">
             <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3">
               {coachWhisperEnabled && coachWhisper && !callEnded && (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-xl border border-violet-500/25 bg-violet-500/[0.08] px-3 py-2 text-[11px] text-violet-200"
+                  className="flex items-start gap-2 rounded-xl border border-sky-300/25 bg-sky-400/[0.08] px-3 py-2 text-[11px] text-sky-100"
                 >
-                  <span className="shrink-0 font-semibold uppercase tracking-wider text-violet-300">
+                  <span className="shrink-0 font-semibold uppercase tracking-wider text-sky-200">
                     Coach
                   </span>
                   <span className="leading-snug text-zinc-200">{coachWhisper}</span>
@@ -2437,7 +2437,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 <div
                   role="group"
                   aria-label="Microphone capture mode"
-                  className="flex shrink-0 rounded-xl border border-white/[0.07] bg-[#090a0f] p-1 text-[11px]"
+                  className="flex shrink-0 rounded-xl border border-sky-200/[0.16] bg-[#071f3b]/65 p-1 text-[11px]"
                 >
                   <button
                     type="button"
@@ -2556,7 +2556,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         ? "bg-rose-500 text-white shadow-[0_0_32px_rgba(244,63,94,0.45)] ring-4 ring-rose-500/25"
                         : canInterruptNow
                         ? "bg-amber-500 text-zinc-950 shadow-[0_8px_24px_-6px_rgba(245,158,11,0.55)] hover:bg-amber-400"
-                        : "bg-violet-600 text-white shadow-[0_8px_24px_-6px_rgba(124,58,237,0.55)] hover:bg-violet-500"
+                        : "bg-sky-500 text-white shadow-[0_8px_24px_-6px_rgba(56,189,248,0.55)] hover:bg-sky-400"
                     }`}
                   >
                     {isRecording ? (
@@ -2612,7 +2612,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                             <span
                               key={i}
                               style={{ animationDelay: `${d}ms` }}
-                              className="animate-wave-bar h-4 w-0.5 rounded-full bg-zinc-950"
+                              className="animate-wave-bar h-4 w-0.5 rounded-full bg-[#082342]/70"
                             />
                           ))}
                         </span>
@@ -2717,8 +2717,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               )}
 
               {transcribingAudio && (
-                <div className="flex items-center justify-center gap-2 text-[11px] text-violet-300">
-                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-violet-400/30 border-t-violet-300" />
+                <div className="flex items-center justify-center gap-2 text-[11px] text-sky-200">
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-sky-200/30 border-t-sky-200" />
                   Transcribing via Sarvam Saaras v4...
                 </div>
               )}
@@ -2770,7 +2770,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         type="button"
                         disabled={processingTurn || callEnded || loadingSession}
                         onClick={() => void handleQuickMove(move.prompt)}
-                        className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-violet-500/40 hover:bg-violet-500/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                        className="rounded-lg border border-sky-200/[0.18] bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-sky-300/40 hover:bg-sky-400/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {move.label}
                       </button>
@@ -2787,12 +2787,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   onChange={(e) => setTextInput(e.target.value)}
                   aria-label="Type your reply"
                   placeholder="Or type your reply in English / Hinglish and press Enter..."
-                  className="w-full rounded-xl border border-white/[0.08] bg-[#131520] py-2.5 pl-4 pr-20 text-xs text-zinc-100 placeholder:text-zinc-500 transition focus:border-violet-500/60 focus:outline-none disabled:opacity-40"
+                  className="w-full rounded-xl border border-sky-200/[0.18] bg-[#131520] py-2.5 pl-4 pr-20 text-xs text-zinc-100 placeholder:text-zinc-500 transition focus:border-sky-300/60 focus:outline-none disabled:opacity-40"
                 />
                 <button
                   type="submit"
                   disabled={processingTurn || callEnded || loadingSession || !textInput.trim()}
-                  className="absolute right-1.5 inline-flex items-center gap-1 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-violet-600 disabled:opacity-30"
+                  className="absolute right-1.5 inline-flex items-center gap-1 rounded-lg bg-white/[0.1] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:opacity-30"
                 >
                   Send
                 </button>
@@ -2819,23 +2819,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             showSidebarMobile
               ? "fixed bottom-0 right-0 top-14 z-40 flex w-[min(20rem,85vw)] shadow-2xl"
               : "hidden"
-          } shrink-0 flex-col gap-3 overflow-y-auto border-l border-white/[0.06] bg-[#0d0e15] p-4 pb-6 lg:static lg:z-auto lg:flex lg:w-80`}
+          } shrink-0 flex-col gap-3 overflow-y-auto border-l border-sky-200/[0.15] bg-[#0d0e15] p-4 pb-6 lg:static lg:z-auto lg:flex lg:w-80`}
         >
           {/* Mobile Drawer Header */}
-          <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5 lg:hidden">
+          <div className="flex items-center justify-between border-b border-sky-200/[0.15] pb-2.5 lg:hidden">
             <span className="text-xs font-semibold text-white">Call Info &amp; Audio</span>
             <button
               type="button"
               aria-label="Close lead info drawer"
               onClick={() => setShowSidebarMobile(false)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-xs text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-200/[0.18] bg-white/[0.04] text-xs text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
             >
               ✕
             </button>
           </div>
 
           {/* CRM Lead Card */}
-          <div className="rounded-2xl border border-white/[0.07] bg-[#12131c] p-3.5">
+          <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 CRM Lead ({leadCard?.level || "basic"})
@@ -2844,12 +2844,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 {selfMemoryActive && (
                   <span
                     title="Persona has a grounded personal backstory and remembers facts disclosed during the call"
-                    className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-300"
+                    className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-medium text-sky-200"
                   >
                     Self-Memory Active
                   </span>
                 )}
-                <span className="rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[10px] text-zinc-400">
+                <span className="rounded-full border border-sky-200/[0.16] bg-white/[0.03] px-2 py-0.5 text-[10px] text-zinc-400">
                   Budget Hidden
                 </span>
               </div>
@@ -2903,7 +2903,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   {relationshipMemory.slice(-2).map((mem, idx) => (
                     <div
                       key={`${mem.call_number}-${idx}`}
-                      className="rounded-xl border border-white/[0.06] bg-[#0a0b10]/80 p-2.5 text-[11px]"
+                      className="rounded-xl border border-sky-200/[0.15] bg-[#082242]/60 p-2.5 text-[11px]"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-zinc-400">
                         <span className="font-semibold text-zinc-200">
@@ -2929,7 +2929,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
           {/* Product Card */}
           {productInfo && (
-            <div className="rounded-2xl border border-white/[0.07] bg-[#12131c] p-3.5 text-xs">
+            <div className="rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5 text-xs">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Pitching</div>
               <div className="mt-1 break-words font-semibold text-white">{productInfo.name}</div>
               <div className="mt-1.5 inline-block rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-emerald-300">
@@ -2940,14 +2940,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           )}
 
           {/* In-Call Document Sharing (RAG + Vocal Claim Verification) */}
-          <div className="space-y-2.5 rounded-2xl border border-violet-500/20 bg-[#12131c] p-3.5 text-xs">
+          <div className="space-y-2.5 rounded-2xl border border-sky-300/20 bg-[#0d3056]/62 p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-200">
                 Share Doc (RAG)
               </div>
               <label
-                className={`rounded-lg border border-violet-400/40 bg-violet-500/20 px-2.5 py-1 text-[10px] font-semibold text-violet-100 transition ${
-                  uploadingDoc || callEnded ? "opacity-50" : "cursor-pointer hover:bg-violet-500/30"
+                className={`rounded-lg border border-sky-200/40 bg-sky-400/20 px-2.5 py-1 text-[10px] font-semibold text-violet-100 transition ${
+                  uploadingDoc || callEnded ? "opacity-50" : "cursor-pointer hover:bg-sky-400/30"
                 }`}
               >
                 {uploadingDoc ? "Indexing..." : "Share File"}
@@ -2986,7 +2986,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   </p>
                 )}
                 {lastDocDetail?.citations && lastDocDetail.citations.length > 0 && (
-                  <ul className="space-y-1 border-t border-white/[0.08] pt-1.5">
+                  <ul className="space-y-1 border-t border-sky-200/[0.18] pt-1.5">
                     {lastDocDetail.citations.map((cit, idx) => (
                       <li key={`${cit.filename}-${cit.chunk_idx}-${idx}`} className="rounded bg-black/25 px-2 py-1 text-[10px]">
                         <div className="flex flex-wrap items-center justify-between gap-1 font-mono">
@@ -3010,7 +3010,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 {sharedDocs.slice(0, 4).map((d) => (
                   <li
                     key={d.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#090a0f] px-2.5 py-1.5 text-[10px]"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/[0.15] bg-[#071f3b]/65 px-2.5 py-1.5 text-[10px]"
                   >
                     <span className="truncate text-zinc-200">{d.filename}</span>
                     <span className="shrink-0 text-zinc-500">{d.chunk_count}c</span>
@@ -3025,7 +3025,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Private In-Call Cowork Copilot */}
-          <div className="space-y-2.5 rounded-2xl border border-cyan-500/25 bg-[#12131c] p-3.5 text-xs">
+          <div className="space-y-2.5 rounded-2xl border border-cyan-500/25 bg-[#0d3056]/62 p-3.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                 Cowork Copilot
@@ -3060,7 +3060,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   type="button"
                   disabled={coworkSending}
                   onClick={() => void handleRunCoworkAction(chip.instruction, chip.channel)}
-                  className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-white disabled:opacity-40"
+                  className="rounded-lg border border-sky-200/[0.22] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-white disabled:opacity-40"
                 >
                   {chip.label}
                 </button>
@@ -3080,7 +3080,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 onChange={(e) => setCoworkInstruction(e.target.value)}
                 disabled={coworkSending}
                 placeholder={`Tell Cowork what to send to ${firstName}...`}
-                className="w-full rounded-lg border border-white/[0.1] bg-[#090a0f] px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+                className="w-full rounded-lg border border-sky-200/[0.22] bg-[#071f3b]/65 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
               />
               <div className="flex gap-1.5">
                 <input
@@ -3089,7 +3089,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   onChange={(e) => setCoworkRecipientEmail(e.target.value)}
                   disabled={coworkSending}
                   placeholder="Recipient email (optional)"
-                  className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#090a0f] px-2.5 py-1.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+                  className="min-w-0 flex-1 rounded-lg border border-sky-200/[0.18] bg-[#071f3b]/65 px-2.5 py-1.5 text-[10px] text-zinc-200 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
                 />
                 <button
                   type="submit"
@@ -3108,7 +3108,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             )}
 
             {vaultDocs.length > 0 && (
-              <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
+              <div className="space-y-1.5 border-t border-sky-200/[0.15] pt-2">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Shared Vault ({vaultDocs.length} docs) — Click or Say &ldquo;Hey Cowork&rdquo;
                 </div>
@@ -3125,7 +3125,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         })
                       }
                       title={doc.preview}
-                      className="max-w-full truncate rounded-md border border-white/[0.08] bg-[#090a0f] px-2 py-1 text-[10px] text-zinc-300 transition hover:border-cyan-500/45 hover:bg-cyan-500/10 hover:text-cyan-100 disabled:opacity-40"
+                      className="max-w-full truncate rounded-md border border-sky-200/[0.18] bg-[#071f3b]/65 px-2 py-1 text-[10px] text-zinc-300 transition hover:border-cyan-500/45 hover:bg-cyan-500/10 hover:text-cyan-100 disabled:opacity-40"
                     >
                       {doc.title.split("—")[0].trim()}
                     </button>
@@ -3148,7 +3148,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Audio Controls */}
-          <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#12131c] p-3.5 text-xs">
+          <div className="space-y-3 rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62 p-3.5 text-xs">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Audio Settings</div>
 
             <div>
@@ -3159,7 +3159,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 id="stt-source"
                 value={sttCaptureMode}
                 onChange={(e) => setSttCaptureMode(e.target.value as "browser_free" | "server_audio")}
-                className="w-full rounded-xl border border-white/[0.09] bg-[#090a0f] px-3 py-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.09] bg-[#071f3b]/65 px-3 py-2 text-xs text-zinc-200 focus:border-sky-400 focus:outline-none"
               >
                 <option value="server_audio">Sarvam Saaras v4 STT (Recommended · 12 modes)</option>
                 <option value="browser_free">Browser Speech STT (Chrome only · Free)</option>
@@ -3167,7 +3167,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </div>
 
             <label
-              className={`flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 ${
+              className={`flex items-center justify-between gap-2 rounded-xl border border-sky-200/[0.15] bg-white/[0.02] px-3 py-2.5 ${
                 isPinnedBrowserVoice ? "opacity-80" : "cursor-pointer"
               }`}
             >
@@ -3182,11 +3182,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 checked={silentDevVoice || isPinnedBrowserVoice}
                 disabled={isPinnedBrowserVoice}
                 onChange={(e) => setSilentDevVoice(e.target.checked)}
-                className="h-4 w-4 accent-violet-500"
+                className="h-4 w-4 accent-sky-400"
               />
             </label>
 
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-sky-200/[0.15] bg-white/[0.02] px-3 py-2.5">
               <div>
                 <span className="block text-[11px] text-zinc-300">Allow Customer Interrupts</span>
                 <span className="block text-[10px] text-zinc-500">Cuts in if you ramble (scales with mood)</span>
@@ -3195,7 +3195,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 type="checkbox"
                 checked={allowCustomerInterrupts}
                 onChange={(e) => setAllowCustomerInterrupts(e.target.checked)}
-                className="h-4 w-4 accent-violet-500"
+                className="h-4 w-4 accent-sky-400"
               />
             </label>
           </div>
@@ -3218,7 +3218,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 : processingTurn || speculatingDraft
                 ? "animate-pulse bg-emerald-300"
                 : isAiSpeaking
-                ? "animate-pulse bg-violet-300"
+                ? "animate-pulse bg-sky-200"
                 : "bg-emerald-400"
             }`}
           />

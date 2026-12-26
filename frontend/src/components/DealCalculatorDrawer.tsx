@@ -76,24 +76,24 @@ export function DealCalculatorDrawer({
       aria-label="Deal Calculator"
     >
       <div
-        className="animate-slide-in-right flex h-full w-full max-w-[400px] flex-col border-l border-white/[0.12] bg-[#0e1017]/95 p-5 text-zinc-100 shadow-2xl backdrop-blur-xl"
+        className="animate-slide-in-right flex h-full w-full max-w-[400px] flex-col border-l border-sky-200/25 bg-[#0a2545]/82 p-5 text-sky-50 shadow-[inset_1px_0_0_rgba(255,255,255,0.22),0_20px_50px_rgba(2,14,30,0.75)] backdrop-blur-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] pb-3.5">
+        <div className="flex items-center justify-between gap-2 border-b border-sky-200/15 pb-3.5">
           <div>
             <h2 className="text-sm font-bold text-white">Deal Calculator</h2>
-            <p className="text-[11px] text-zinc-400">Quote exact ₹ numbers without leaving the call</p>
+            <p className="text-[11px] text-sky-200/75">Quote exact ₹ numbers without leaving the call</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-white/[0.1] hover:text-white"
+            className="rounded-lg border border-sky-200/20 bg-sky-100/[0.08] px-2.5 py-1 text-xs text-sky-100 transition hover:bg-sky-100/[0.16] hover:text-white"
           >
             Close
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-white/[0.08] bg-[#090a0f] p-1 text-[11px] font-medium">
+        <div className="mt-4 grid grid-cols-4 gap-1 rounded-xl border border-sky-200/20 bg-[#071c36]/60 p-1 text-[11px] font-medium">
           {(
             [
               { id: "discount", label: "Discount" },
@@ -108,8 +108,8 @@ export function DealCalculatorDrawer({
               onClick={() => setTab(item.id)}
               className={`rounded-lg py-1.5 transition ${
                 tab === item.id
-                  ? "bg-emerald-500/20 text-emerald-200 shadow-sm ring-1 ring-emerald-500/35"
-                  : "text-zinc-400 hover:text-zinc-200"
+                  ? "bg-sky-400/25 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] ring-1 ring-sky-300/45"
+                  : "text-sky-200/70 hover:text-white"
               }`}
             >
               {item.label}
@@ -125,7 +125,7 @@ export function DealCalculatorDrawer({
               min={0}
               value={price}
               onChange={(e) => setPrice(Number(e.target.value))}
-              className="w-full rounded-xl border border-white/[0.1] bg-[#090a0f] px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
+              className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
             />
           </label>
 
@@ -154,7 +154,7 @@ export function DealCalculatorDrawer({
                       className={`flex-1 rounded-lg border py-1 font-mono text-[10px] transition ${
                         discountPct === pct
                           ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                          : "border-white/[0.08] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+                          : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
                       }`}
                     >
                       {pct}%
@@ -163,7 +163,7 @@ export function DealCalculatorDrawer({
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141620] p-4 font-mono">
+              <div className="space-y-2 rounded-2xl border border-sky-200/[0.18] bg-[#0f3660]/64 p-4 font-mono">
                 <div className="flex items-center justify-between text-zinc-400">
                   <span>Original</span>
                   <span className={discountPct > 0 ? "text-rose-300/90 line-through decoration-rose-500 decoration-2" : ""}>
@@ -174,7 +174,7 @@ export function DealCalculatorDrawer({
                   <span>Discount ({discountPct}%)</span>
                   <span>-{fmtInr(savings)}</span>
                 </div>
-                <div className="flex items-center justify-between border-t border-white/[0.08] pt-2 text-base font-bold text-emerald-300">
+                <div className="flex items-center justify-between border-t border-sky-200/[0.18] pt-2 text-base font-bold text-emerald-300">
                   <span>Final Price</span>
                   <span>{fmtInr(finalPrice)}</span>
                 </div>
@@ -197,7 +197,7 @@ export function DealCalculatorDrawer({
                   className={`flex-1 rounded-xl border py-2 text-[11px] font-medium transition ${
                     !gstInclusive
                       ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                      : "border-white/[0.08] bg-white/[0.03] text-zinc-400"
+                      : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400"
                   }`}
                 >
                   Exclusive (+ GST)
@@ -208,7 +208,7 @@ export function DealCalculatorDrawer({
                   className={`flex-1 rounded-xl border py-2 text-[11px] font-medium transition ${
                     gstInclusive
                       ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                      : "border-white/[0.08] bg-white/[0.03] text-zinc-400"
+                      : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400"
                   }`}
                 >
                   Inclusive of GST
@@ -223,14 +223,14 @@ export function DealCalculatorDrawer({
                     className={`flex-1 rounded-lg border py-1 font-mono text-[10px] ${
                       gstRate === r
                         ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                        : "border-white/[0.08] bg-white/[0.03] text-zinc-400"
+                        : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400"
                     }`}
                   >
                     {r}%
                   </button>
                 ))}
               </div>
-              <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141620] p-4 font-mono">
+              <div className="space-y-2 rounded-2xl border border-sky-200/[0.18] bg-[#0f3660]/64 p-4 font-mono">
                 <div className="flex justify-between text-zinc-300">
                   <span>Base Value</span>
                   <span>{fmtInr(gstBase)}</span>
@@ -239,7 +239,7 @@ export function DealCalculatorDrawer({
                   <span>GST ({gstRate}%)</span>
                   <span>+{fmtInr(gstAmount)}</span>
                 </div>
-                <div className="flex justify-between border-t border-white/[0.08] pt-2 text-base font-bold text-white">
+                <div className="flex justify-between border-t border-sky-200/[0.18] pt-2 text-base font-bold text-white">
                   <span>Total Invoice</span>
                   <span>{fmtInr(gstTotal)}</span>
                 </div>
@@ -260,7 +260,7 @@ export function DealCalculatorDrawer({
                       className={`rounded-lg border py-1.5 font-mono text-[11px] ${
                         tenureMonths === m
                           ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                          : "border-white/[0.08] bg-white/[0.03] text-zinc-400"
+                          : "border-sky-200/[0.18] bg-white/[0.03] text-zinc-400"
                       }`}
                     >
                       {m} mo
@@ -277,10 +277,10 @@ export function DealCalculatorDrawer({
                   step={0.5}
                   value={annualRate}
                   onChange={(e) => setAnnualRate(Number(e.target.value))}
-                  className="w-full rounded-xl border border-white/[0.1] bg-[#090a0f] px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
                 />
               </label>
-              <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141620] p-4 font-mono">
+              <div className="space-y-2 rounded-2xl border border-sky-200/[0.18] bg-[#0f3660]/64 p-4 font-mono">
                 <div className="flex justify-between text-base font-bold text-emerald-300">
                   <span>Monthly EMI</span>
                   <span>{fmtInr(emi)}/mo</span>
@@ -306,10 +306,10 @@ export function DealCalculatorDrawer({
                   min={100}
                   value={monthlyValue}
                   onChange={(e) => setMonthlyValue(Number(e.target.value))}
-                  className="w-full rounded-xl border border-white/[0.1] bg-[#090a0f] px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
+                  className="w-full rounded-xl border border-sky-200/[0.22] bg-[#071f3b]/65 px-3 py-2 font-mono text-sm text-white focus:border-emerald-500/60 focus:outline-none"
                 />
               </label>
-              <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-[#141620] p-4 font-mono">
+              <div className="space-y-2 rounded-2xl border border-sky-200/[0.18] bg-[#0f3660]/64 p-4 font-mono">
                 <div className="flex justify-between text-base font-bold text-emerald-300">
                   <span>Payback Period</span>
                   <span>{paybackMonths.toFixed(1)} mo</span>
@@ -318,7 +318,7 @@ export function DealCalculatorDrawer({
                   <span>Annual Value Created</span>
                   <span>{fmtInr(safeMonthlyVal * 12)}</span>
                 </div>
-                <div className="flex justify-between border-t border-white/[0.08] pt-2 text-amber-300">
+                <div className="flex justify-between border-t border-sky-200/[0.18] pt-2 text-amber-300">
                   <span>1-Year ROI Multiple</span>
                   <span>{annualRoiMultiple.toFixed(1)}×</span>
                 </div>

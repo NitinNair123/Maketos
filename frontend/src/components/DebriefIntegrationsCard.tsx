@@ -105,7 +105,7 @@ export function DebriefIntegrationsCard({
               aria-label="Dictation language"
               value={dictateLang}
               onChange={(e) => onDictateLangChange(e.target.value)}
-              className="rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60"
+              className="rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500/60"
             >
               <option value="auto">Auto-Detect</option>
               <option value="hinglish">Hinglish</option>
@@ -128,7 +128,7 @@ export function DebriefIntegrationsCard({
             >
               {recordingNote ? "Stop & Transcribe" : dictating ? "Formatting..." : "Record Voice Note"}
             </button>
-            <label className="cursor-pointer rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]">
+            <label className="cursor-pointer rounded-xl border border-sky-200/[0.24] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1]">
               Upload Audio
               <input
                 type="file"
@@ -154,7 +154,7 @@ export function DebriefIntegrationsCard({
         {dictatedNotes.length > 0 && (
           <div className="mt-4 space-y-2.5">
             {dictatedNotes.map((n) => (
-              <div key={n.id} className="rounded-2xl border border-white/[0.07] bg-[#0a0b10]/90 p-3.5 text-xs">
+              <div key={n.id} className="rounded-2xl border border-sky-200/[0.16] bg-[#082242]/74 p-3.5 text-xs">
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
                   <span className="font-mono">
                     {n.provider === "sarvam_dictate" ? "Sarvam Dictate" : n.provider} · {n.language_code} · {n.latency_ms}ms
@@ -172,7 +172,7 @@ export function DebriefIntegrationsCard({
                     <button
                       type="button"
                       onClick={() => onCopyNote(n.id, n.formatted_text)}
-                      className="rounded-md border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.09]"
+                      className="rounded-md border border-sky-200/[0.22] bg-white/[0.04] px-2 py-0.5 text-zinc-200 hover:bg-white/[0.09]"
                     >
                       {copiedNoteId === n.id ? "Copied!" : "Copy"}
                     </button>
@@ -182,7 +182,7 @@ export function DebriefIntegrationsCard({
                   {n.formatted_text || "(No speech detected)"}
                 </p>
                 {showRawDictationId === n.id && (
-                  <p className="mt-2 rounded-lg border border-white/[0.05] bg-white/[0.02] p-2 text-[11px] italic text-zinc-400">
+                  <p className="mt-2 rounded-lg border border-sky-200/[0.14] bg-white/[0.02] p-2 text-[11px] italic text-zinc-400">
                     Raw: {n.raw_transcript}
                   </p>
                 )}
@@ -193,12 +193,12 @@ export function DebriefIntegrationsCard({
       </section>
 
       {/* Sarvam Voice Agents (Samvaad) — Coach Webhook & Blueprint */}
-      <section className="animate-fade-up rounded-3xl border border-indigo-500/25 bg-gradient-to-br from-[#121322]/90 to-[#11121a]/90 p-5">
+      <section className="animate-fade-up rounded-3xl border border-cyan-300/25 bg-gradient-to-br from-[#121322]/90 to-[#11121a]/90 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-white">
               Sarvam Voice Agents (Samvaad){" "}
-              <span className="ml-1.5 rounded-full border border-indigo-500/35 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
+              <span className="ml-1.5 rounded-full border border-cyan-300/35 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-100">
                 Coach Webhook
               </span>
             </h2>
@@ -219,7 +219,7 @@ export function DebriefIntegrationsCard({
               type="button"
               disabled={samvaadLoading}
               onClick={onTestSamvaadTool}
-              className="rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/30 disabled:opacity-40"
+              className="rounded-xl border border-cyan-300/40 bg-cyan-400/20 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-cyan-400/30 disabled:opacity-40"
             >
               {samvaadLoading ? "Calling..." : "Test Coach Webhook"}
             </button>
@@ -227,14 +227,14 @@ export function DebriefIntegrationsCard({
               type="button"
               disabled={samvaadLoading}
               onClick={onCopySamvaadBlueprint}
-              className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
+              className="rounded-xl border border-sky-200/[0.24] bg-white/[0.05] px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] disabled:opacity-40"
             >
               {samvaadCopied ? "Blueprint Copied!" : "Copy Agent Blueprint"}
             </button>
           </div>
         </div>
         {(samvaadSummary || coachScriptFallback) && (
-          <p className="mt-3 rounded-xl border border-indigo-500/25 bg-[#0a0b10]/90 px-3.5 py-2.5 text-xs text-indigo-100">
+          <p className="mt-3 rounded-xl border border-cyan-300/25 bg-[#082242]/74 px-3.5 py-2.5 text-xs text-indigo-100">
             {samvaadSummary || coachScriptFallback}
           </p>
         )}
@@ -254,7 +254,7 @@ export function DebriefIntegrationsCard({
               Draft and dispatch post-call Email, WhatsApp, or Calendar follow-ups grounded in this call.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#0a0b10] p-1 text-[11px]">
+          <div className="inline-flex rounded-xl border border-sky-200/[0.18] bg-[#082242]/58 p-1 text-[11px]">
             {(
               [
                 { id: "email", label: "Email" },
@@ -295,7 +295,7 @@ export function DebriefIntegrationsCard({
             onChange={(e) => onCoworkInstructionChange(e.target.value)}
             disabled={coworkLoading}
             placeholder={`Tell Cowork what to send to ${prospectFirstName}...`}
-            className="min-w-[220px] flex-1 rounded-xl border border-white/[0.1] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
+            className="min-w-[220px] flex-1 rounded-xl border border-sky-200/[0.22] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40"
           />
           <input
             type="email"
@@ -303,7 +303,7 @@ export function DebriefIntegrationsCard({
             onChange={(e) => onCoworkRecipientEmailChange(e.target.value)}
             disabled={coworkLoading}
             placeholder="Recipient email (optional)"
-            className="w-full rounded-xl border border-white/[0.1] bg-[#0a0b10] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40 sm:w-52"
+            className="w-full rounded-xl border border-sky-200/[0.22] bg-[#082242]/58 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-cyan-500/60 focus:outline-none disabled:opacity-40 sm:w-52"
           />
           <button
             type="submit"

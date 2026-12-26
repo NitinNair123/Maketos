@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { LiquidSkyBackdrop } from "@/components/LiquidSkyBackdrop";
 import "./globals.css";
 
 const sans = Plus_Jakarta_Sans({
@@ -22,8 +23,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
-      <body className="min-h-screen bg-[#090a0f] font-sans text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-white">
-        {children}
+      <body className="min-h-screen bg-[#071b34] font-sans text-sky-50 antialiased selection:bg-sky-400/35 selection:text-white">
+        <LiquidSkyBackdrop />
+        <div className="relative z-10 min-h-screen">{children}</div>
       </body>
     </html>
   );

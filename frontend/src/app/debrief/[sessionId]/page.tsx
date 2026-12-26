@@ -182,7 +182,7 @@ function TrajectoryChart({ points }: { points: TrajectoryPoint[] }) {
             Patience ({Math.round(first.patience_score)} → {Math.round(last.patience_score)})
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-violet-400" />
+            <span className="h-2 w-2 rounded-full bg-sky-300" />
             Perceived Value ({Math.round(first.perceived_value_score)} → {Math.round(last.perceived_value_score)})
           </span>
         </div>
@@ -200,7 +200,7 @@ function TrajectoryChart({ points }: { points: TrajectoryPoint[] }) {
       </div>
 
       {/* Responsive SVG Line Chart */}
-      <div className="overflow-x-auto rounded-2xl border border-white/[0.06] bg-[#0a0b10] p-3">
+      <div className="overflow-x-auto rounded-2xl border border-sky-200/[0.15] bg-[#082242]/58 p-3">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
@@ -740,13 +740,13 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           <button
             type="button"
             onClick={() => void loadDebrief()}
-            className="rounded-xl border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+            className="rounded-xl border border-sky-200/[0.24] bg-white/[0.05] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
           >
             Retry
           </button>
           <Link
             href="/"
-            className="rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500"
+            className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-sky-400"
           >
             Return Home
           </Link>
@@ -762,13 +762,13 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           <div className="h-5 w-44 animate-pulse rounded-lg bg-white/[0.08]" />
           <div className="h-9 w-32 animate-pulse rounded-xl bg-white/[0.08]" />
         </div>
-        <div className="h-28 animate-pulse rounded-3xl border border-white/[0.06] bg-white/[0.04]" />
+        <div className="h-28 animate-pulse rounded-3xl border border-sky-200/[0.15] bg-white/[0.04]" />
         <div className="grid gap-4 sm:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-2xl border border-white/[0.06] bg-white/[0.04]" />
+            <div key={i} className="h-28 animate-pulse rounded-2xl border border-sky-200/[0.15] bg-white/[0.04]" />
           ))}
         </div>
-        <div className="h-56 animate-pulse rounded-3xl border border-white/[0.06] bg-white/[0.04]" />
+        <div className="h-56 animate-pulse rounded-3xl border border-sky-200/[0.15] bg-white/[0.04]" />
         <p className="text-center text-xs text-zinc-500">Analyzing conversation against hidden customer psychology...</p>
       </main>
     );
@@ -787,7 +787,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   return (
     <div className="min-h-screen pb-16">
       {/* Top Bar */}
-      <nav className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#090a0f]/80 backdrop-blur-xl">
+      <nav className="sticky top-0 z-20 border-b border-sky-200/[0.15] bg-[#08213f]/65 backdrop-blur-xl">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <Link href="/" className="text-sm font-bold tracking-tight text-white">
             PitchCraft <span className="font-normal text-zinc-500">/ Debrief</span>
@@ -805,7 +805,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </button>
             <Link
               href="/"
-              className="rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110"
+              className="rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110"
             >
               Next Customer →
             </Link>
@@ -815,7 +815,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
       <main className="mx-auto max-w-5xl space-y-7 px-5 pt-8">
         {/* Outcome Hero */}
-        <header className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+        <header className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${outcomeBadgeClass(
@@ -824,14 +824,14 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             >
               {report.outcome.replace(/_/g, " ")}
             </span>
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs text-zinc-300">
+            <span className="rounded-full border border-sky-200/[0.18] bg-white/[0.04] px-3 py-1 text-xs text-zinc-300">
               Archetype: <strong className="text-white">{btc.customer_archetype_revealed}</strong>
             </span>
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs capitalize text-zinc-400">
+            <span className="rounded-full border border-sky-200/[0.18] bg-white/[0.04] px-3 py-1 text-xs capitalize text-zinc-400">
               {btc.convertibility_truth.replace(/_/g, " ")}
             </span>
             {sessionDetails?.product?.name && (
-              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 text-xs text-zinc-400">
+              <span className="rounded-full border border-sky-200/[0.18] bg-white/[0.04] px-3 py-1 text-xs text-zinc-400">
                 {sessionDetails.product.name}
               </span>
             )}
@@ -854,7 +854,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               {sessionDetails?.is_practice_branch && sessionDetails.parent_session_id && (
                 <Link
                   href={`/debrief/${sessionDetails.parent_session_id}`}
-                  className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+                  className="rounded-xl border border-sky-200/[0.22] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
                 >
                   Original Debrief
                 </Link>
@@ -896,7 +896,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               {report.coaching_flags.map((flag) => (
                 <span
                   key={flag}
-                  className="rounded-md border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 font-mono text-[10px] text-violet-200"
+                  className="rounded-md border border-sky-300/25 bg-sky-400/10 px-2 py-0.5 font-mono text-[10px] text-sky-100"
                 >
                   {flag.replace(/_/g, " ")}
                 </span>
@@ -909,7 +909,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </p>
           )}
           {/* Sarvam Mayura Native-Language Coaching Translator */}
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-4">
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-sky-200/[0.15] pt-4">
             <span className="text-[11px] font-medium text-zinc-400">
               Study coaching in your language (Sarvam Mayura):
             </span>
@@ -917,7 +917,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               aria-label="Select debrief translation language"
               value={translateLang}
               onChange={(e) => setTranslateLang(e.target.value)}
-              className="rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-violet-500/60"
+              className="rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-sky-300/60"
             >
               {TRANSLATE_LANGUAGES.map((tl) => (
                 <option key={tl.code} value={tl.code}>
@@ -929,7 +929,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               type="button"
               disabled={translating}
               onClick={() => void handleTranslateDebrief()}
-              className="rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/25 disabled:opacity-40"
+              className="rounded-lg border border-sky-300/40 bg-sky-400/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-400/25 disabled:opacity-40"
             >
               {translating ? "Translating..." : "Translate"}
             </button>
@@ -937,7 +937,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               <button
                 type="button"
                 onClick={() => setShowTranslated((v) => !v)}
-                className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.1]"
+                className="rounded-lg border border-sky-200/[0.22] bg-white/[0.05] px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.1]"
               >
                 {showTranslated ? "Show Original" : "Show Translated"}
               </button>
@@ -953,7 +953,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {report.earned_achievements.map((ach) => (
-                <div key={ach.id} className="rounded-2xl border border-emerald-500/20 bg-[#11121a]/90 p-4">
+                <div key={ach.id} className="rounded-2xl border border-emerald-500/20 bg-[#0c2d52]/68 p-4">
                   <div className="text-sm font-bold text-white">{ach.title}</div>
                   <p className="mt-1 text-xs leading-relaxed text-zinc-400">{ach.reason}</p>
                 </div>
@@ -964,12 +964,12 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Methodology Scorecard */}
         {report.methodology_scorecard && (
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-bold text-white">Methodology Scorecard</h2>
-                  <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
+                  <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-100">
                     {report.methodology_scorecard.framework_summary}
                   </span>
                 </div>
@@ -1041,7 +1041,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   <div key={stage.key} className={`rounded-2xl border p-4 text-xs ${tone}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="inline-block rounded border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-200">
+                        <span className="inline-block rounded border border-sky-200/[0.22] bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-100">
                           {stage.framework_tag}
                         </span>
                         <h3 className="mt-1.5 font-semibold text-white">{stage.label}</h3>
@@ -1076,8 +1076,8 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Sarvam AI Stack Used Strip */}
         {report.sarvam_stack_used && report.sarvam_stack_used.length > 0 && (
-          <section className="animate-fade-up flex flex-wrap items-center gap-2 rounded-2xl border border-white/[0.07] bg-[#12131c]/80 px-4 py-3 text-[11px]">
-            <span className="mr-1 font-semibold uppercase tracking-wider text-violet-300">
+          <section className="animate-fade-up flex flex-wrap items-center gap-2 rounded-2xl border border-sky-200/[0.16] bg-[#0d3056]/62/80 px-4 py-3 text-[11px]">
+            <span className="mr-1 font-semibold uppercase tracking-wider text-sky-200">
               Sarvam AI Stack Used
             </span>
             {report.sarvam_stack_used.map((badge) => (
@@ -1086,7 +1086,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
                   badge.active
                     ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
-                    : "border-white/[0.07] bg-white/[0.02] text-zinc-500"
+                    : "border-sky-200/[0.16] bg-white/[0.02] text-zinc-500"
                 }`}
               >
                 <span
@@ -1101,7 +1101,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         )}
 
         {/* Expandable "Who Checked This" Pipeline Provenance */}
-        <section className="animate-fade-up rounded-2xl border border-dashed border-white/[0.12] bg-[#0d0f16]/90 px-4 py-3 text-xs">
+        <section className="animate-fade-up rounded-2xl border border-dashed border-sky-200/[0.24] bg-[#0d0f16]/90 px-4 py-3 text-xs">
           <button
             type="button"
             aria-expanded={showProvenance}
@@ -1111,7 +1111,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             <span className="flex items-center gap-2 font-semibold">
               <span className="text-[10px] text-rose-400">{showProvenance ? "▾" : "▸"}</span>
               Who Checked This
-              <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-400">
+              <span className="rounded-full border border-sky-200/[0.22] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-normal text-zinc-400">
                 {(report.sarvam_stack_used || []).filter((b) => b.active).length} active checks
               </span>
             </span>
@@ -1120,8 +1120,8 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </span>
           </button>
           {showProvenance && (
-            <div className="mt-3 grid gap-2 border-t border-white/[0.06] pt-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+            <div className="mt-3 grid gap-2 border-t border-sky-200/[0.15] pt-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   Deterministic Engine
                 </div>
@@ -1129,7 +1129,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   {sessionDetails?.turns.length ?? 0} turns · 6-stage rubric · 0 LLM-invented scores
                 </div>
               </div>
-              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+              <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   In-Call RAG Audit
                 </div>
@@ -1139,7 +1139,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   {report.behind_the_curtain.rag_audit?.mismatched_claims ?? 0} flagged
                 </div>
               </div>
-              <div className="rounded-xl border border-white/[0.06] bg-[#090a0f] p-3">
+              <div className="rounded-xl border border-sky-200/[0.15] bg-[#071f3b]/65 p-3">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   Hidden Truth Barrier
                 </div>
@@ -1210,16 +1210,16 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 type="button"
                 disabled={launchingDrill || launchingFollowUp || branchingTurn !== null}
                 onClick={() => void handleStartRecommendedDrill()}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 transition hover:brightness-110 disabled:opacity-50"
               >
                 {launchingDrill ? "Launching Drill..." : "Practice Recommended Drill →"}
               </button>
             </div>
 
             <div className="mt-4 grid gap-5 lg:grid-cols-12">
-              <div className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#0a0b10]/80 p-4 text-xs lg:col-span-7">
+              <div className="space-y-3 rounded-2xl border border-sky-200/[0.18] bg-[#082242]/60 p-4 text-xs lg:col-span-7">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div role="tablist" className="inline-flex rounded-xl border border-white/[0.08] bg-[#12131c] p-1">
+                  <div role="tablist" className="inline-flex rounded-xl border border-sky-200/[0.18] bg-[#0d3056]/62 p-1">
                     <button
                       type="button"
                       role="tab"
@@ -1256,18 +1256,18 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                           : `Subject: ${report.followup_artifacts!.email_subject}\n\n${report.followup_artifacts!.email_body}`
                       )
                     }
-                    className="rounded-lg border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+                    className="rounded-lg border border-sky-200/[0.22] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
                   >
                     {copiedRecap ? "Copied ✓" : "Copy Recap"}
                   </button>
                 </div>
 
                 {recapTab === "whatsapp" ? (
-                  <p className="whitespace-pre-wrap break-words rounded-xl border border-white/[0.06] bg-[#11121a] p-3.5 leading-relaxed text-zinc-200">
+                  <p className="whitespace-pre-wrap break-words rounded-xl border border-sky-200/[0.15] bg-[#0c2d52]/60 p-3.5 leading-relaxed text-zinc-200">
                     {report.followup_artifacts.whatsapp_recap}
                   </p>
                 ) : (
-                  <div className="space-y-2 rounded-xl border border-white/[0.06] bg-[#11121a] p-3.5">
+                  <div className="space-y-2 rounded-xl border border-sky-200/[0.15] bg-[#0c2d52]/60 p-3.5">
                     <div className="text-[11px] font-semibold text-sky-200">
                       Subject: {report.followup_artifacts.email_subject}
                     </div>
@@ -1278,16 +1278,16 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 )}
               </div>
 
-              <div className="flex flex-col justify-between rounded-2xl border border-violet-500/25 bg-violet-500/[0.06] p-4 text-xs lg:col-span-5">
+              <div className="flex flex-col justify-between rounded-2xl border border-sky-300/25 bg-sky-400/[0.06] p-4 text-xs lg:col-span-5">
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200">
                       Recommended Drill
                     </span>
-                    <span className="rounded-full border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[10px] capitalize text-zinc-200">
+                    <span className="rounded-full border border-sky-200/[0.22] bg-white/[0.06] px-2 py-0.5 text-[10px] capitalize text-zinc-200">
                       {report.followup_artifacts.recommended_drill.difficulty}
                     </span>
-                    <span className="rounded-full border border-violet-500/30 bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-200">
+                    <span className="rounded-full border border-sky-300/30 bg-sky-400/15 px-2 py-0.5 text-[10px] text-sky-100">
                       {report.followup_artifacts.recommended_drill.skill_label}
                     </span>
                   </div>
@@ -1298,7 +1298,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                     {report.followup_artifacts.recommended_drill.goal_tip}
                   </p>
                 </div>
-                <div className="mt-3 border-t border-white/[0.08] pt-2.5 text-[11px] text-zinc-400">
+                <div className="mt-3 border-t border-sky-200/[0.18] pt-2.5 text-[11px] text-zinc-400">
                   Target Persona:{" "}
                   <strong className="capitalize text-zinc-200">
                     {report.followup_artifacts.recommended_drill.archetype_override.replace(/_/g, " ")}
@@ -1310,7 +1310,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         )}
 
         {/* Behind the Curtain Truth Table */}
-        <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+        <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
           <h2 className="text-base font-bold text-white">Customer Claim vs. Hidden Reality</h2>
           <p className="mt-1 text-xs text-zinc-400">
             What {prospectName} showed you on the call compared to their actual internal state.
@@ -1320,13 +1320,13 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             tabIndex={0}
             role="region"
             aria-labelledby={truthCaptionId}
-            className="truth-table-wrapper mt-4 overflow-hidden rounded-2xl border border-white/[0.07]"
+            className="truth-table-wrapper mt-4 overflow-hidden rounded-2xl border border-sky-200/[0.16]"
           >
             <table className="text-left text-xs">
               <caption id={truthCaptionId} className="sr-only">
                 Comparison of what the customer claimed versus hidden ground truth
               </caption>
-              <thead className="bg-[#0a0b10] text-[11px] uppercase tracking-wider text-zinc-400">
+              <thead className="bg-[#082242]/58 text-[11px] uppercase tracking-wider text-zinc-400">
                 <tr>
                   <th className="p-3.5 font-semibold">Dimension</th>
                   <th className="p-3.5 font-semibold">What They Showed / Bluffed</th>
@@ -1413,7 +1413,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Persona Self-Memory & Backstory Revealed */}
         {selfMemory && (
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-white">Persona Backstory &amp; Self-Memory</h2>
@@ -1421,7 +1421,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   The private life context {prospectFirstName} stayed consistent with throughout the call.
                 </p>
               </div>
-              <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-[11px] font-medium text-violet-300">
+              <span className="rounded-full border border-sky-300/30 bg-sky-400/10 px-3 py-1 text-[11px] font-medium text-sky-200">
                 Self-Memory Active
               </span>
             </div>
@@ -1439,7 +1439,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 .map((item) => (
                   <div
                     key={item.label}
-                    className="rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-3.5 text-xs"
+                    className="rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-3.5 text-xs"
                   >
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                       {item.label}
@@ -1450,15 +1450,15 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             </div>
 
             {selfMemory.personal_facts_disclosed && selfMemory.personal_facts_disclosed.length > 0 && (
-              <div className="mt-4 rounded-2xl border border-violet-500/20 bg-violet-500/[0.05] p-3.5 text-xs">
-                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+              <div className="mt-4 rounded-2xl border border-sky-300/20 bg-sky-400/[0.05] p-3.5 text-xs">
+                <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-sky-200">
                   Personal Facts Disclosed Aloud on Call
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {selfMemory.personal_facts_disclosed.map((fact, idx) => (
                     <span
                       key={idx}
-                      className="rounded-lg border border-violet-500/25 bg-[#0a0b10]/90 px-2.5 py-1 text-[11px] text-zinc-200"
+                      className="rounded-lg border border-sky-300/25 bg-[#082242]/74 px-2.5 py-1 text-[11px] text-zinc-200"
                     >
                       {fact}
                     </span>
@@ -1471,7 +1471,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Visual Psychology Trajectory */}
         {trajectory.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
             <h2 className="text-base font-bold text-white">Customer Psychology Trajectory</h2>
             <p className="mt-1 mb-4 text-xs text-zinc-400">
               How {prospectFirstName}&apos;s hidden trust, patience, and perceived value shifted across each turn.
@@ -1482,7 +1482,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Hidden Misconceptions Audit */}
         {misc && misc.initial_misconceptions.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/90 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/68 p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-white">Hidden Misconceptions Audit</h2>
@@ -1490,7 +1490,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                   Skeptical beliefs the prospect held entering the call — and which ones you overcame.
                 </p>
               </div>
-              <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-zinc-300">
+              <span className="rounded-full border border-sky-200/[0.18] bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-zinc-300">
                 {misc.resolved_by_you.length}/{misc.initial_misconceptions.length} resolved
               </span>
             </div>
@@ -1534,7 +1534,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* RAG Groundedness Audit */}
         {btc.rag_audit && btc.rag_audit.documents_shared > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-violet-500/25 bg-[#11121a]/90 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-300/25 bg-[#0c2d52]/68 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-white">RAG Groundedness Audit</h2>
@@ -1543,7 +1543,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-zinc-300">
+                <span className="rounded-full border border-sky-200/[0.22] bg-white/[0.04] px-2.5 py-1 text-zinc-300">
                   {btc.rag_audit.documents_shared} doc{btc.rag_audit.documents_shared === 1 ? "" : "s"}
                 </span>
                 <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-emerald-300">
@@ -1594,7 +1594,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                         {ev.citations.map((cit, cIdx) => (
                           <div
                             key={`${cit.filename}-${cit.chunk_idx}-${cIdx}`}
-                            className="rounded-xl border border-white/[0.07] bg-[#0a0b10]/80 p-2.5 text-[11px]"
+                            className="rounded-xl border border-sky-200/[0.16] bg-[#082242]/60 p-2.5 text-[11px]"
                           >
                             <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-400">
                               <span className="font-semibold text-zinc-200">{cit.metric.replace(/_/g, " ")}</span>
@@ -1622,7 +1622,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Strengths & Mistakes */}
         <div className="grid gap-6 md:grid-cols-2">
-          <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
+          <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-5">
             <h2 className="text-sm font-bold text-emerald-400">
               What You Did Well {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
             </h2>
@@ -1635,7 +1635,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 ? translatedDebrief.what_went_well
                 : report.what_went_well
               ).map((item, i) => (
-                <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
+                <div key={i} className="space-y-2 rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-4 text-xs">
                   <span className="font-mono text-[10px] text-zinc-400">Turn #{item.turn_index}</span>
                   <blockquote className="break-words border-l-2 border-emerald-500 pl-3 italic text-zinc-200">
                     &ldquo;{item.quote}&rdquo;
@@ -1646,7 +1646,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             )}
           </section>
 
-          <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-5">
+          <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-5">
             <h2 className="text-sm font-bold text-rose-400">
               Mistakes &amp; Missed Opportunities {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
             </h2>
@@ -1657,7 +1657,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 ? translatedDebrief.mistakes_and_missed_opportunities
                 : report.mistakes_and_missed_opportunities
               ).map((m, i) => (
-                <div key={i} className="space-y-2 rounded-2xl border border-white/[0.06] bg-[#0a0b10]/80 p-4 text-xs">
+                <div key={i} className="space-y-2 rounded-2xl border border-sky-200/[0.15] bg-[#082242]/60 p-4 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1684,8 +1684,8 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         </div>
 
         {/* Better Rewrites */}
-        <section className="animate-fade-up space-y-3 rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-6">
-          <h2 className="text-sm font-bold text-violet-300">
+        <section className="animate-fade-up space-y-3 rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-6">
+          <h2 className="text-sm font-bold text-sky-200">
             What You Could Have Said Instead {showTranslated && translatedDebrief ? `(${translatedDebrief.target_language_code})` : ""}
           </h2>
           {report.what_to_say_instead.length === 0 ? (
@@ -1703,7 +1703,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                     className={`space-y-2.5 rounded-2xl border p-4 text-xs transition ${
                       practiced
                         ? "border-emerald-500/35 bg-emerald-500/[0.05]"
-                        : "border-white/[0.06] bg-[#0a0b10]/80"
+                        : "border-sky-200/[0.15] bg-[#082242]/60"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1721,7 +1721,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                         <button
                           type="button"
                           onClick={() => speakBetterLine(alt.better_response)}
-                          className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
+                          className="rounded-lg border border-sky-200/[0.22] bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-zinc-200 transition hover:bg-white/[0.1]"
                         >
                           Hear It
                         </button>
@@ -1768,10 +1768,10 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                       className={`break-words rounded-xl border p-3.5 text-zinc-100 transition ${
                         practiced
                           ? "border-emerald-500/35 bg-emerald-500/10"
-                          : "border-violet-500/30 bg-violet-500/10"
+                          : "border-sky-300/30 bg-sky-400/10"
                       }`}
                     >
-                      <strong className={practiced ? "text-emerald-300" : "text-violet-300"}>
+                      <strong className={practiced ? "text-emerald-300" : "text-sky-200"}>
                         Try saying:
                       </strong>{" "}
                       &ldquo;{alt.better_response}&rdquo;
@@ -1788,7 +1788,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
         {/* Full Transcript Review */}
         {sessionDetails && sessionDetails.turns.length > 0 && (
-          <section className="animate-fade-up rounded-3xl border border-white/[0.08] bg-[#11121a]/80 p-6">
+          <section className="animate-fade-up rounded-3xl border border-sky-200/[0.18] bg-[#0c2d52]/56 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-white">Full Call Transcript</h2>
@@ -1800,14 +1800,14 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 type="button"
                 aria-expanded={showTranscript}
                 onClick={() => setShowTranscript((v) => !v)}
-                className="rounded-xl border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
+                className="rounded-xl border border-sky-200/[0.22] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]"
               >
                 {showTranscript ? "Hide Transcript" : "Show Full Transcript"}
               </button>
             </div>
 
             {showTranscript && (
-              <div className="mt-4 space-y-3 border-t border-white/[0.06] pt-4">
+              <div className="mt-4 space-y-3 border-t border-sky-200/[0.15] pt-4">
                 {sessionDetails.turns.map((turn) => {
                   const isRep = turn.speaker === "trainee";
                   const isBranchingThis = branchingTurn === turn.turn_index;
@@ -1819,8 +1819,8 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                         spotlightTurn === turn.turn_index
                           ? "border-rose-400 bg-rose-500/15 ring-2 ring-rose-500/60"
                           : isRep
-                          ? "border-violet-500/25 bg-violet-500/[0.08]"
-                          : "border-white/[0.06] bg-[#0a0b10]/90"
+                          ? "border-sky-300/25 bg-sky-400/[0.08]"
+                          : "border-sky-200/[0.15] bg-[#082242]/74"
                       }`}
                     >
                       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -1828,7 +1828,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                           <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                             Turn #{turn.turn_index}
                           </span>
-                          <span className={`font-semibold ${isRep ? "text-violet-300" : "text-zinc-200"}`}>
+                          <span className={`font-semibold ${isRep ? "text-sky-200" : "text-zinc-200"}`}>
                             {isRep ? "You" : prospectFirstName}
                           </span>
                           {isRep && turn.doc_verification_status && (
@@ -1853,7 +1853,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                             turn.rubric_tags.map((tag) => (
                               <span
                                 key={tag}
-                                className="rounded-md border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-200"
+                                className="rounded-md border border-sky-300/25 bg-sky-400/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-100"
                               >
                                 {tag.replace(/_/g, " ")}
                               </span>
@@ -1888,7 +1888,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         const baseScore = report.methodology_scorecard?.overall_score ?? 0;
         const projected = Math.min(100, baseScore + doneFixes * 6);
         return (
-          <div className="animate-slide-up sticky bottom-0 z-20 border-t border-white/[0.1] bg-[#0b0d14]/95 px-5 py-3 backdrop-blur-xl">
+          <div className="animate-slide-up sticky bottom-0 z-20 border-t border-sky-200/[0.22] bg-[#082342]/78 px-5 py-3 backdrop-blur-xl">
             <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-semibold text-white">
@@ -1934,7 +1934,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           if (deleteDialogRef.current) deleteDialogRef.current.returnValue = "";
           setDeleteError(null);
         }}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-white/[0.1] bg-[#12131c] p-6 text-zinc-100 shadow-2xl"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-sky-200/[0.22] bg-[#0d3056]/62 p-6 text-zinc-100 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id={deleteTitleId} className="text-lg font-bold text-white">
@@ -1945,7 +1945,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             aria-label="Close modal"
             disabled={deleting}
             onClick={() => deleteDialogRef.current?.close()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200/[0.18] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40"
           >
             ✕
           </button>
@@ -1967,7 +1967,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             autoFocus
             disabled={deleting}
             onClick={() => deleteDialogRef.current?.close()}
-            className="rounded-xl border border-white/[0.1] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
+            className="rounded-xl border border-sky-200/[0.22] px-4 py-2 text-zinc-300 transition hover:bg-white/[0.06] disabled:opacity-50"
           >
             Cancel
           </button>

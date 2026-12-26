@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 
-type ScoreTone = "emerald" | "amber" | "rose" | "violet";
+type ScoreTone = "sky" | "emerald" | "amber" | "rose" | "violet";
 
 interface AnimatedScoreRingProps {
   score: number;
@@ -16,29 +16,35 @@ interface AnimatedScoreRingProps {
 }
 
 const TONE_PALETTE: Record<ScoreTone, { from: string; to: string; glow: string; text: string }> = {
+  sky: {
+    from: "#bae6fd",
+    to: "#0ea5e9",
+    glow: "rgba(56,189,248,0.55)",
+    text: "text-sky-200",
+  },
   emerald: {
-    from: "#34d399",
-    to: "#10b981",
-    glow: "rgba(16,185,129,0.45)",
-    text: "text-emerald-300",
+    from: "#6ee7b7",
+    to: "#14b8a6",
+    glow: "rgba(45,212,191,0.48)",
+    text: "text-emerald-200",
   },
   amber: {
-    from: "#fcd34d",
+    from: "#fde68a",
     to: "#f59e0b",
     glow: "rgba(245,158,11,0.42)",
-    text: "text-amber-300",
+    text: "text-amber-200",
   },
   rose: {
-    from: "#fb7185",
-    to: "#e11d48",
+    from: "#fda4af",
+    to: "#f43f5e",
     glow: "rgba(244,63,94,0.42)",
-    text: "text-rose-300",
+    text: "text-rose-200",
   },
   violet: {
-    from: "#a78bfa",
-    to: "#7c3aed",
-    glow: "rgba(139,92,246,0.45)",
-    text: "text-violet-300",
+    from: "#bae6fd",
+    to: "#38bdf8",
+    glow: "rgba(56,189,248,0.5)",
+    text: "text-sky-200",
   },
 };
 

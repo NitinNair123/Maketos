@@ -55,8 +55,8 @@ export function StudioCustomVoicePanel({
           onClick={() => onSelectCustomVoice("")}
           className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
             !selectedCustomVoiceId
-              ? "border-violet-500/50 bg-violet-500/20 text-white"
-              : "border-white/[0.08] bg-[#0a0b10] text-zinc-400 hover:text-zinc-200"
+              ? "border-sky-300/50 bg-sky-400/20 text-white"
+              : "border-sky-200/[0.18] bg-[#082242]/58 text-zinc-400 hover:text-zinc-200"
           }`}
         >
           Default Persona Voice
@@ -69,7 +69,7 @@ export function StudioCustomVoicePanel({
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
                 isSelected
                   ? "border-fuchsia-400/60 bg-fuchsia-500/20 text-white"
-                  : "border-white/[0.08] bg-[#0a0b10] text-zinc-300"
+                  : "border-sky-200/[0.18] bg-[#082242]/58 text-zinc-300"
               }`}
             >
               <button
@@ -100,9 +100,9 @@ export function StudioCustomVoicePanel({
           onChange={(e) => onVoiceCloneNameChange(e.target.value)}
           placeholder="Voice name (e.g. Tough CFO)"
           maxLength={80}
-          className="min-w-[140px] flex-1 rounded-lg border border-white/[0.1] bg-[#0a0b10] px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
+          className="min-w-[140px] flex-1 rounded-lg border border-sky-200/[0.22] bg-[#082242]/58 px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder:text-zinc-500 focus:border-fuchsia-500 focus:outline-none"
         />
-        <label className="cursor-pointer rounded-lg border border-white/[0.12] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.09]">
+        <label className="cursor-pointer rounded-lg border border-sky-200/[0.24] bg-white/[0.04] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 transition hover:bg-white/[0.09]">
           {voiceCloneFile ? voiceCloneFile.name.slice(0, 14) : "Choose Clip"}
           <input
             type="file"
@@ -189,7 +189,7 @@ export function CoworkActionList({
         return (
           <div
             key={act.id}
-            className="rounded-xl border border-white/[0.08] bg-[#0a0b10]/90 p-2.5 text-[11px]"
+            className="rounded-xl border border-sky-200/[0.18] bg-[#082242]/74 p-2.5 text-[11px]"
           >
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -251,7 +251,7 @@ export function CoworkActionList({
               <button
                 type="button"
                 onClick={() => onCopyAction(act.id, copyText)}
-                className="rounded-lg border border-white/[0.12] bg-white/[0.05] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
+                className="rounded-lg border border-sky-200/[0.24] bg-white/[0.05] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:bg-white/[0.1]"
               >
                 {copiedActionId === act.id ? "Copied!" : "Copy"}
               </button>
