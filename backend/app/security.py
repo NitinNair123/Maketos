@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
 import time
@@ -224,6 +225,118 @@ class RequestBodySizeLimitMiddleware:
         except _RequestBodyTooLargeError:
             if not response_started:
                 await self._send_413(send, limit)
+
+
+class SafeGZipMiddleware:
+    """Pure ASGI GZip middleware that compresses JSON/text responses while strictly skipping SSE streams."""
+
+    _COMPRESSIBLE_TYPES = {b"application/json", b"text/plain"}
+
+    def __init__(self, app, min_size: int = 512, compresslevel: int = 5) -> None:
+        self.app = app
+        self.min_size = min_size
+        self.compresslevel = compresslevel
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = (scope.get("method") or "GET").upper()
+        if method == "HEAD":
+            await self.app(scope, receive, send)
+            return
+
+        accept_encoding = ""
+        for name, value in scope.get("headers") or []:
+            if name.lower() == b"accept-encoding":
+                accept_encoding = value.decode("latin-1").lower()
+                break
+        if "gzip" not in accept_encoding:
+            await self.app(scope, receive, send)
+            return
+
+        should_buffer = False
+        passthrough = False
+        start_message: dict | None = None
+        body_chunks: list[bytes] = []
+
+        async def send_with_safe_gzip(message) -> None:
+            nonlocal should_buffer, passthrough, start_message
+
+            if passthrough:
+                await send(message)
+                return
+
+            if message["type"] == "http.response.start":
+                status = message.get("status", 200)
+                raw_headers = message.get("headers") or []
+                content_type = b""
+                has_encoding = False
+                for k, v in raw_headers:
+                    lk = k.lower()
+                    if lk == b"content-type":
+                        content_type = v.split(b";", 1)[0].strip().lower()
+                    elif lk == b"content-encoding":
+                        has_encoding = True
+
+                # Strictly never buffer or compress SSE streams
+                if (
+                    content_type == b"text/event-stream"
+                    or has_encoding
+                    or status < 200
+                    or status in (204, 304)
+                    or content_type not in self._COMPRESSIBLE_TYPES
+                ):
+                    passthrough = True
+                    await send(message)
+                    return
+
+                should_buffer = True
+                start_message = message
+                return
+
+            if message["type"] == "http.response.body" and should_buffer and start_message is not None:
+                body_chunks.append(message.get("body") or b"")
+                if message.get("more_body", False):
+                    return
+
+                full_body = b"".join(body_chunks)
+                raw_headers = [
+                    (k, v)
+                    for k, v in (start_message.get("headers") or [])
+                    if k.lower() != b"content-length"
+                ]
+
+                if len(full_body) >= self.min_size:
+                    compressed = gzip.compress(full_body, compresslevel=self.compresslevel)
+                    out_body = compressed
+                    raw_headers.append((b"content-encoding", b"gzip"))
+                    vary_idx = next(
+                        (i for i, (k, _) in enumerate(raw_headers) if k.lower() == b"vary"),
+                        None,
+                    )
+                    if vary_idx is None:
+                        raw_headers.append((b"vary", b"Accept-Encoding"))
+                    else:
+                        existing_vary = raw_headers[vary_idx][1]
+                        if b"accept-encoding" not in existing_vary.lower():
+                            raw_headers[vary_idx] = (
+                                raw_headers[vary_idx][0],
+                                existing_vary + b", Accept-Encoding",
+                            )
+                else:
+                    out_body = full_body
+
+                raw_headers.append((b"content-length", str(len(out_body)).encode("latin-1")))
+                start_message["headers"] = raw_headers
+                await send(start_message)
+                await send({"type": "http.response.body", "body": out_body, "more_body": False})
+                return
+
+            await send(message)
+
+        await self.app(scope, receive, send_with_safe_gzip)
 
 
 def validate_production_security() -> None:

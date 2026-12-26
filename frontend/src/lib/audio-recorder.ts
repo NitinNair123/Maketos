@@ -16,15 +16,59 @@ export interface VoiceChunkOpts {
   languageCode?: string;
 }
 
+interface PreparedAudioChunk {
+  opts: VoiceChunkOpts;
+  audio?: HTMLAudioElement;
+  objectUrl?: string;
+}
+
 export class AudioPlayerQueue {
   private currentAudio: HTMLAudioElement | null = null;
+  private currentObjectUrl: string | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
   private pendingResolve: (() => void) | null = null;
   private safetyTimer: number | null = null;
   private playbackGeneration = 0;
-  private queue: VoiceChunkOpts[] = [];
+  private queue: PreparedAudioChunk[] = [];
   private draining = false;
   private onSpeakingChangeCb: ((playing: boolean) => void) | null = null;
+
+  private revokeUrl(url?: string | null): void {
+    if (!url || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore revoke errors
+    }
+  }
+
+  private prepareChunk(opts: VoiceChunkOpts): PreparedAudioChunk {
+    if (opts.audioBase64 && !opts.useBrowserFallback) {
+      const mime = opts.mimeType || "audio/mpeg";
+      if (
+        typeof atob === "function" &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function" &&
+        typeof Audio !== "undefined"
+      ) {
+        try {
+          const binary = atob(opts.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const blob = new Blob([bytes], { type: mime });
+          const objectUrl = URL.createObjectURL(blob);
+          const audio = new Audio(objectUrl);
+          audio.preload = "auto";
+          return { opts, audio, objectUrl };
+        } catch {
+          // Fall back gracefully to data URL in playSingle
+        }
+      }
+    }
+    return { opts };
+  }
 
   setOnSpeakingChange(cb: ((playing: boolean) => void) | null): void {
     this.onSpeakingChangeCb = cb;
@@ -50,6 +94,14 @@ export class AudioPlayerQueue {
 
   stop(): void {
     this.playbackGeneration += 1;
+    for (const item of this.queue) {
+      if (item.audio) {
+        item.audio.onended = null;
+        item.audio.onerror = null;
+        item.audio.pause();
+      }
+      this.revokeUrl(item.objectUrl);
+    }
     this.queue = [];
     this.draining = false;
     if (this.currentAudio) {
@@ -58,6 +110,10 @@ export class AudioPlayerQueue {
       this.currentAudio.pause();
       this.currentAudio.currentTime = 0;
       this.currentAudio = null;
+    }
+    if (this.currentObjectUrl) {
+      this.revokeUrl(this.currentObjectUrl);
+      this.currentObjectUrl = null;
     }
     if (this.currentUtterance) {
       this.currentUtterance.onend = null;
@@ -90,7 +146,7 @@ export class AudioPlayerQueue {
 
   enqueueChunk(opts: VoiceChunkOpts): void {
     if (!opts.audioBase64 && !opts.text.trim()) return;
-    this.queue.push(opts);
+    this.queue.push(this.prepareChunk(opts));
     if (!this.draining) {
       void this.drainQueue();
     }
@@ -115,13 +171,19 @@ export class AudioPlayerQueue {
     }
   }
 
-  private async playSingle(opts: VoiceChunkOpts, myGen: number): Promise<void> {
-    if (this.playbackGeneration !== myGen) return;
+  private async playSingle(prepared: PreparedAudioChunk, myGen: number): Promise<void> {
+    const { opts } = prepared;
+    if (this.playbackGeneration !== myGen) {
+      this.revokeUrl(prepared.objectUrl);
+      return;
+    }
 
     if (opts.audioBase64 && !opts.useBrowserFallback) {
       const mime = opts.mimeType || "audio/mpeg";
-      const audio = new Audio(`data:${mime};base64,${opts.audioBase64}`);
+      const audio = prepared.audio || new Audio(`data:${mime};base64,${opts.audioBase64}`);
+      const objectUrl = prepared.objectUrl || null;
       this.currentAudio = audio;
+      this.currentObjectUrl = objectUrl;
       await new Promise<void>((resolve) => {
         let settled = false;
         let audioTimer: number | null = null;
@@ -135,6 +197,12 @@ export class AudioPlayerQueue {
           if (this.safetyTimer !== null && typeof window !== "undefined") {
             window.clearTimeout(this.safetyTimer);
             this.safetyTimer = null;
+          }
+          if (objectUrl) {
+            this.revokeUrl(objectUrl);
+          }
+          if (this.currentObjectUrl === objectUrl) {
+            this.currentObjectUrl = null;
           }
           if (this.playbackGeneration === myGen) {
             this.currentAudio = null;
@@ -213,7 +281,7 @@ export class AudioPlayerQueue {
     const myGen = this.playbackGeneration;
     this.notifySpeaking(true);
     try {
-      await this.playSingle(opts, myGen);
+      await this.playSingle(this.prepareChunk(opts), myGen);
     } finally {
       if (this.playbackGeneration === myGen) {
         this.notifySpeaking(false);

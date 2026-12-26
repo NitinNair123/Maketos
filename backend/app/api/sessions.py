@@ -62,7 +62,7 @@ from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals
 from app.engines.pricing_decision import derive_emotion_from_psych, evaluate_pricing_and_gates
 from app.engines.rubric_scorer import apply_bounded_rubric_update
-from app.engines.skill_progression import compute_coach_whisper
+from app.engines.skill_progression import compute_coach_whisper, invalidate_skill_summary_cache
 from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
@@ -701,6 +701,8 @@ async def process_conversation_turn(
 
         customer.world_state_json = world_state.model_dump()
         await db.commit()
+        if call_ended:
+            invalidate_skill_summary_cache(current_user.id)
 
         if not sync_rubric_for_test:
             _schedule_rubric_task(
@@ -1147,13 +1149,18 @@ async def process_conversation_turn_stream(
             pending_tts_tasks.append(asyncio.create_task(_synth_chunk(c_idx, safe_chunk)))
 
         llm_start = time.perf_counter()
+        verbosity_max_tokens = {
+            "blunt_short": 85,
+            "moderate": 130,
+            "talkative": 175,
+        }.get(world_state.psych.verbosity, 130)
         token_stream = (
             matched_slot.iter_tokens()
             if matched_slot is not None
             else llm_router.generate_stream(
                 system_prompt=system_prompt,
                 messages=recent_msgs,
-                max_tokens=180,
+                max_tokens=verbosity_max_tokens,
                 temperature=0.78,
                 session_affinity=session_id,
             )
@@ -1311,6 +1318,8 @@ async def process_conversation_turn_stream(
                 rep_turn_id = rep_turn.id
                 cust_turn_id = cust_turn.id
                 await write_db.commit()
+                if call_ended:
+                    invalidate_skill_summary_cache(user_id_str)
 
         if not sync_rubric_for_test:
             _schedule_rubric_task(
@@ -1405,6 +1414,7 @@ async def end_session_and_build_debrief(
             sim_session.final_outcome = world_state.psych.deal_outcome
             sim_session.ended_at = datetime.now(timezone.utc)
             await db.commit()
+            invalidate_skill_summary_cache(current_user.id)
 
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -1778,6 +1788,7 @@ async def purge_session_data_dpdp(
 
         await db.commit()
 
+    invalidate_skill_summary_cache(current_user.id)
     speculator.clear_session(session_id)
     _cancel_and_cleanup_session_runtime(session_id)
     return {"deleted": True, "session_id": session_id}

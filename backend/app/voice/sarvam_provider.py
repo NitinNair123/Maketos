@@ -1,6 +1,7 @@
 """Sarvam AI STT (Saaras v4), TTS (Bulbul v4-flash + v3 fallback) & Translation (Mayura v1) Provider."""
 
 import asyncio
+from collections import OrderedDict
 import logging
 import re
 import shutil
@@ -188,6 +189,16 @@ _FAILURE_COOLDOWN_SECONDS = 60.0
 _tts_cooldowns: dict[tuple[str, str], float] = {}
 _stt_keyterms_cooldown_until: float = 0.0
 
+_TTS_CACHE_MAX_SIZE = 128
+_TTS_CACHE_TTL_SECONDS = 900.0
+_TTS_CACHE_MAX_TEXT_LEN = 180
+_TTS_AUDIO_CACHE: OrderedDict[tuple, tuple[float, str, str, str]] = OrderedDict()
+
+
+def clear_tts_audio_cache() -> None:
+    """Clear the in-memory bounded LRU TTS audio cache."""
+    _TTS_AUDIO_CACHE.clear()
+
 
 async def _normalize_audio_for_sarvam(audio_bytes: bytes, filename: str) -> tuple[bytes, str, str]:
     """Normalize any browser audio container (WebM/MP4/OGG/WAV) into 16kHz mono PCM WAV for Sarvam STT."""
@@ -354,12 +365,15 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         }
         snippet = text[:500]
         target_lang = language_code or "hi-IN"
+        tts_mode_norm = (tts_mode or "quality").strip().lower()
+        emotion_norm = (emotion or "guarded").strip().lower()
+        normalized_text = re.sub(r"\s+", " ", snippet).strip().lower()
         client = get_shared_http_client()
 
         attempts: list[tuple[str, str, bool]] = []
         beta_model = (settings.sarvam_tts_beta_model or "").strip()
         primary_model = settings.sarvam_tts_model
-        if beta_model and (tts_mode or "quality").strip().lower() != "fast":
+        if beta_model and tts_mode_norm != "fast":
             attempts.append((beta_model, _to_v4_speaker(voice_id, target_lang), True))
         if primary_model.startswith("bulbul:v4"):
             attempts.append((primary_model, _to_v4_speaker(voice_id, target_lang), False))
@@ -376,6 +390,22 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
 
         last_exc: Exception | None = None
         for idx, (model_name, speaker_id, is_beta) in enumerate(active_attempts):
+            cache_key = (model_name, speaker_id, target_lang, emotion_norm, tts_mode_norm, normalized_text)
+            if len(snippet) <= _TTS_CACHE_MAX_TEXT_LEN and cache_key in _TTS_AUDIO_CACHE:
+                cached_ts, cached_b64, cached_mime, cached_speaker = _TTS_AUDIO_CACHE[cache_key]
+                if time.monotonic() - cached_ts <= _TTS_CACHE_TTL_SECONDS:
+                    _TTS_AUDIO_CACHE.move_to_end(cache_key)
+                    return TTSResult(
+                        audio_base64=cached_b64,
+                        mime_type=cached_mime,
+                        provider="sarvam",
+                        voice_id=cached_speaker,
+                        characters_billed=0,
+                        latency_ms=0,
+                        use_browser_speech_fallback=False,
+                    )
+                _TTS_AUDIO_CACHE.pop(cache_key, None)
+
             payload: dict = {
                 "target_language_code": target_lang,
                 "speaker": speaker_id,
@@ -403,8 +433,9 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 payload["inputs"] = [snippet]
                 payload["temperature"] = prosody["temperature"]
                 payload["enable_preprocessing"] = True
+                payload["output_audio_codec"] = "mp3"
                 req_timeout = 15.0
-                out_mime = "audio/wav"
+                out_mime = "audio/mpeg"
             label = "latest-tts" if is_beta else model_name
             try:
                 resp = await client.post(
@@ -436,6 +467,11 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
                 audios = data.get("audios") or []
                 b64_audio = audios[0] if audios else None
                 billed = len(payload["text"]) if is_beta else len(snippet)
+                if b64_audio and len(snippet) <= _TTS_CACHE_MAX_TEXT_LEN:
+                    _TTS_AUDIO_CACHE[cache_key] = (time.monotonic(), b64_audio, out_mime, speaker_id)
+                    _TTS_AUDIO_CACHE.move_to_end(cache_key)
+                    while len(_TTS_AUDIO_CACHE) > _TTS_CACHE_MAX_SIZE:
+                        _TTS_AUDIO_CACHE.popitem(last=False)
                 return TTSResult(
                     audio_base64=b64_audio,
                     mime_type=out_mime,

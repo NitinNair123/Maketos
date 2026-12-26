@@ -64,9 +64,13 @@ _PREMATURE_BUY_RE = re.compile(
     re.I,
 )
 _CUSTOMER_DISCONNECT_RE = re.compile(
-    r"(?:call\s+disconnect\s+kar\s+rah|call\s+rakh\s+rah|phone\s+rakh\s+rah|"
-    r"main\s+rakh\s+rah[ai]\s+hoon|hanging\s+up|disconnecting\s+(?:the\s+)?call|"
+    r"(?:disconnect\s+kar\s+rah|call\s+cut\s+kar|call\s+rakh\s+rah|phone\s+rakh\s+rah|"
+    r"rakh\s+rah[ai]\s+hoon|hanging\s+up|disconnecting\s+(?:the\s+)?call|"
     r"please\s+don'?t\s+call\s+again|dobara\s+call\s+mat\s+karna)",
+    re.I,
+)
+_SHORT_GOODBYE_RE = re.compile(
+    r"^(?:theek\s+hai|ok(?:ay)?|fine|chalo|accha)[,.\s!]*(?:bye|goodbye|alvida)[.!\s]*$",
     re.I,
 )
 _POLITE_EXIT_HIST_RE = re.compile(
@@ -89,11 +93,13 @@ def apply_customer_disconnect_if_spoken(
     """Ensure the session actually ends if the customer explicitly says they are disconnecting."""
     if state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly"):
         return state
-    if not _CUSTOMER_DISCONNECT_RE.search(reply or ""):
+    text = (reply or "").strip()
+    if not _CUSTOMER_DISCONNECT_RE.search(text) and not _SHORT_GOODBYE_RE.match(text):
         return state
     if (
-        state.psych.patience_score < 35
-        or state.psych.trust_score < 25
+        state.psych.patience_score < 40
+        or state.psych.trust_score < 30
+        or (signals is not None and signals.explicit_call_end_requested)
         or (signals is not None and signals.consecutive_repeat_count >= 1)
     ):
         state.psych.patience_score = 0

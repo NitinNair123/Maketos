@@ -15,9 +15,9 @@ def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_moo
     """Smooth 12-state mood gradient across (patience, trust, value)."""
     if patience <= 0:
         return "done_hanging_up"
-    if patience < 18:
+    if patience < 20 or (patience < 38 and trust < 18):
         return "frustrated_ready_to_end"
-    if patience < 32:
+    if patience < 32 or (patience < 46 and trust < 25):
         return "irritated_and_impatient"
     if patience < 46 and trust < 58:
         return "mildly_annoyed"
@@ -95,6 +95,14 @@ def evaluate_pricing_and_gates(
         psych.trust_score = max(0, psych.trust_score - 30)
         if "rude_or_aggressive_pressure" not in state.coaching_flags:
             state.coaching_flags.append("rude_or_aggressive_pressure")
+
+    if signals.admitted_time_wasting:
+        psych.patience_score = max(0, psych.patience_score - 22)
+        psych.trust_score = max(0, psych.trust_score - 15)
+
+    if signals.off_topic_or_trolling:
+        psych.patience_score = max(0, psych.patience_score - 22)
+        psych.trust_score = max(0, psych.trust_score - 10)
 
     # 1b. Polite walk-away: 2nd insistence closes gracefully on ANY buyer
     if (

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -56,9 +57,11 @@ async def get_session_debrief(
             detail="Session is still active. End the call first to unlock the coaching debrief.",
         )
 
-    from app.api.sessions import end_session_and_build_debrief
-
-    return await end_session_and_build_debrief(session_id, current_user, db)
+    sessions_mod = sys.modules.get("app.api.sessions")
+    end_fn = getattr(sessions_mod, "end_session_and_build_debrief", None) if sessions_mod is not None else None
+    if end_fn is None:
+        raise HTTPException(status_code=500, detail="Session debrief handler unavailable.")
+    return await end_fn(session_id, current_user, db)
 
 
 @debrief_router.post("/{session_id}/debrief/translate")
@@ -103,9 +106,12 @@ async def translate_session_debrief(
         async with tr_sem:
             # Commit each Mayura call independently so partial failures never roll back billed credits
             async with AsyncSessionLocal() as tr_db:
-                from app.api import sessions as _sessions
+                sessions_mod = sys.modules.get("app.api.sessions")
+                tr_fn = getattr(sessions_mod, "translate_for_learner", None) if sessions_mod is not None else None
+                if tr_fn is None:
+                    from app.voice.router import translate_for_learner as tr_fn
 
-                translated = await _sessions.translate_for_learner(
+                translated = await tr_fn(
                     db=tr_db,
                     text=text,
                     target_language_code=target_lang,
@@ -279,9 +285,12 @@ async def dictate_debrief_note(
     vocab = [v for v in [product.name if product else "", customer.full_name if customer else ""] if v]
     context = f"Post-call sales debrief note for {product.name if product else 'product'} call."
 
-    from app.api import sessions as _sessions
+    sessions_mod = sys.modules.get("app.api.sessions")
+    dictate_fn = getattr(sessions_mod, "dictate_post_call_note", None) if sessions_mod is not None else None
+    if dictate_fn is None:
+        from app.engines.dictate_engine import dictate_post_call_note as dictate_fn
 
-    res = await _sessions.dictate_post_call_note(
+    res = await dictate_fn(
         audio_bytes=raw_bytes,
         filename=audio_file.filename or "note.webm",
         language_code=language_code,

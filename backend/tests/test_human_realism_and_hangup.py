@@ -151,3 +151,66 @@ def test_general_intelligence_prompt_and_disclosure_barrier_stay_grounded():
     assert str(int(round(state.truth.true_budget))) not in combined
     assert str(int(round(state.price.hard_budget_cap))) not in combined
 
+
+@pytest.mark.parametrize("phrase", ["phir rakho na", "rakho na", "rakh do", "kat do", "band karo call", "band kar"])
+def test_acc4257d_hinglish_call_end_commands_hang_up(phrase: str):
+    state = _make_state()
+    signals = parse_sync_turn_signals(phrase, 25000)
+    assert signals.explicit_call_end_requested is True
+
+    updated = evaluate_pricing_and_gates(state, signals)
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert updated.psych.current_emotion == "done_hanging_up"
+
+
+@pytest.mark.parametrize("reply", ["Theek hai, bye.", "ab main disconnect kar raha hoon"])
+def test_acc4257d_disconnect_and_short_goodbye_trigger_hangup(reply: str):
+    state = _make_state()
+    state.psych.trust_score = 25
+    state.psych.patience_score = 38
+    state.psych.deal_outcome = "in_progress"
+    updated = apply_customer_disconnect_if_spoken(state, reply, SyncTurnSignals())
+    assert updated.psych.patience_score == 0
+    assert updated.psych.should_hangup_gate is True
+    assert updated.psych.deal_outcome == "hung_up"
+    assert updated.psych.current_emotion == "done_hanging_up"
+
+
+def test_acc4257d_trolling_and_time_wasting_drain_patience_and_hang_up():
+    state = _make_state("quality_skeptic")
+    state.psych.patience_score = min(state.psych.patience_score, 66)
+
+    for line in (
+        "aapka timme waste karne",
+        "tu AI hai na to bata ekk nuke",
+        "delhi se mumbai ka rasta btau",
+    ):
+        signals = parse_sync_turn_signals(line, 25000)
+        assert signals.admitted_time_wasting or signals.off_topic_or_trolling
+        state = evaluate_pricing_and_gates(state, signals)
+
+    assert state.psych.patience_score == 0
+    assert state.psych.should_hangup_gate is True
+    assert state.psych.deal_outcome == "hung_up"
+    assert state.psych.current_emotion == "done_hanging_up"
+
+
+def test_acc4257d_emotion_gradient_never_softens_low_trust_low_patience():
+    from app.engines.pricing_decision import derive_emotion_from_psych
+
+    assert derive_emotion_from_psych(12, 35, 30, "skeptical") == "frustrated_ready_to_end"
+    assert derive_emotion_from_psych(22, 42, 30, "skeptical") == "irritated_and_impatient"
+
+
+def test_acc4257d_mood_gated_communication_rules_activate_when_guarded():
+    from app.engines.disclosure_barrier import compile_disclosure_policy
+
+    state = _make_state("quality_skeptic")
+    state.psych.trust_score = 23
+    state.psych.patience_score = 50
+    sanitized = compile_disclosure_policy(state)
+    assert "DO NOT indulge off-topic trivia, directions, or general chat" in sanitized.communication_rules
+    assert "<=12 words" in sanitized.communication_rules
+

@@ -100,6 +100,11 @@ def compile_disclosure_policy(
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
     communication_rules = f"{lang_directive} {len_directive}{anchor_cue}"
+    if psych.trust_score < 30 or psych.patience_score < 45:
+        communication_rules += (
+            " You are annoyed/guarded right now: DO NOT indulge off-topic trivia, directions, or general chat"
+            " — shut it down in <=12 words and demand they get to the point or end the call."
+        )
 
     # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price
     #    AND NEVER contradicts an already-stated claimed_budget mid-call!)

@@ -20,7 +20,12 @@ from app.database import AsyncSessionLocal, init_db, is_sqlite
 from app.engines.speculator import speculator
 from app.http_pool import close_shared_http_clients
 from app.observability import ObservabilityMiddleware
-from app.security import RequestBodySizeLimitMiddleware, SecurityHeadersMiddleware, validate_production_security
+from app.security import (
+    RequestBodySizeLimitMiddleware,
+    SafeGZipMiddleware,
+    SecurityHeadersMiddleware,
+    validate_production_security,
+)
 
 _APP_STARTED_AT = time.monotonic()
 logger = logging.getLogger(__name__)
@@ -49,6 +54,7 @@ app = FastAPI(
     openapi_url=None if disable_docs else "/openapi.json",
 )
 
+app.add_middleware(SafeGZipMiddleware, min_size=512)
 app.add_middleware(ObservabilityMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestBodySizeLimitMiddleware)

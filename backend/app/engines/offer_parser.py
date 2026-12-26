@@ -22,6 +22,8 @@ class SyncTurnSignals:
     severe_disrespect_or_spam_push: bool = False
     polite_disqualification_exit: bool = False
     explicit_call_end_requested: bool = False
+    admitted_time_wasting: bool = False
+    off_topic_or_trolling: bool = False
     consecutive_repeat_count: int = 0
     prior_polite_exit_count: int = 0
 
@@ -138,10 +140,20 @@ _RUDE_RE = re.compile(
 )
 _EXPLICIT_CALL_END_RE = re.compile(
     r"(?:^|\b)(?:hang\s+up|cut\s+the\s+call|call\s+cut|call\s+rakh|kall\s+rakh|"
-    r"phone\s+rakh|call\s+kaat|disconnect(?:\s+the\s+call)?|end\s+the\s+call)(?:\b|$)",
+    r"phone\s+rakh|call\s+kaat|disconnect(?:\s+the\s+call)?|end\s+the\s+call|"
+    r"phir\s+rakho\s+na|rakho\s+na|rakh\s+do|kat\s+do|band\s+karo\s+call|band\s+kar)(?:\b|$)",
     re.I,
 )
-_STANDALONE_CALL_END_RE = re.compile(r"^(?:cut|kaat|rakh)(?:\s+(?:kar|karo|de|do|it|call|phone))?$", re.I)
+_STANDALONE_CALL_END_RE = re.compile(r"^(?:cut|kaat|kat|rakh|rakho|band)(?:\s+(?:kar|karo|de|do|na|it|call|phone))?$", re.I)
+_TIME_WASTING_RE = re.compile(
+    r"\b(?:time\s+waste\s+karne|timme\s+waste|timepass\s+karne|bas\s+timepass)\b",
+    re.I,
+)
+_OFF_TOPIC_TROLL_RE = re.compile(
+    r"\b(?:tu\s+ai\s+hai|you\s+are\s+an\s+ai|are\s+you\s+a\s+bot|open\s+source|nuke|"
+    r"rasta\s+bata|rasta\s+btau|joke\s+suna)\b",
+    re.I,
+)
 _PUSHY_PRESSURE_RE = re.compile(
     r"\b(?:buy\s+(?:this\s+)?right\s+now|pay\s+(?:₹|rs\.?\s*)?\d|just\s+pay|or\s+regret|"
     r"offer\s+expires|abhi\s+payment|stop\s+making\s+excuses|don't\s+miss\s+out|sign\s+now)\b",
@@ -402,6 +414,8 @@ def parse_sync_turn_signals(
     signals.explicit_call_end_requested = bool(_EXPLICIT_CALL_END_RE.search(text)) or (
         len(cleaned_cmd.split()) <= 2 and bool(_STANDALONE_CALL_END_RE.match(cleaned_cmd))
     )
+    signals.admitted_time_wasting = bool(_TIME_WASTING_RE.search(text))
+    signals.off_topic_or_trolling = bool(_OFF_TOPIC_TROLL_RE.search(text))
 
     # Block sarcastic/pushy polite-exit exploits (e.g. "buy right now—no need to switch your brain off, pay ₹25,000!")
     has_pushy_pressure = bool(_PUSHY_PRESSURE_RE.search(text))

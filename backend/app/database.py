@@ -71,6 +71,25 @@ async def _migrate_sqlite_columns(conn) -> None:
     await conn.execute(
         text("CREATE INDEX IF NOT EXISTS ix_credit_usage_ledger_user_id ON credit_usage_ledger(user_id)")
     )
+    # Composite indexes for high-frequency quota, debrief, skill progression, and turn queries
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_ledger_user_prov_unit_created "
+            "ON credit_usage_ledger(user_id, provider, unit_type, created_at)"
+        )
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_ledger_session ON credit_usage_ledger(session_id)")
+    )
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_sessions_user_status_ended "
+            "ON simulation_sessions(user_id, status, ended_at)"
+        )
+    )
+    await conn.execute(
+        text("CREATE INDEX IF NOT EXISTS ix_turns_session_idx ON session_turns(session_id, turn_index)")
+    )
 
 
 async def init_db() -> None:

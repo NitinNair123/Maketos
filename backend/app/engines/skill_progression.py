@@ -1,10 +1,41 @@
 """Deterministic 'Learn a New Skill' Tutor Engine: 5-Skill Sales Mastery Matrix, Streak, Next Drill & Coach Whisper."""
 
+import copy
+import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, SessionTurn, SimulationSession
+
+_SKILL_SUMMARY_CACHE_TTL_SECONDS = 30.0
+_SKILL_SUMMARY_CACHE_MAX_USERS = 256
+_SKILL_SUMMARY_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def invalidate_skill_summary_cache(user_id: str | None = None) -> None:
+    """Invalidate cached skill summary for a single user or clear the entire cache."""
+    if user_id is None:
+        _SKILL_SUMMARY_CACHE.clear()
+    else:
+        _SKILL_SUMMARY_CACHE.pop(user_id, None)
+
+
+def _store_skill_summary_cache(user_id: str, payload: dict) -> None:
+    now = time.monotonic()
+    if len(_SKILL_SUMMARY_CACHE) >= _SKILL_SUMMARY_CACHE_MAX_USERS and user_id not in _SKILL_SUMMARY_CACHE:
+        expired = [
+            uid for uid, (ts, _) in _SKILL_SUMMARY_CACHE.items()
+            if (now - ts) >= _SKILL_SUMMARY_CACHE_TTL_SECONDS
+        ]
+        for uid in expired:
+            _SKILL_SUMMARY_CACHE.pop(uid, None)
+        while len(_SKILL_SUMMARY_CACHE) >= _SKILL_SUMMARY_CACHE_MAX_USERS:
+            oldest_key = next(iter(_SKILL_SUMMARY_CACHE))
+            _SKILL_SUMMARY_CACHE.pop(oldest_key, None)
+    _SKILL_SUMMARY_CACHE[user_id] = (now, copy.deepcopy(payload))
 
 SKILL_META: dict[str, dict] = {
     "discovery": {
@@ -83,7 +114,7 @@ def _compute_streak_days(timestamps: list[datetime]) -> int:
 
 def _score_session_skills(
     state: CustomerWorldState,
-    rep_turns: list[SessionTurn],
+    rep_turns: list[Any],
     outcome: str,
 ) -> dict[str, int]:
     """Deterministic per-session score (0-100) for each of the 5 core sales skills."""
@@ -153,6 +184,14 @@ def _score_session_skills(
 
 async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     """Compute the learner's persistent 5-skill mastery matrix, streak, and recommended next drill."""
+    now = time.monotonic()
+    cached = _SKILL_SUMMARY_CACHE.get(user_id)
+    if cached is not None:
+        cached_at, cached_payload = cached
+        if (now - cached_at) < _SKILL_SUMMARY_CACHE_TTL_SECONDS:
+            return copy.deepcopy(cached_payload)
+        _SKILL_SUMMARY_CACHE.pop(user_id, None)
+
     stmt = (
         select(SimulationSession, Customer)
         .join(Customer, SimulationSession.customer_id == Customer.id)
@@ -171,7 +210,7 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
             for k, m in SKILL_META.items()
         ]
         default_meta = SKILL_META["discovery"]
-        return {
+        empty_payload = {
             "completed_sessions": 0,
             "overall_mastery": 0,
             "level_title": "Starter",
@@ -186,6 +225,8 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
                 "goal_tip": default_meta["goal_tip"],
             },
         }
+        _store_skill_summary_cache(user_id, empty_payload)
+        return empty_payload
 
     total_completed = int(
         (
@@ -201,17 +242,22 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
 
     session_ids = [s.id for s, _ in rows]
     turns_stmt = (
-        select(SessionTurn)
-        .where(SessionTurn.session_id.in_(session_ids))
+        select(
+            SessionTurn.session_id,
+            SessionTurn.transcript,
+            SessionTurn.rubric_tags_json,
+        )
+        .where(
+            SessionTurn.session_id.in_(session_ids),
+            SessionTurn.speaker == "trainee",
+        )
         .order_by(SessionTurn.turn_index.asc())
     )
-    turns_by_session: dict[str, list[SessionTurn]] = {}
-    final_snapshot_by_session: dict[str, dict] = {}
-    for t in (await db.execute(turns_stmt)).scalars().all():
-        if t.speaker == "trainee":
-            turns_by_session.setdefault(t.session_id, []).append(t)
-        if t.state_snapshot_json:
-            final_snapshot_by_session[t.session_id] = t.state_snapshot_json
+    turns_by_session: dict[str, list[Any]] = {}
+    for session_id, transcript, rubric_tags_json in (await db.execute(turns_stmt)).all():
+        turns_by_session.setdefault(session_id, []).append(
+            SimpleNamespace(transcript=transcript, rubric_tags_json=rubric_tags_json)
+        )
 
     # Check timestamps for streak calculation
     timestamps = [s.ended_at or s.created_at for s, _ in rows if (s.ended_at or s.created_at) is not None]
@@ -220,7 +266,7 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     totals = {k: 0 for k in SKILL_META}
     counted = 0
     for sim_session, customer in rows:
-        raw_state = final_snapshot_by_session.get(sim_session.id) or customer.world_state_json
+        raw_state = customer.world_state_json
         try:
             state = CustomerWorldState.model_validate(raw_state)
         except Exception:
@@ -239,7 +285,7 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     weakest_key = min(skill_scores, key=lambda k: skill_scores[k])
     weakest_meta = SKILL_META[weakest_key]
 
-    return {
+    result = {
         "completed_sessions": total_completed,
         "overall_mastery": overall,
         "level_title": _level_title(overall, total_completed),
@@ -263,6 +309,8 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
             "goal_tip": weakest_meta["goal_tip"],
         },
     }
+    _store_skill_summary_cache(user_id, result)
+    return result
 
 
 def compute_coach_whisper(state: CustomerWorldState, turn_count: int) -> str:
