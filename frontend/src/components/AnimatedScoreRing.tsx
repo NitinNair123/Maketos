@@ -15,36 +15,31 @@ interface AnimatedScoreRingProps {
   className?: string;
 }
 
-const TONE_PALETTE: Record<ScoreTone, { from: string; to: string; glow: string; text: string }> = {
+const TONE_PALETTE: Record<ScoreTone, { from: string; to: string; text: string }> = {
   sky: {
-    from: "#bae6fd",
-    to: "#0ea5e9",
-    glow: "rgba(56,189,248,0.55)",
-    text: "text-sky-200",
+    from: "#0EA5E9",
+    to: "#0284C7",
+    text: "text-sky-700",
   },
   emerald: {
-    from: "#6ee7b7",
-    to: "#14b8a6",
-    glow: "rgba(45,212,191,0.48)",
-    text: "text-emerald-200",
+    from: "#10B981",
+    to: "#059669",
+    text: "text-emerald-700",
   },
   amber: {
-    from: "#fde68a",
-    to: "#f59e0b",
-    glow: "rgba(245,158,11,0.42)",
-    text: "text-amber-200",
+    from: "#F59E0B",
+    to: "#D97706",
+    text: "text-amber-700",
   },
   rose: {
-    from: "#fda4af",
-    to: "#f43f5e",
-    glow: "rgba(244,63,94,0.42)",
-    text: "text-rose-200",
+    from: "#F43F5E",
+    to: "#E11D48",
+    text: "text-rose-700",
   },
   violet: {
-    from: "#bae6fd",
-    to: "#38bdf8",
-    glow: "rgba(56,189,248,0.5)",
-    text: "text-sky-200",
+    from: "#0EA5E9",
+    to: "#0284C7",
+    text: "text-sky-700",
   },
 };
 
@@ -126,7 +121,7 @@ export function AnimatedScoreRing({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
+          stroke="rgba(15,23,42,0.08)"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -139,7 +134,6 @@ export function AnimatedScoreRing({
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={dashOffset}
-          style={{ filter: `drop-shadow(0 0 6px ${palette.glow})` }}
         />
       </svg>
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -147,12 +141,12 @@ export function AnimatedScoreRing({
           {displayScore}
         </span>
         {label && (
-          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-zinc-400">
+          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-slate-500">
             {label}
           </span>
         )}
         {sublabel && (
-          <span className="text-[9px] font-mono text-zinc-500">{sublabel}</span>
+          <span className="font-mono text-[9px] text-slate-500">{sublabel}</span>
         )}
       </div>
     </div>

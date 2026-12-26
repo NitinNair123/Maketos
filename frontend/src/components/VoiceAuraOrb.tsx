@@ -23,37 +23,37 @@ export function VoiceAuraOrb({
   const active = isAiSpeaking || isRecording || coworkListening || isRinging;
 
   const ringClass = coworkListening
-    ? "border-cyan-300/65"
+    ? "border-cyan-600/60"
     : isRecording
-    ? "border-rose-300/60"
+    ? "border-rose-500/60"
     : isAiSpeaking
-    ? "border-sky-300/65"
+    ? "border-sky-500/60"
     : isRinging
-    ? "border-amber-300/60"
-    : "border-sky-200/20";
+    ? "border-amber-500/60"
+    : "border-slate-200";
 
   const coreClass = coworkListening
-    ? "from-cyan-300/40 to-sky-500/25 border-cyan-200/70 text-cyan-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_0_30px_rgba(34,211,238,0.42)]"
+    ? "from-cyan-50 to-white border-cyan-600 text-cyan-900 shadow-[0_4px_16px_-4px_rgba(8,145,178,0.25)]"
     : isRecording
-    ? "from-rose-400/35 to-pink-500/25 border-rose-300/65 text-rose-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_0_28px_rgba(251,113,133,0.4)]"
+    ? "from-rose-50 to-white border-rose-500 text-rose-900 shadow-[0_4px_16px_-4px_rgba(244,63,94,0.22)]"
     : isAiSpeaking
-    ? "from-sky-300/40 to-cyan-500/25 border-sky-200/75 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_0_32px_rgba(56,189,248,0.48)]"
+    ? "from-sky-100 to-white border-sky-500 text-sky-900 shadow-[0_4px_18px_-4px_rgba(2,132,199,0.24)]"
     : isRinging
-    ? "from-amber-300/35 to-orange-400/20 border-amber-200/65 text-amber-50 shadow-[0_0_26px_rgba(245,158,11,0.34)]"
-    : "from-sky-300/25 to-cyan-400/15 border-sky-200/30 text-sky-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]";
+    ? "from-amber-50 to-white border-amber-500 text-amber-900 shadow-[0_4px_16px_-4px_rgba(217,119,6,0.22)]"
+    : "from-white to-slate-50 border-slate-200 text-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.06)]";
 
   const barColor = coworkListening
-    ? "bg-cyan-200"
+    ? "bg-cyan-600"
     : isRecording
-    ? "bg-rose-200"
+    ? "bg-rose-500"
     : isAiSpeaking
-    ? "bg-sky-200"
-    : "bg-amber-200";
+    ? "bg-sky-500"
+    : "bg-amber-500";
 
   const micScale = isRecording ? 1 + Math.min(0.18, Math.max(0, micLevel) * 0.25) : 1;
 
   return (
-    <div className="relative flex flex-col items-center justify-center shrink-0">
+    <div className="relative flex shrink-0 flex-col items-center justify-center">
       <div
         className={`relative flex items-center justify-center ${
           isLg ? "h-24 w-24" : "h-12 w-12"
@@ -62,11 +62,11 @@ export function VoiceAuraOrb({
         {active && (
           <>
             <span
-              className={`pointer-events-none absolute inset-0 rounded-full border ${ringClass} animate-ring-pulse`}
+              className={`animate-ring-pulse pointer-events-none absolute inset-0 rounded-full border ${ringClass}`}
               aria-hidden="true"
             />
             <span
-              className={`pointer-events-none absolute inset-0 rounded-full border ${ringClass} animate-ring-pulse`}
+              className={`animate-ring-pulse pointer-events-none absolute inset-0 rounded-full border ${ringClass}`}
               style={{ animationDelay: "0.9s" }}
               aria-hidden="true"
             />
@@ -90,8 +90,8 @@ export function VoiceAuraOrb({
           {[0, 1, 2, 3, 4].map((idx) => (
             <span
               key={idx}
-              className={`rounded-full ${barColor} animate-wave-bar ${
-                isLg ? "w-1 h-3.5" : "w-0.5 h-2.5"
+              className={`animate-wave-bar rounded-full ${barColor} ${
+                isLg ? "h-3.5 w-1" : "h-2.5 w-0.5"
               }`}
               style={{ animationDelay: `${idx * 120}ms` }}
             />

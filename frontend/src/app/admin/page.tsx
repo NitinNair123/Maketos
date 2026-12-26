@@ -108,28 +108,28 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#071f3b]/65 text-zinc-100">
-      <nav className="sticky top-0 z-20 border-b border-sky-200/[0.15] bg-[#071f3b]/65/85 backdrop-blur-xl">
+    <div className="min-h-screen text-slate-900">
+      <nav className="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <Link href="/" className="text-sm font-bold tracking-tight text-white hover:text-sky-200">
+            <Link href="/" className="text-sm font-bold tracking-tight text-slate-900 hover:text-sky-700">
               PitchCraft
             </Link>
-            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+            <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
               Admin Console
             </span>
           </div>
           <div className="flex items-center gap-2 text-xs">
             <Link
               href="/"
-              className="rounded-lg border border-sky-200/[0.22] px-3 py-1.5 text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
             >
               Back to Studio
             </Link>
             <button
               type="button"
               onClick={handleSignOut}
-              className="rounded-lg border border-sky-200/[0.22] px-3 py-1.5 text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
             >
               Sign out
             </button>
@@ -139,26 +139,26 @@ export default function AdminPage() {
 
       <main className="mx-auto max-w-6xl space-y-6 px-5 py-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Accounts & API Access</h1>
-          <p className="mt-1 text-sm text-zinc-400">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Accounts &amp; API Access</h1>
+          <p className="mt-1 text-sm text-slate-500">
             Manage Admin (full API access) and Limited (quota-protected) accounts.
           </p>
         </div>
 
         {errorMsg && (
-          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {errorMsg}
           </div>
         )}
         {notice && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
             {notice}
           </div>
         )}
 
-        <section className="overflow-x-auto rounded-2xl border border-sky-200/[0.18] bg-[#082342]/70/70">
+        <section className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-sm">
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-sky-200/[0.15] text-[11px] uppercase tracking-wider text-zinc-400">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Account</th>
                 <th className="px-4 py-3 font-medium">Access Tier</th>
@@ -168,10 +168,10 @@ export default function AdminPage() {
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-400">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                     Loading accounts…
                   </td>
                 </tr>
@@ -180,10 +180,10 @@ export default function AdminPage() {
                   const isFull = u.access_tier === "full";
                   const usage = u.quotas.usage;
                   return (
-                    <tr key={u.id} className="hover:bg-white/[0.02]">
+                    <tr key={u.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
-                        <div className="font-medium text-white">{u.display_name}</div>
-                        <div className="font-mono text-[11px] text-zinc-400">
+                        <div className="font-medium text-slate-900">{u.display_name}</div>
+                        <div className="font-mono text-[11px] text-slate-500">
                           {u.username || "—"} · {u.email || "—"}
                         </div>
                       </td>
@@ -191,25 +191,25 @@ export default function AdminPage() {
                         <span
                           className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
                             isFull
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                              : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-amber-200 bg-amber-50 text-amber-800"
                           }`}
                         >
                           {isFull ? "Admin · Full API" : "Limited Access"}
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={u.is_active ? "text-emerald-300" : "text-rose-300"}>
+                        <span className={u.is_active ? "font-medium text-emerald-700" : "font-medium text-rose-700"}>
                           {u.is_active ? "Active" : "Locked"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-700">
                         {(usage?.sarvam_credits_used ?? 0).toFixed(2)}
                         {isFull || u.quotas.sarvam_credit_limit == null
                           ? " cr"
                           : ` / ${u.quotas.sarvam_credit_limit} cr`}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-slate-700">
                         {usage?.sessions_today ?? 0}
                         {isFull ? "" : `/${u.quotas.daily_session_limit ?? 0}`} ·{" "}
                         {usage?.turns_today ?? 0}
@@ -222,12 +222,16 @@ export default function AdminPage() {
                           <button
                             type="button"
                             onClick={() => void toggleActive(u)}
-                            className="rounded-lg border border-sky-200/[0.22] px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/[0.06] hover:text-white"
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                              u.is_active
+                                ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                            }`}
                           >
                             {u.is_active ? "Disable" : "Enable & Reset"}
                           </button>
                         ) : (
-                          <span className="text-xs text-zinc-500">You</span>
+                          <span className="text-xs text-slate-400">You</span>
                         )}
                       </td>
                     </tr>
@@ -238,15 +242,15 @@ export default function AdminPage() {
           </table>
         </section>
 
-        <section className="rounded-2xl border border-sky-200/[0.18] bg-[#082342]/70/70 p-5">
-          <h2 className="mb-4 text-sm font-semibold text-white">Create Account</h2>
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+          <h2 className="mb-4 text-sm font-semibold text-slate-900">Create Account</h2>
           <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <input
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Username (e.g. tester1)"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
             />
             <input
               required
@@ -254,13 +258,13 @@ export default function AdminPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Email"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
             />
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Display name"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
             />
             <input
               required
@@ -269,12 +273,12 @@ export default function AdminPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password (min 8 chars)"
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 outline-none focus:border-sky-300/60"
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
             />
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as "limited" | "admin")}
-              className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
             >
               <option value="limited">Limited Access (Quota-Protected)</option>
               <option value="admin">Admin (Full API Access)</option>
@@ -288,7 +292,7 @@ export default function AdminPage() {
                   onChange={(e) => setSessionLimit(e.target.value)}
                   title="Daily calls limit"
                   placeholder="Calls"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
                 />
                 <input
                   type="number"
@@ -297,7 +301,7 @@ export default function AdminPage() {
                   onChange={(e) => setTurnLimit(e.target.value)}
                   title="Daily turns limit"
                   placeholder="Turns"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
                 />
                 <input
                   type="number"
@@ -306,7 +310,7 @@ export default function AdminPage() {
                   onChange={(e) => setTtsLimit(e.target.value)}
                   title="Daily TTS chars limit"
                   placeholder="TTS"
-                  className="rounded-xl border border-sky-200/[0.22] bg-zinc-900 px-2.5 py-2 text-sm text-white outline-none focus:border-sky-300/60"
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-sm tabular-nums text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-2 focus:ring-sky-500/20"
                 />
               </div>
             )}
@@ -314,7 +318,7 @@ export default function AdminPage() {
               <button
                 type="submit"
                 disabled={creating}
-                className="rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-400 disabled:opacity-60"
+                className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-60"
               >
                 {creating ? "Creating…" : "Create Account"}
               </button>
