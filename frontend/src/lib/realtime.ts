@@ -1,0 +1,102 @@
+import { downsampleTo16k } from "./audio-recorder";
+
+// One authenticated channel per Auto session. A late connection joins only
+// at the next utterance boundary. Never submit a partial as a completed turn.
+export class LiveVoice {
+  private ws?: WebSocket;
+  private retry?: number;
+  private closed = false;
+  private frames: Float32Array[] = [];
+  private capturing = false;
+  private waiting?: (text: string | null) => void;
+  private retries = 0;
+  private rate: number;
+  channel = "";
+  turn = "";
+  partial = "";
+  onAudio: (text: string, data: string) => void;
+
+  constructor(url: string, rate: number, audio: (text: string, data: string) => void) {
+    this.rate = rate;
+    this.onAudio = audio;
+    const connect = () => {
+      if (this.closed) return;
+      const ws = this.ws = new WebSocket(url);
+      ws.onmessage = ({ data }) => {
+        if (this.closed || ws !== this.ws) return;
+        const event = JSON.parse(data);
+        if (event.type === "ready") {
+          this.channel = event.channel;
+          this.retries = 0;
+        } else if (event.type === "pcm" && event.turn === this.turn) {
+          this.onAudio(event.text, event.audio);
+        } else if (event.type === "partial" && this.capturing) {
+          this.partial = event.text;
+        } else if (event.type === "final") {
+          this.waiting?.(event.text);
+          this.capturing = false;
+        }
+      };
+      ws.onclose = () => {
+        this.channel = "";
+        this.capturing = false;
+        this.waiting?.(null);
+        if (!this.closed && this.retries++ < 3) this.retry = window.setTimeout(connect, 1000 * this.retries);
+      };
+    };
+    connect();
+  }
+
+  start(frames: Float32Array[]) {
+    if (!this.channel || this.ws?.readyState !== WebSocket.OPEN || this.waiting || this.capturing) return false;
+    this.partial = "";
+    this.capturing = true;
+    this.ws.send("start");
+    this.frames = frames.slice();
+    this.flush();
+    return true;
+  }
+
+  private flush() {
+    if (!this.frames.length || !this.capturing || this.ws?.readyState !== WebSocket.OPEN) return;
+    const samples = downsampleTo16k(this.frames, this.rate);
+    this.frames = [];
+    const pcm = Int16Array.from(samples, x => Math.max(-32768, Math.min(32767, x * 32768)));
+    this.ws.send(pcm.buffer);
+  }
+
+  write(frame: Float32Array) {
+    if (!this.capturing || this.waiting) return;
+    if ((this.ws?.bufferedAmount ?? 0) > 64000) { this.ws?.close(); return; }
+    this.frames.push(frame);
+    if (this.frames.length * frame.length >= this.rate * .06) this.flush();
+  }
+
+  async finish(signal: AbortSignal): Promise<string | null> {
+    if (!this.capturing || this.ws?.readyState !== WebSocket.OPEN) return null;
+    this.flush();
+    const ws = this.ws;
+    return new Promise(resolve => {
+      const cancel = () => {
+        ws.close();
+        this.waiting?.(null);
+      };
+      const timer = window.setTimeout(cancel, 1800);
+      this.waiting = text => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        this.waiting = undefined;
+        resolve(text);
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      ws.send("end");
+    });
+  }
+
+  close() {
+    this.closed = true;
+    clearTimeout(this.retry);
+    this.ws?.close();
+    this.waiting?.(null);
+  }
+}

@@ -1,0 +1,146 @@
+"""Per-call Sarvam transports. Only authenticated server code sees provider credentials."""
+import asyncio
+import base64
+import json
+import logging
+import secrets
+import time
+from urllib.parse import urlencode
+
+from websockets.asyncio.client import connect
+
+from app.config import settings
+from app.voice.base import TTSResult
+from app.voice.sarvam_provider import _to_v4_speaker, emotion_to_bulbul_prosody
+
+logger = logging.getLogger(__name__)
+channels = {}
+
+
+async def open_provider(path, **params):
+    return await connect(
+        "wss://api.sarvam.ai/" + path + "?" + urlencode(params),
+        additional_headers={"api-subscription-key": settings.sarvam_api_key.strip()},
+        open_timeout=4, close_timeout=1, max_size=2**21,
+    )
+
+
+class VoiceChannel:
+    def __init__(self, browser):
+        self.id = secrets.token_hex(16)
+        self.browser = browser
+        self.lock = asyncio.Lock()
+        self.output = None
+        self.closed = False
+        self.disabled = set()
+
+    async def close(self):
+        self.closed = True
+        if self.output:
+            await self.output.close()
+
+    async def speak(self, turn, text, voice, emotion):
+        # One writer preserves sentence order. Never replay a partially delivered sentence.
+        async with self.lock:
+            if self.closed or turn in self.disabled:
+                return None
+            start = time.monotonic()
+            first = None
+            try:
+                async with asyncio.timeout(9):
+                    if self.output is None:
+                        self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
+                                                          send_completion_event="true")
+                    lang = voice.language_code or "hi-IN"
+                    config = dict(language_code=lang, speaker=_to_v4_speaker(voice.voice_id, lang),
+                                  speech_sample_rate=16000, output_audio_codec="linear16",
+                                  min_buffer_size=30, pace=emotion_to_bulbul_prosody(emotion)["pace"])
+                    await self.output.send(json.dumps({"type": "config", "data": config}))
+                    await self.output.send(json.dumps({"type": "text", "data": {"text": text}}))
+                    await self.output.send('{"type":"flush"}')
+                    while True:
+                        msg = json.loads(await self.output.recv())
+                        data = msg.get("data", {})
+                        if msg["type"] == "error":
+                            raise ValueError("Voice configuration rejected")
+                        if msg["type"] == "event" and data.get("event_type") == "final":
+                            break
+                        if msg["type"] == "audio" and data.get("audio"):
+                            await self.browser.send_json(dict(type="pcm", turn=turn, text=text, audio=data["audio"]))
+                            if first is None:
+                                first = int(1000 * (time.monotonic() - start))
+            except Exception as exc:
+                logger.warning("Realtime synthesis interrupted (%s)", type(exc).__name__)
+                if self.output:
+                    await self.output.close()
+                self.output = None
+            if first is None:
+                self.disabled.add(turn)
+                return None
+            return TTSResult(audio_base64=None, mime_type="audio/pcm", provider="sarvam",
+                             voice_id=voice.voice_id, characters_billed=len(text),
+                             latency_ms=first, use_browser_speech_fallback=False)
+
+
+async def listen(browser, language, channel, authorize, completed):
+    provider = await open_provider("speech-to-text-realtime/ws", model="saaras:v4",
+                                   language_code=language.bcp47, mode=language.stt_mode,
+                                   stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000)
+    active = None
+    ending = False
+    started = size = 0
+
+    async def upload():
+        nonlocal active, ending, started, size
+        while True:
+            msg = await asyncio.wait_for(browser.receive(), timeout=90)
+            if msg["type"] == "websocket.disconnect":
+                return
+            raw = msg.get("bytes")
+            if raw is not None:
+                size += len(raw)
+                if (not active or ending or not raw or len(raw) > 24000 or len(raw) % 2 or
+                        size > min(32 * 32000, (time.monotonic() - started + 2) * 32000)):
+                    raise ValueError("Invalid PCM frame")
+                await provider.send(json.dumps(dict(event="audio_input", audio=base64.b64encode(raw).decode())))
+            elif msg.get("text") == "start" and not active:
+                await authorize()
+                active = secrets.token_hex(12)
+                started, size = time.monotonic(), 0
+                await provider.send('{"event":"speech_start"}')
+            elif msg.get("text") == "end" and active and not ending and size:
+                ending = True
+                await provider.send('{"event":"speech_end"}')
+            else:
+                raise ValueError("Unexpected capture event")
+
+    async def download():
+        nonlocal active, ending
+        async for raw in provider:
+            msg = json.loads(raw)
+            event = msg.get("event")
+            if event == "session.begin":
+                await browser.send_json(dict(type="ready", channel=channel.id))
+            elif event == "error":
+                raise RuntimeError("Speech provider rejected input")
+            elif active and event in ("transcript.partial", "transcript.final"):
+                final = event == "transcript.final"
+                text = msg.get("text", "").strip()
+                key = active
+                if final:
+                    active, ending = None, False
+                await browser.send_json(dict(type="final" if final else "partial", text=text))
+                if final and text:
+                    await completed(text, key)
+
+    tasks = [asyncio.create_task(upload()), asyncio.create_task(download())]
+    try:
+        async with asyncio.timeout(1800):
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await provider.close()

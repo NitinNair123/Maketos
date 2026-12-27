@@ -150,6 +150,7 @@ async def synthesize_pinned_customer_voice(
     skip_credit_log: bool = False,
     precomputed_user_tts_chars: int | None = None,
     precomputed_provider_chars: int | None = None,
+    stream_voice=None,
 ) -> TTSResult:
     """Strictly uses the customer's pinned voice unless silent_dev is toggled or free-credit/user cap is reached."""
     if silent_dev_override or pinned_voice.provider == "browser_fallback":
@@ -198,6 +199,10 @@ async def synthesize_pinned_customer_voice(
                     raise
                 except Exception as exc:
                     logger.warning("Cloned voice TTS failed (voice=%s); falling back to Bulbul: %s", pinned_voice.voice_id, exc)
+            if stream_voice and not pinned_voice.voice_id.startswith("svc-"):
+                streamed = await stream_voice(text, pinned_voice, emotion)
+                if streamed is not None:
+                    return streamed
             try:
                 res = await sarvam_provider.synthesize(
                     text,

@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { LiveVoice } from "@/lib/realtime";
 import { Duplex } from "@/lib/duplex";
 import { connectInput, prepareInput } from "@/lib/voice-input";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
@@ -145,6 +146,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const { sessionId } = use(params);
   const router = useRouter();
 
+  const voiceLink = useRef<LiveVoice | null>(null);
   const suppressOutput = useRef(false);
   const [duplexStatus, setDuplexStatus] = useState("Starting");
   const playerRef = useRef<AudioPlayerQueue>(new AudioPlayerQueue());
@@ -458,6 +460,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, []);
 
   const stopVoicePlayback = useCallback(() => {
+    if (voiceLink.current) voiceLink.current.turn = "";
     playVoiceGenRef.current += 1;
     playerRef.current.stop();
     setIsAiSpeaking(false);
@@ -710,6 +713,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
 
       suppressOutput.current = false;
+      const link = voiceLink.current;
+      const voiceTurn = crypto.randomUUID();
+      if (link) {
+        link.turn = voiceTurn;
+        playerRef.current.stop();
+      }
       processingTurnRef.current = true;
       setProcessingTurn(true);
       setStreamingReplyActive(false);
@@ -735,6 +744,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
       const buildForm = () => {
         const form = new FormData();
+        if (link?.channel) {
+          form.append("voice_channel", link.channel);
+          form.append("voice_turn", voiceTurn);
+        }
         if (opts.transcript) form.append("transcript", opts.transcript);
         if (opts.audioBlob) {
           const mime = (opts.audioBlob.type || "").toLowerCase();
@@ -891,7 +904,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         let reconciledTraineeTurnIndex: number | null = null;
 
         // Clear any residual audio from previous turn before enqueueing new chunks
-        playerRef.current.stop();
+        if (!link) playerRef.current.stop();
 
         const handleSseEvent = (eventName: string, rawData: string) => {
           if (!rawData.trim()) return;
@@ -948,6 +961,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             return;
           }
 
+          if (eventName === "voice_delivered") {
+            receivedAudioChunk = true;
+            return;
+          }
           if (eventName === "audio_chunk") {
             receivedAudioChunk = true;
             if (suppressOutput.current) return;
@@ -1673,6 +1690,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (signal.aborted) return;
       controller.abort();
       duplex?.close();
+      voiceLink.current?.close();
+      voiceLink.current = null;
+      player.disablePCM();
       stream?.getTracks().forEach(track => track.stop());
       if (context) void context.close();
     };
@@ -1696,6 +1716,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setDuplexStatus("Starting");
       setErrorBanner(null);
       const ctx = context = new AudioContext();
+      const endpoint = new URL(API_BASE + "/api/sessions/" + sessionId + "/voice", location.href);
+      endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+      player.enablePCM();
+      const streamLink = voiceLink.current = new LiveVoice(endpoint.href, ctx.sampleRate, (text, data) => {
+        if (!signal.aborted && !suppressOutput.current && !endingCallRef.current) player.enqueuePCM(text, data);
+      });
       // Connect immediately on mic permission, even on a cold worklet cache.
       await Promise.all([ctx.resume(), prepareInput(ctx)]);
       if (signal.aborted) return;
@@ -1705,6 +1731,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
       stream.getAudioTracks()[0].onended = failed;
       duplex = new Duplex(ctx.sampleRate, {
+        stream: streamLink,
         playback: () => player.isPlaying() ? player.playingText : null,
         duck: active => player.duck(active),
         interrupt: () => {

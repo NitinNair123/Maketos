@@ -1,4 +1,10 @@
 type Hooks = {
+  stream?: {
+    start(frames: Float32Array[]): boolean;
+    write(frame: Float32Array): void;
+    finish(signal: AbortSignal): Promise<string | null>;
+    partial: string;
+  };
   playback: () => string | null;
   duck: (active: boolean) => void;
   interrupt: () => void;
@@ -43,6 +49,8 @@ export class Duplex {
   private checked = -1;
   private text = "";
   private lastCheck = -5000;
+  private streaming = false;
+  private fastFinal = false;
   private closed = false;
   private epoch = 0;
 
@@ -58,6 +66,7 @@ export class Duplex {
 
   private reset() {
     this.epoch++;
+    this.streaming = this.fastFinal = false;
     this.pre = [];
     this.audio = [];
     this.age = this.quiet = this.onset = this.version = 0;
@@ -85,7 +94,11 @@ export class Duplex {
     this.sentVersion = version;
     this.lastCheck = this.age;
     try {
-      const result = await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360, request.signal);
+      const streamed = this.streaming ? await this.h.stream?.finish(request.signal) : null;
+      if (epoch !== this.epoch || request.signal.aborted) return;
+      this.streaming = false;
+      this.fastFinal = !!streamed;
+      const result = streamed || await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360, request.signal);
       if (epoch !== this.epoch || request.signal.aborted) return;
       this.checked = version;
       this.text = result.trim();
@@ -134,12 +147,14 @@ export class Duplex {
       this.onset = voiced ? this.onset + ms : Math.max(0, this.onset - ms * 2);
       if (this.onset < 110) return;
       this.audio = this.pre;
+      this.streaming = this.h.stream?.start(this.audio) ?? false;
       this.pre = [];
       this.age = this.onset;
       this.h.status("Hearing you");
       if (this.playback !== null) this.h.duck(true);
     } else {
       this.audio.push(frame);
+      if (this.streaming) this.h.stream?.write(frame);
       this.age += ms;
     }
     this.quiet = voiced ? 0 : this.quiet + ms;
@@ -160,6 +175,17 @@ export class Duplex {
         this.h.duck(false);
       }
     }
+    if (this.streaming && !this.pending && this.age < 30000) {
+      const partial = this.h.stream?.partial || "";
+      if (this.playback !== null && !this.interrupted && takesFloor(partial, this.playback) &&
+          (/^(wait|stop|hold on|listen|no)\b/i.test(partial) || partial.split(/\s+/).length >= 3)) {
+        this.interrupted = true;
+        this.h.interrupt();
+      }
+      const cut = !this.interrupted && this.quiet < 150 && partial && this.h.cutIn(partial, this.age / 1000);
+      if (this.quiet >= 220 || cut) void this.check();
+      return;
+    }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
       void this.check(true);
       return;
@@ -175,7 +201,8 @@ export class Duplex {
       return;
     }
     if (this.checked === this.version) {
-      if (this.quiet >= this.h.pause(this.text)) this.finish();
+      const pause = this.h.pause(this.text);
+      if (this.quiet >= (this.fastFinal && pause <= 1100 ? 390 : pause)) this.finish();
       return;
     }
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;

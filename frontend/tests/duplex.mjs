@@ -132,3 +132,32 @@ test("stalled recognition releases a short cue and cannot overwrite the newer tu
   await feed(800);
   assert.deepEqual(events.filter(Array.isArray), [["okay wait, what about delivery?", true, false]]);
 });
+
+test("persistent stream uses a final once, never sends interim text or duplicate WAV", async () => {
+  let starts = 0, writes = 0;
+  const { feed, events } = fixture([], {
+    stream: {
+      start: () => ++starts > 0,
+      write: () => writes++,
+      partial: "Wait",
+      finish: async () => "Wait, how much?",
+    },
+    recognize: () => assert.fail("unexpected upload"),
+  });
+  await feed(800, .1);
+  assert.deepEqual(events, ["duck", "cut"]);
+  await feed(500);
+  assert.equal(starts, 1);
+  assert.ok(writes > 30);
+  assert.deepEqual(events.filter(Array.isArray), [["Wait, how much?", true, false]]);
+});
+
+test("lost stream reuses local audio and falls back to normal timing", async () => {
+  const { feed, events } = fixture(["How much?"], {
+    playback: () => null,
+    stream: { start: () => true, write: () => {}, partial: "", finish: async () => null },
+  });
+  await feed(700, .1);
+  await feed(1200);
+  assert.deepEqual(events.filter(Array.isArray), [["How much?", false, false]]);
+});

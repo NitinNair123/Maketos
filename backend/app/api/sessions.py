@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from fastapi import WebSocket
+from app.voice import realtime
+from app.engines.languages import get_language_spec
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -894,6 +897,10 @@ async def speculate_conversation_turn(
             appended_chunk=appended_stt,
         )
 
+    return await _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause)
+
+
+async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause):
     if is_micro_pause and len(rolling.split()) >= 4 and not is_cowork_wake_command(rolling):
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -935,10 +942,66 @@ async def speculate_conversation_turn(
     }
 
 
+@router.websocket("/{session_id}/voice")
+async def live_voice(socket: WebSocket, session_id: str):
+    if socket.headers.get("origin") not in settings.allowed_origins_list or not settings.sarvam_api_key.strip():
+        await socket.close(code=1008)
+        return
+    # Reuse the cookie, revocation and origin checks of POST endpoints.
+    request = Request({**socket.scope, "type": "http", "method": "POST"})
+    channel = realtime.VoiceChannel(socket)
+    key = None
+
+    async def authorize():
+        async with AsyncSessionLocal() as db:
+            user = await get_current_user(request, db)
+            if not is_admin_user(user) and not settings.limited_allow_voice_api:
+                raise HTTPException(403)
+            speculate_limiter.hit_or_raise(f"spec:{user.id}")
+            await enforce_turn_quota(db, user)
+            call = await _get_owned_session(db, session_id, user)
+            if call.status == "completed":
+                raise HTTPException(409)
+            customer = await db.get(Customer, call.customer_id)
+            state = CustomerWorldState.model_validate(customer.world_state_json)
+            return user.id, get_language_spec(state.psych.language_style)
+
+    async def completed(text, utterance_id):
+        async with AsyncSessionLocal() as db:
+            user = await get_current_user(request, db)
+            call = await _get_owned_session(db, session_id, user)
+            await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user.id)
+            await db.commit()
+            if call.status != "completed" and len(text.split()) >= 4:
+                customer = await db.get(Customer, call.customer_id)
+                state = CustomerWorldState.model_validate(customer.world_state_json)
+                await _prewarm(db, session_id, call, customer, state, text, utterance_id, True)
+
+    try:
+        uid, language = await authorize()
+        key = (uid, session_id, channel.id)
+        if any(k[:2] == key[:2] for k in realtime.channels):
+            raise HTTPException(409)
+        await socket.accept()
+        realtime.channels[key] = channel
+        await realtime.listen(socket, language, channel, authorize, completed)
+    except Exception as exc:
+        logger.info("Voice stream closed (%s)", type(exc).__name__)
+    finally:
+        realtime.channels.pop(key, None)
+        await channel.close()
+        try:
+            await socket.close()
+        except RuntimeError:
+            pass
+
+
 @router.post("/{session_id}/turn/stream")
 async def process_conversation_turn_stream(
     session_id: str,
     transcript: str | None = Form(default=None),
+    voice_channel: str | None = Form(default=None, max_length=64),
+    voice_turn: str | None = Form(default=None, max_length=64),
     utterance_id: str | None = Form(default=None),
     interrupted_customer: bool = Form(default=False),
     customer_interrupted_trainee: bool = Form(default=False),
@@ -1156,6 +1219,11 @@ async def process_conversation_turn_stream(
         chunk_provider_offset = 0
         billed_tts_by_provider: dict[str, int] = {}
 
+        channel = realtime.channels.get((user_id_str, session_id, voice_channel)) if voice_channel and voice_turn else None
+
+        async def stream_voice(text, voice, emotion):
+            return await channel.speak(voice_turn, text, voice, emotion)
+
         async def _synth_chunk(c_idx: int, safe_chunk: str):
             nonlocal ttfa_ms, total_tts_ms, voice_provider_used, chunk_user_offset, chunk_provider_offset
             async with tts_offset_lock:
@@ -1187,6 +1255,7 @@ async def process_conversation_turn_stream(
                 skip_credit_log=True,
                 precomputed_user_tts_chars=eff_user_chars,
                 precomputed_provider_chars=eff_prov_chars,
+                **({"stream_voice": stream_voice} if channel else {}),
             )
             async with tts_offset_lock:
                 total_tts_ms += tts_res.latency_ms
@@ -1206,6 +1275,9 @@ async def process_conversation_turn_stream(
                 "voice_provider_used": tts_res.provider,
                 "tts_latency_ms": tts_res.latency_ms,
             }
+            # Audio is already scheduled on the authenticated low-latency socket.
+            if tts_res.mime_type == "audio/pcm":
+                return _sse_event("voice_delivered", {"chunk_index": c_idx})
             return _sse_event("audio_chunk", payload)
 
         def _schedule_chunk(raw_chunk: str) -> None:

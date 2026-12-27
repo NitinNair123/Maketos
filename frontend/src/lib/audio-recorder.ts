@@ -24,11 +24,66 @@ interface PreparedAudioChunk {
 }
 
 export class AudioPlayerQueue {
+  private pcm?: AudioContext;
+  private gain?: GainNode;
+  private sources = new Set<AudioBufferSourceNode>();
+  private nextTime = 0;
+
+  enablePCM() {
+    const ctx = this.pcm = new AudioContext();
+    this.gain = ctx.createGain();
+    this.gain.connect(ctx.destination);
+    void ctx.resume();
+  }
+
+  disablePCM() {
+    this.stopPCM();
+    if (this.pcm) void this.pcm.close();
+    this.pcm = undefined;
+    this.gain = undefined;
+  }
+
+  private stopPCM() {
+    for (const source of this.sources) {
+      source.onended = null;
+      source.stop();
+    }
+    if (this.sources.size) this.notifySpeaking(false);
+    this.sources.clear();
+    this.nextTime = 0;
+    if (this.gain) this.gain.gain.value = 1;
+    if (this.pcm?.state === "suspended") void this.pcm.resume();
+  }
+
+  enqueuePCM(text: string, data: string) {
+    const ctx = this.pcm;
+    if (!ctx || !this.gain) return;
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+    const samples = new Int16Array(bytes.buffer);
+    const buffer = ctx.createBuffer(1, samples.length, 16000);
+    const output = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) output[i] = samples[i] / 32768;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.gain);
+    source.onended = () => {
+      this.sources.delete(source);
+      if (!this.sources.size && !this.draining) this.notifySpeaking(false);
+    };
+    this.playingText = text;
+    this.sources.add(source);
+    this.nextTime = Math.max(this.nextTime, ctx.currentTime);
+    source.start(this.nextTime);
+    this.nextTime += buffer.duration;
+    this.notifySpeaking(true);
+  }
+
   private reduced = false;
   playingText = "";
   private held: HTMLAudioElement | null = null;
 
   holdOverlap() {
+    if (this.reduced && this.pcm && this.sources.size) void this.pcm.suspend();
     if (!this.reduced || !this.currentAudio || this.currentAudio.paused) return;
     this.held = this.currentAudio;
     this.held.pause();
@@ -36,6 +91,8 @@ export class AudioPlayerQueue {
 
   duck(reduced: boolean) {
     this.reduced = reduced;
+    if (this.gain) this.gain.gain.value = reduced ? .25 : 1;
+    if (!reduced && this.pcm?.state === "suspended") void this.pcm.resume();
     if (!reduced) {
       const held = this.held;
       this.held = null;
@@ -119,6 +176,7 @@ export class AudioPlayerQueue {
   }
 
   stop(): void {
+    this.stopPCM();
     if (this.reduced && this.currentUtterance) window.speechSynthesis.resume();
     this.held = null;
     this.reduced = false;
@@ -161,6 +219,7 @@ export class AudioPlayerQueue {
   }
 
   isPlaying(): boolean {
+    if (this.sources.size) return true;
     if (this.draining || this.queue.length > 0) return true;
     if (this.currentAudio && !this.currentAudio.paused) return true;
     if (
