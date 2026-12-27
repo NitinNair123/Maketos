@@ -424,3 +424,22 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
 
     after_calls = await _count_cowork_telemetry()
     assert after_calls - before_calls >= 3
+
+
+@pytest.mark.asyncio
+async def test_practice_catalog_isolated_from_private_coaching():
+    async with AsyncClient(transport=ASGITransport(app=_get_test_app()), base_url="http://test") as c:
+        path = "/api/cowork/practice/mcp"
+        async def rpc(method, **params):
+            r = await c.post(path, json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1})
+            return r.json()
+        assert (await rpc("initialize", protocolVersion="2025-03-26"))["result"]["protocolVersion"] == "2025-03-26"
+        tools = (await rpc("tools/list"))["result"]["tools"]
+        assert [t["name"] for t in tools] == ["list_pitchcraft_drills"]
+        catalog = (await c.get("/api/cowork/practice/drills")).json()
+        assert len(catalog["drills"]) == 5
+        assert all(set(d) == {"skill", "title", "goal", "difficulty"} for d in catalog["drills"])
+        assert (await rpc("tools/call", name=tools[0]["name"]))["result"]["structuredContent"] == catalog
+        for tool in MCP_TOOLS:
+            assert "error" in await rpc("tools/call", name=tool["name"])
+        assert "error" in await rpc("tools/call", name=tools[0]["name"], arguments={"user_id": "test"})

@@ -42,7 +42,7 @@ from app.engines.cowork_vault import (
     strip_cowork_wake_phrase,
 )
 from app.engines.rag_engine import chunk_document_text
-from app.engines.skill_progression import compute_skill_summary
+from app.engines.skill_progression import SKILL_META, compute_skill_summary
 from app.models.entities import (
     CoachingDebrief,
     Customer,
@@ -790,3 +790,55 @@ async def cowork_voice_command(
         channel=channel,
         recipient_email=recipient_email,
     )
+
+
+# This catalog intentionally has no database dependency or account identifiers.
+# Both hosted assistants can coach against the same drills as the simulator.
+@router.get("/practice/drills")
+async def practice_drills() -> dict:
+    return {"drills": [
+        {"skill": key, "title": meta["label"], "goal": meta["goal_tip"],
+         "difficulty": meta["recommended_difficulty"]}
+        for key, meta in SKILL_META.items()
+    ]}
+
+
+@router.post("/practice/mcp")
+async def practice_mcp(request: Request):
+    """Stateless, public, read-only MCP server. Never route to the private tools."""
+    try:
+        msg = await request.json()
+    except ValueError:
+        return _jsonrpc_error(None, -32700, "Parse error")
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
+        return _jsonrpc_error(None, -32600, "Invalid request")
+    method, rid = msg["method"], msg.get("id")
+    params = msg.get("params", {})
+    if not isinstance(params, dict):
+        return _jsonrpc_error(rid, -32602, "Invalid params")
+    if "id" not in msg and method.startswith("notifications/"):
+        return Response(status_code=202)
+    if method == "initialize":
+        version = params.get("protocolVersion")
+        supported = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+        return _jsonrpc_result(rid, {
+            "protocolVersion": version if version in supported else supported[1],
+            "serverInfo": {"name": "pitchcraft-practice", "version": "1.0.0"},
+            "capabilities": {"tools": {}},
+        })
+    if method == "ping":
+        return _jsonrpc_result(rid, {})
+    name = "list_pitchcraft_drills"
+    if method == "tools/list":
+        return _jsonrpc_result(rid, {"tools": [{
+            "name": name, "description": "Read PitchCraft sales drills, difficulty and coaching goals.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            "annotations": {"readOnlyHint": True, "openWorldHint": False},
+        }]})
+    if method == "tools/call":
+        if params.get("name") != name or params.get("arguments", {}) != {}:
+            return _jsonrpc_error(rid, -32602, "Only the public drill catalog is available")
+        catalog = await practice_drills()
+        return _jsonrpc_result(rid, {"content": [{"type": "text", "text": json.dumps(catalog)}],
+                                     "structuredContent": catalog})
+    return _jsonrpc_error(rid, -32601, "Method not found")
