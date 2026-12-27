@@ -1218,7 +1218,7 @@ async def process_conversation_turn_stream(
             channel = realtime.channels.get((user_id_str, session_id, voice_channel))
             # Keep the full first block for jitter tolerance. The rest can
             # flow independently without delaying the transcript commit.
-            head = {**frame, "first": True}
+            head = {**frame, "audio": realtime.trim_leading_quiet(frame["audio"]), "first": True}
             await events.put(_sse_event("voice_frame", head))
             if channel:
                 try:

@@ -1,8 +1,9 @@
 import asyncio
+import base64
 
 import pytest
 
-from app.voice.realtime import VoiceChannel
+from app.voice.realtime import VoiceChannel, trim_leading_quiet
 
 
 @pytest.mark.asyncio
@@ -44,3 +45,12 @@ async def test_only_unclaimed_completed_segments_can_be_joined():
         channel.begin(resume=True)
     channel.begin()
     assert not channel.prefix
+
+
+def test_trim_only_quiet_prefix_and_leave_onset():
+    raw = b"\xff" * 1600 + b"\x10" * 2400
+    trimmed = trim_leading_quiet(base64.b64encode(raw).decode())
+    assert base64.b64decode(trimmed) == raw[1360:]
+    assert trim_leading_quiet(trimmed) == trimmed
+    silence = base64.b64encode(b"\xff" * 4096).decode()
+    assert trim_leading_quiet(silence) == silence

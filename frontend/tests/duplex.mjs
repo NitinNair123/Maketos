@@ -236,3 +236,24 @@ test("a late interruption cue stops the buyer even after endpointing", async () 
   assert.equal(events.filter(x => x === "cut").length, 1);
   assert.deepEqual(events.filter(Array.isArray), [["Wait, is that right?", true, false]]);
 });
+
+test("late streamed acknowledgment does not consume the next phrase", async () => {
+  let release;
+  let starts = 0;
+  const { feed, events } = fixture([], {
+    stream: {
+      partial: "",
+      start: () => ++starts > 0,
+      write: () => {},
+      finish: () => starts === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve("Wait, how much?"),
+    },
+  });
+  await feed(340, .1);
+  await feed(1100);
+  await feed(450, .1);
+  release("Okay.");
+  await feed(800, .1);
+  await feed(1200);
+  assert.equal(starts, 2);
+  assert.deepEqual(events.filter(Array.isArray), [["Wait, how much?", true, false]]);
+});

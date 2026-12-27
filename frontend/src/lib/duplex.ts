@@ -132,6 +132,11 @@ export class Duplex {
           this.split(boundary, true);
           return;
         }
+      } else if (streamed && version !== this.version) {
+        // A delayed acknowledgment can finish during the next sentence. Replay
+        // only the unrecognized tail so its silence and onset clocks start fresh.
+        this.split(boundary, false);
+        return;
       } else if (version === this.version && this.quiet >= 200) {
         this.reset();
         return;
@@ -219,7 +224,7 @@ export class Duplex {
       const onsetOnly = /^(wait|hold on|no)\b/i.test(clean(partial)) &&
         !/\b(let me|clarify|explain|finish)\b/i.test(clean(partial)) && this.age - this.quiet > 1200;
       const continuing = !onsetOnly && streamPause(partial, true) >= 850;
-      const fast = streamPause(partial, true) <= 250 || this.interrupted;
+      const fast = streamPause(partial, true) <= 250 || this.interrupted || !!this.prefix;
       if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 110 : 165) || cut) void this.check();
       return;
     }
@@ -249,6 +254,9 @@ export class Duplex {
         this.reset();
         return;
       }
+      // A live final is bounded by the socket timeout and its continuation
+      // has a separate capture. Don't abort the socket to retry an older WAV.
+      if (this.streaming) return;
       // A newer snapshot includes the old speech. Discard the stale result even
       // when the transport cannot cancel a transcription already in progress.
       if (this.age >= 30000 || this.version === this.sentVersion ||

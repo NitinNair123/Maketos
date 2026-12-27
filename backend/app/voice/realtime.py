@@ -17,6 +17,16 @@ logger = logging.getLogger(__name__)
 channels = {}
 
 
+def trim_leading_quiet(audio: str) -> str:
+    """Remove up to 120 ms of leading mu-law silence, retaining 15 ms of onset."""
+    raw = base64.b64decode(audio)
+    # G.711 mu-law magnitude codes 112..127 correspond to very quiet samples.
+    for pos, sample in enumerate(raw[:2160]):
+        if (sample & 127) < 112:
+            return base64.b64encode(raw[pos - 240:]).decode() if pos > 240 else audio
+    return audio
+
+
 async def open_provider(path, **params):
     return await connect(
         "wss://api.sarvam.ai/" + path + "?" + urlencode(params),
