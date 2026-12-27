@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, SessionTurn, SimulationSession
+from app.engines.buyer_dialogue import replay
 from app.engines.situational_context import buyer_context
 
 _SKILL_SUMMARY_CACHE_TTL_SECONDS = 30.0
@@ -329,8 +330,11 @@ def compute_coach_whisper(state: CustomerWorldState, turn_count: int, conversati
         return "Clean disqualification! Protecting trust on bad-fit leads boosts your ethical closing score."
 
     if psych.deal_outcome == "deferred_followup":
-        return "Follow-up agreed. Review the time and prepare a reminder in Cowork."
+        return "Call finished. Check the debrief for any agreed follow-up."
     context = buyer_context(conversation_history, psych.conviction_flags)
+    exchange = replay(conversation_history or [], "")
+    if exchange.topic and exchange.missed:
+        return f"Pause the pitch. Give a direct answer about {exchange.topic}, or say what you need to check."
     if context.situation:
         last = (conversation_history or [{}])[-1].get("content", "").lower()
         if any(phrase in last for phrase in ("tell me quickly", "make it quick", "go ahead", "i can talk")):

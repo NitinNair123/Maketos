@@ -687,6 +687,15 @@ def generate_customer_world_state(
         preferred_strategy=voice_strategy_override,
     )
 
+    # Keep individual variation inside each archetype rather than assigning
+    # the same terse distribution to every buyer.
+    styles = {
+        "friendly_time_waster": ("moderate", "talkative", "talkative"),
+        "analytical_comparer": ("moderate", "moderate", "talkative"),
+        "committee_deferrer": ("blunt_short", "moderate", "talkative"),
+        "status_quo_loyalist": ("blunt_short", "moderate", "moderate"),
+    }
+    verbosity = rng.choice(styles.get(arch_key, ("blunt_short", "blunt_short", "moderate")))
     return CustomerWorldState(
         identity=CustomerPublicIdentity(
             full_name=persona["name"],
@@ -732,7 +741,7 @@ def generate_customer_world_state(
             knowledge_profile=knowledge,  # type: ignore[arg-type]
             language_style=language_style,  # type: ignore[arg-type]
             call_type=call_type,
-            verbosity=rng.choice(["blunt_short", "blunt_short", "moderate"]),  # type: ignore[arg-type]
+            verbosity=verbosity,  # type: ignore[arg-type]
             directness=rng.choice(["direct", "indirect_polite"]),  # type: ignore[arg-type]
             initial_mood=rng.choice(["cautious", "slightly_rushed", "skeptical", "focused"]),
             current_emotion="guarded",

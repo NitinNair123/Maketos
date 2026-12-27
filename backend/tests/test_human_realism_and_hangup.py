@@ -305,3 +305,141 @@ def test_acc4257d_mood_gated_communication_rules_activate_when_guarded():
     assert "DO NOT indulge off-topic trivia, directions, or general chat" in sanitized.communication_rules
     assert "<=12 words" in sanitized.communication_rules
 
+
+
+@pytest.mark.parametrize("reply", ["No.", "Yes.", "OK", "Mm.", "जी", "हाँ", "না", "சரி", "ಹೌದು", "లేదు", "ਹਾਂ"])
+def test_short_answer_matches_audio_and_saved_transcript(reply):
+    from app.engines.conversation_engine import _clean_spoken_reply, sanitize_streamed_chunk
+    state = _make_state()
+    spoken, leaked = sanitize_streamed_chunk(reply, state, is_first_chunk=True)
+    assert not leaked
+    assert _clean_spoken_reply(spoken, state) == reply
+
+
+def test_question_dodged_vs_answered():
+    history = [{"role": "assistant", "content": "How much is the fee?"}]
+    state = _make_state()
+    baseline = state.psych.patience_score
+    state, signals, prompt, _ = prepare_fast_speaking_turn(state, history, "Trust me, just sign up.")
+    assert signals.ignored_buyer_question == 1 and state.psych.patience_score < baseline
+    assert "skipped your fees question" in prompt
+    history.extend([{"role": "user", "content": "Trust me, just sign up."},
+                    {"role": "assistant", "content": "I'm still waiting."}])
+    assert "direct answer" in compute_coach_whisper(state, 3, history)
+    _, signals, prompt, _ = prepare_fast_speaking_turn(state.model_copy(deep=True), history, "The fee is ₹25,000.")
+    assert signals.ignored_buyer_question == 0 and "heard specifics about fees" in prompt
+    _, signals, prompt, _ = prepare_fast_speaking_turn(state, history, "Last chance, buy now.")
+    assert signals.ignored_buyer_question == 2 and not state.psych.can_purchase_gate
+    assert "ignored_buyer_question" in state.coaching_flags
+
+
+def test_cold_history_does_not_become_an_enquiry():
+    from app.engines.disclosure_barrier import compile_disclosure_policy
+    state = _make_state()
+    state.psych.call_type = "cold_call"
+    state.psych.conviction_flags.trainee_turns_completed = 12
+    assert "did not enquire" in compile_disclosure_policy(state).persona_summary
+    returning = compile_disclosure_policy(state, relationship_memory=[{"summary_text": "A callback was agreed."}])
+    assert "recognize this caller" in returning.persona_summary
+
+
+def test_brief_permission_and_no_injected_memory():
+    state = _make_state()
+    history = [{"role":"user", "content":"I’m Joe from SECRET_FAKE_CO."}]
+    _, _, prompt, _ = prepare_fast_speaking_turn(state, history, "Do you have a minute?")
+    assert "caller has introduced" in prompt and "SECRET_FAKE_CO" not in prompt
+    assert "Answer the request for time only" in prompt
+
+
+def test_replay_resolves_issue_and_handles_repair():
+    from app.engines.buyer_dialogue import replay, decide
+    history = [{"role":"assistant", "content":"What is your refund policy?"},
+               {"role":"user", "content":"You have 14 days."},
+               {"role":"assistant", "content":"Okay."}]
+    assert replay(history, "Trust me").topic is None
+    correction = "My mistake, you have 7 days."
+    move = decide(replay(history, correction), correction, SyncTurnSignals(),
+                  busy=False, callback=False, buyer_cut_in=False, shared="")
+    assert move.kind == "repair"
+
+
+def test_native_followup_pickups():
+    from app.engines.languages import LANGUAGE_KEYS, pickup
+    state = _make_state()
+    lines = set()
+    for key in LANGUAGE_KEYS:
+        state.psych.language_style = key
+        lines.add(pickup(state.psych, "Priya", "female", days=1))
+    assert len(lines) == 12
+
+
+def test_unfulfilled_promise_survives_the_message_window():
+    from app.engines.buyer_dialogue import decide, replay
+    history = [{"role": "user", "content": "I'll send the written refund terms."}]
+    history.extend([{"role": "assistant", "content": "Okay."}] * 26)
+    turn = "Shall we go ahead?"
+    move = decide(replay(history, turn), turn, SyncTurnSignals(asked_to_close=True),
+                  busy=False, callback=False, buyer_cut_in=False, shared="")
+    assert move.kind == "promise" and "refund" in move.instruction
+
+
+@pytest.mark.parametrize("reply,ends", [
+    ("Please don't call me again.", True),
+    ("Stop calling.", True),
+    ("Please don't call me before six.", False),
+    ("I'm not saying don't call again.", False),
+])
+def test_calm_buyer_can_set_final_boundary(reply, ends):
+    state = _make_state()
+    state.psych.trust_score = 70
+    state.psych.patience_score = 80
+    apply_customer_disconnect_if_spoken(state, reply)
+    assert (state.psych.deal_outcome == "hung_up") == ends
+
+
+def test_goodbye_respects_natural_walkaway():
+    state = _make_state()
+    text = "That gap is too big. I won’t push you into something outside your budget. Thanks for taking the call. Goodbye."
+    state, signals, _, _ = prepare_fast_speaking_turn(state, [], text)
+    assert signals.reply_scope == "farewell"
+    assert state.psych.deal_outcome == "disqualified_cleanly"
+    assert not parse_sync_turn_signals("Don't say goodbye", 25000).final_farewell
+
+
+def test_short_turns_preserve_terms_and_endings():
+    from app.engines.buyer_dialogue import shape_reply
+    assert shape_reply("Make it quick. What is RankBoost?", "permission", "english") == "Make it quick."
+    assert shape_reply("Hold on, you skipped the fees. What's the real number? And why should I switch?", "pushback", "english") == "Hold on, you skipped the fees. What's the real number?"
+    assert shape_reply("Wait, is there a cheaper plan?", "farewell", "english").endswith("bye.")
+    for text in ("I have a minute. Only if you keep it short.", "I am busy. Call me tomorrow.", "Yes. Actually, I meant no."):
+        assert shape_reply(text, "permission", "english") == text
+
+
+def test_last_word_matters_for_speculation():
+    from app.engines.speculator import transcripts_match
+    text = "let me first make sure that everything here is exactly what we discussed on our last call"
+    for suffix in (" not", " goodbye", " 6 pm", " no"):
+        assert not transcripts_match(text, text + suffix, same_utterance=True)
+    assert transcripts_match(text, text + " um", same_utterance=True)
+
+
+def test_rushed_answer_keeps_time_limit_with_coach():
+    from app.engines.buyer_dialogue import shape_reply
+    spoken = "Look, I just stepped out of a standup. I've got about two minutes before my next call. Make it quick."
+    reply = shape_reply(spoken, "permission", "english")
+    assert reply == "I've got about two minutes before my next call."
+    history = [{"role": "assistant", "content": reply}]
+    assert recent_buyer_situation(history) == "occupied"
+    history += [{"role":"assistant","content":"Tell me the actual cost."},
+                {"role":"user","content":"Trust me, just sign up."},
+                {"role":"assistant","content":"You skipped the fees."}]
+    assert "direct answer about fees" in compute_coach_whisper(_make_state(), 5, history)
+
+
+def test_skeptical_does_not_automatically_mean_busy():
+    state = _make_state()
+    state.psych.initial_mood = "skeptical"
+    state.psych.call_type = "cold_call"
+    _, _, prompt, _ = prepare_fast_speaking_turn(state, [], "Do you have a minute?")
+    assert "You are available" in prompt
+    assert "give them 30 seconds" not in prompt

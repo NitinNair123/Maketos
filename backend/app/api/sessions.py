@@ -48,6 +48,7 @@ from app.engines.rag_engine import (
     retrieve_relevant_chunks,
     verify_vocal_claim_against_docs,
 )
+from app.engines.buyer_dialogue import shape_reply
 from app.engines.conversation_engine import (
     SentenceChunker,
     _clean_spoken_reply,
@@ -62,7 +63,7 @@ from app.engines.conversation_engine import (
     sanitize_streamed_chunk,
 )
 from app.engines.generator_engine import filter_lead_card_for_trainee, generate_customer_world_state
-from app.engines.languages import LanguageKey, get_opening_greeting
+from app.engines.languages import LanguageKey, pickup
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals
 from app.engines.pricing_decision import derive_emotion_from_psych, evaluate_pricing_and_gates
@@ -383,12 +384,7 @@ async def start_simulation_session(
     await db.flush()
 
     first_name = world_state.identity.full_name.split()[0]
-    opening_line = get_opening_greeting(
-        world_state.psych.language_style,
-        first_name,
-        world_state.pinned_voice.gender,
-        call_type=world_state.psych.call_type,
-    )
+    opening_line = pickup(world_state.psych, first_name, world_state.pinned_voice.gender)
 
     tts_res = await synthesize_pinned_customer_voice(
         db=db,
@@ -689,6 +685,8 @@ async def process_conversation_turn(
         )
 
         callback = _callback_snapshot(world_state, rep_text, fast_res.customer_reply)
+        if fast_res.sync_signals.reply_scope == "farewell" and world_state.psych.deal_outcome == "in_progress":
+            world_state.psych.deal_outcome = "deferred_followup"
         rep_snapshot = world_state.model_dump()
         if doc_verification_detail is not None:
             rep_snapshot["_turn_rag"] = doc_verification_detail
@@ -715,7 +713,7 @@ async def process_conversation_turn(
         await db.flush()
 
         # Auto-close call if customer bought, hung up autonomously, or was cleanly disqualified
-        call_ended = bool(callback) or world_state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly")
+        call_ended = world_state.psych.deal_outcome in ("deferred_followup", "purchased", "hung_up", "disqualified_cleanly")
         if call_ended:
             sim_session.status = "completed"
             sim_session.final_outcome = world_state.psych.deal_outcome
@@ -791,7 +789,7 @@ async def process_conversation_turn(
             "llm_provider": fast_res.llm_provider,
             "is_fallback": is_fallback,
             "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
-            "coach_whisper": compute_coach_whisper(world_state, next_idx + 1, [*history, {"role": "assistant", "content": fast_res.customer_reply}]),
+            "coach_whisper": compute_coach_whisper(world_state, next_idx + 1, [*history, {"role": "user", "content": rep_text}, {"role": "assistant", "content": fast_res.customer_reply}]),
             "customer_interrupted_trainee": customer_interrupted_trainee,
             "doc_verification_status": doc_verification_status,
             "doc_verification_detail": doc_verification_detail,
@@ -1246,7 +1244,7 @@ async def process_conversation_turn_stream(
             )
         )
         try:
-            callback_buffer = is_callback_offer(rep_text, world_state.psych.language_style)
+            callback_buffer = is_callback_offer(rep_text, world_state.psych.language_style) or bool(sync_signals.reply_scope)
             async for delta, prov in token_stream:
                 provider_used = prov
                 if leak_aborted:
@@ -1268,6 +1266,9 @@ async def process_conversation_turn_stream(
 
             if callback_buffer and not leak_aborted:
                 callback_reply = finish_accepted_callback(rep_text, "".join(raw_parts), world_state.psych.language_style)
+                callback_reply = _clean_spoken_reply(
+                    shape_reply(callback_reply, sync_signals.reply_scope, world_state.psych.language_style), world_state
+                )
                 yield _sse_event("text_delta", {"delta": callback_reply})
                 for flushed in chunker.feed(callback_reply):
                     _schedule_chunk(flushed)
@@ -1327,7 +1328,9 @@ async def process_conversation_turn_stream(
                 _record_spoken_budget_claim(fresh_state, final_reply)
                 fresh_state = apply_customer_disconnect_if_spoken(fresh_state, final_reply, sync_signals)
                 callback = _callback_snapshot(fresh_state, rep_text, final_reply)
-                call_ended = bool(callback) or fresh_state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly")
+                if sync_signals.reply_scope == "farewell" and fresh_state.psych.deal_outcome == "in_progress":
+                    fresh_state.psych.deal_outcome = "deferred_followup"
+                call_ended = fresh_state.psych.deal_outcome in ("deferred_followup", "purchased", "hung_up", "disqualified_cleanly")
 
                 # Re-query max turn_index inside lock so concurrent streams can NEVER collide on turn_index
                 max_idx = (
@@ -1445,7 +1448,7 @@ async def process_conversation_turn_stream(
                     "pinned_voice_id": final_state.pinned_voice.voice_id,
                 },
                 "live_mood_indicator": final_state.psych.current_emotion.replace("_", " "),
-                "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx, [*history, {"role": "assistant", "content": final_reply}]),
+                "coach_whisper": compute_coach_whisper(final_state, persisted_cust_idx, [*history, {"role": "user", "content": rep_text}, {"role": "assistant", "content": final_reply}]),
                 "customer_interrupted_trainee": customer_interrupted_trainee,
                 "doc_verification_status": doc_verification_status,
                 "doc_verification_detail": doc_verification_detail,
@@ -1670,19 +1673,10 @@ async def start_followup_session(
 
         first_name = world_state.identity.full_name.split()[0]
         days = body.days_elapsed
-        if world_state.psych.language_style == "hinglish":
-            if world_state.pinned_voice.gender == "male":
-                opening_line = (
-                    f"Haan, {first_name} bol raha hoon—{days} din pehle hamari baat hui thi na? Bataiye, kya update hai?"
-                )
-            else:
-                opening_line = (
-                    f"Haan, {first_name} bol rahi hoon—{days} din pehle hamari baat hui thi na? Bataiye, kya update hai?"
-                )
-        else:
-            opening_line = (
-                f"Hello, {first_name} here—we spoke about {days} days ago, right? What's the update?"
-            )
+        opening_line = pickup(
+            world_state.psych, first_name, world_state.pinned_voice.gender,
+            days=days, callback=(last_snapshot or {}).get("_callback"),
+        )
 
         tts_res = await synthesize_pinned_customer_voice(
             db=db,

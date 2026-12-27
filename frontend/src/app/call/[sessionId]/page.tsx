@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { shouldCutIn } from "@/lib/turn-taking";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
@@ -152,6 +153,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const customerInterruptedThisTurnRef = useRef<boolean>(false);
   const customerInterruptFiredRef = useRef<boolean>(false);
   const recordingStartTsRef = useRef<number>(0);
+  const lastSpeechAt = useRef(0);
+  const currentWords = useRef("");
   const turnsSinceCustomerInterruptRef = useRef<number>(2);
   const isRecordingRef = useRef<boolean>(false);
   const pttReleasedEarlyRef = useRef<boolean>(false);
@@ -1308,7 +1311,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     prevCallEndedRef.current = callEnded;
   }, [callEnded, callOutcome, loadingSession]);
 
-  // Dead-air silence check-in: 10s after a customer turn while idle (0-credit browser speech, max once per turn)
+  // A visual nudge keeps the buyer's pinned voice intact during long pauses.
   useEffect(() => {
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
     const isIdle =
@@ -1337,27 +1340,6 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (deadAirFiredTurnRef.current === turnIdx) return;
       deadAirFiredTurnRef.current = turnIdx;
       setDeadAirPromptVisible(true);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        try {
-          const langRaw = (
-            pinnedVoice?.language_code ||
-            leadCard?.preferred_language ||
-            "hinglish"
-          ).toLowerCase();
-          const isEnglish =
-            langRaw === "english" || (langRaw.startsWith("en") && !langRaw.includes("hi"));
-          const phrase = isEnglish
-            ? "Hello? Are you still there?"
-            : "Hello? Awaaz aa rahi hai?";
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(phrase);
-          utter.lang = isEnglish ? "en-IN" : "hi-IN";
-          utter.rate = 0.98;
-          window.speechSynthesis.speak(utter);
-        } catch {
-          // safe no-op if speech synthesis unavailable
-        }
-      }
     }, 10000);
 
     return () => window.clearTimeout(timer);
@@ -1383,7 +1365,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     setCustomerCutInBanner(false);
     customerInterruptedThisTurnRef.current = false;
     customerInterruptFiredRef.current = false;
-    recordingStartTsRef.current = Date.now();
+    recordingStartTsRef.current = 0;
+    lastSpeechAt.current = 0;
+    currentWords.current = "";
+    const noteSpeech = () => {
+      lastSpeechAt.current = Date.now();
+      recordingStartTsRef.current ||= lastSpeechAt.current;
+    };
     pttReleasedEarlyRef.current = false;
 
     const currentUtteranceId = `utt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1399,7 +1387,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     if (sttCaptureMode === "browser_free") {
       const handle = startBrowserSpeechCapture(
         leadCard?.preferred_language || "hinglish",
-        (interim) => setLiveDraft(interim),
+        (interim) => { currentWords.current = interim; noteSpeech(); setLiveDraft(interim); },
         (finalText) => {
           isRecordingRef.current = false;
           browserSpeechRef.current = null;
@@ -1543,9 +1531,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setIsRecording(true);
       micMonitorRef.current = startMicLevelMonitor(stream, {
         onLevel: (lvl) => setMicLevel(lvl),
-        microPauseMs: 650,
-        autoSendSilenceMs: isAuto ? 1800 : undefined,
+        microPauseMs: 480,
+        autoSendSilenceMs: isAuto ? 1450 : undefined,
+        currentTranscript: () => speechEpoch === lastSpeculatedEpoch ? lastSpeculatedText : "",
         onSpeechDetected: () => {
+          noteSpeech();
           speechEpoch += 1;
           if (isAuto && playerRef.current.isPlaying()) {
             interruptedThisTurnRef.current = true;
@@ -1553,6 +1543,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
         },
         onSpeechActivity: () => {
+          noteSpeech();
           speechEpoch += 1;
         },
         onMicroPause: () => {
@@ -1579,9 +1570,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             replace_rolling: true,
           })
             .then((res) => {
-              if (!isRecordingRef.current || !res?.rolling_transcript?.trim()) return;
+              if (!isRecordingRef.current || utteranceIdRef.current !== currentUtteranceId || !res?.rolling_transcript?.trim()) return;
               lastSpeculatedText = res.rolling_transcript.trim();
               lastSpeculatedEpoch = epochAtSend;
+              currentWords.current = lastSpeculatedText;
               setLiveDraft(lastSpeculatedText);
             })
             .finally(() => {
@@ -1628,7 +1620,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (!isRecordingRef.current || processingTurnRef.current || playerRef.current.isPlaying()) return;
       if (customerInterruptFiredRef.current) return;
       const elapsedSec = (Date.now() - recordingStartTsRef.current) / 1000;
-      if (elapsedSec >= thresholdSec && (micLevel > 0.05 || liveDraft.trim().length > 25)) {
+      if (shouldCutIn(currentWords.current, elapsedSec, thresholdSec, Date.now() - lastSpeechAt.current < 400)) {
         customerInterruptFiredRef.current = true;
         customerInterruptedThisTurnRef.current = true;
         interruptedThisTurnRef.current = false;
@@ -1638,7 +1630,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     }, 350);
     return () => window.clearInterval(id);
-  }, [allowCustomerInterrupts, callEnded, isAiSpeaking, isRecording, liveDraft, liveMood, micLevel, processingTurn, stopMicCapture]);
+  }, [allowCustomerInterrupts, callEnded, isAiSpeaking, isRecording, liveMood, processingTurn, stopMicCapture]);
 
   // Auto Voice Mode: resume listening automatically once the AI finishes speaking
   useEffect(() => {
@@ -2742,7 +2734,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
               {micMode === "auto" && (
                 <p className="text-center text-[11px] text-sky-300/80">
-                  Headphones recommended to prevent speaker echo · Auto-sends after ~1.8s silence.
+                  Headphones recommended to prevent speaker echo · Auto-send adapts to pauses and unfinished phrases.
                 </p>
               )}
 

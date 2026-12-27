@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from app.config import settings
+from app.engines.buyer_dialogue import decide, replay, shape_reply
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -71,6 +72,10 @@ _CUSTOMER_DISCONNECT_RE = re.compile(
     r"please\s+don'?t\s+call\s+again|dobara\s+call\s+mat\s+karna)",
     re.I,
 )
+_FIRM_STOP_RE = re.compile(
+    r"(?:^|[.!।,]\s*)(?:please\s+)?(?:do not|don't|never|stop)\s+call(?:ing)?(?:\s+me)?"
+    r"(?:\s+again)?[.! ]*(?:bye|goodbye)?[.! ]*$|(?:^|[.!।,]\s*)दोबारा कॉल मत करना[।.! ]*$", re.I
+)
 _SHORT_GOODBYE_RE = re.compile(
     r"^(?:theek\s+hai|ok(?:ay)?|fine|chalo|accha)[,.\s!]*(?:bye|goodbye|alvida)[.!\s]*$",
     re.I,
@@ -133,10 +138,11 @@ def apply_customer_disconnect_if_spoken(
     if state.psych.deal_outcome in ("purchased", "hung_up", "disqualified_cleanly"):
         return state
     text = (reply or "").strip()
-    if not _CUSTOMER_DISCONNECT_RE.search(text) and not _SHORT_GOODBYE_RE.match(text):
+    firm_stop = bool(_FIRM_STOP_RE.search(text.replace("’", "'")))
+    if not firm_stop and not _CUSTOMER_DISCONNECT_RE.search(text) and not _SHORT_GOODBYE_RE.match(text):
         return state
     if (
-        state.psych.patience_score < 40
+        firm_stop or state.psych.patience_score < 40
         or state.psych.trust_score < 30
         or (signals is not None and signals.explicit_call_end_requested)
         or (signals is not None and signals.consecutive_repeat_count >= 1)
@@ -258,7 +264,12 @@ def _clean_spoken_reply(raw: str, state: CustomerWorldState | None = None) -> st
                 return _in_character_deflection(state)
         if not state.psych.can_purchase_gate and _PREMATURE_BUY_RE.search(cleaned):
             return _unconvinced_pushback(state)
-        if len(cleaned) < 5:
+        # Preserve complete brief responses and Indic script. Reject isolated
+        # truncated Latin fragments without turning "No." into a sales question.
+        fragment = re.fullmatch(r"[A-Za-z]{1,2}", cleaned)
+        if not any(c.isalnum() for c in cleaned) or (
+            fragment and cleaned.casefold() not in {"no", "ok", "mm", "hm", "ji", "ha", "na", "hi", "oh", "go", "ya"}
+        ):
             return (
                 "Haan, bataiye—aap exactly kya offer kar rahe hain?"
                 if state.psych.language_style == "hinglish"
@@ -417,7 +428,22 @@ def prepare_fast_speaking_turn(
     sync_signals.prior_polite_exit_count = sum(
         1 for prev in prior_user_msgs if _POLITE_EXIT_HIST_RE.search(prev or "")
     )
+    context = buyer_context(conversation_history, state.psych.conviction_flags)
+    exchange = replay(conversation_history, rep_transcript)
+    move = decide(
+        exchange, rep_transcript, sync_signals, busy=bool(context.situation),
+        callback=is_callback_offer(rep_transcript, state.psych.language_style),
+        buyer_cut_in=customer_interrupted_trainee, shared=shared_document_context,
+    )
+    sync_signals.ignored_buyer_question = move.ignored
     state = evaluate_pricing_and_gates(state, sync_signals)
+    if move.kind == "exit" and sync_signals.final_farewell and not state.psych.should_hangup_gate:
+        sync_signals.reply_scope = "farewell"
+    elif state.psych.deal_outcome == "in_progress" and state.psych.language_style == "english":
+        if move.kind == "permission":
+            sync_signals.reply_scope = "permission"
+        elif context.situation and move.kind in ("answer", "absorb", "pushback"):
+            sync_signals.reply_scope = "short_answer" if move.kind == "answer" else move.kind
     sanitized = compile_disclosure_policy(
         state,
         current_rep_offer=sync_signals.offered_price,
@@ -441,20 +467,24 @@ def prepare_fast_speaking_turn(
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
-    system_prompt += (
-        "\nReact to the last thing you actually heard. Keep one thought per breath. "
-        "Remember the caller’s stated name and company. If you missed the purpose, ask only for that. "
-        "When busy or wary, a fragment or a brief answer is enough. Don't fill every pause "
-        "with another question. Let your established personality and language guide phrasing. "
-        "If a concern has been answered, move on or explain the remaining doubt. "
-        "A proposed callback is your choice. Accept with a time and brief goodbye, "
-        "counter with another time, or decline. Never accept and restart discovery."
-    )
-    context = buyer_context(conversation_history, state.psych.conviction_flags)
-    system_prompt += "\n" + conversation_guidance(context, shared_document_context or "")
-    context_instruction = situation_prompt(context.situation)
-    if context_instruction:
-        system_prompt += "\n\n=== RECENT BUYER CIRCUMSTANCES ===\n" + context_instruction
+    if state.psych.deal_outcome == "in_progress":
+        system_prompt += "\n\n=== THIS EXCHANGE (respect all decision and disclosure limits) ==="
+        if exchange.introduced:
+            system_prompt += "\nThe caller has introduced themselves. Ask only for missing information."
+        if context.situation:
+            system_prompt += "\n" + situation_prompt(context.situation)
+        if move.kind in ("evaluate", "pending", "review", "react"):
+            system_prompt += "\n" + conversation_guidance(context, shared_document_context or "")
+        if move.kind == "permission" and not context.situation:
+            if state.psych.archetype_key == "busy_impatient_pro" or state.psych.initial_mood == "slightly_rushed":
+                system_prompt += "\nYou have limited time. Say how much time you can spare without explaining why."
+            elif state.psych.archetype_key == "hostile_cold_call":
+                system_prompt += "\nYou dislike unsolicited calls. Be curt without inventing a scheduling conflict."
+            else:
+                system_prompt += "\nYou are available. A normal acknowledgment is enough. No time limit or backstory."
+        system_prompt += "\n" + move.instruction
+    elif state.psych.deal_outcome == "purchased":
+        system_prompt += "\nConfirm the decision once and settle one practical next step."
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]
     return state, sync_signals, system_prompt, recent_msgs
 
@@ -495,7 +525,8 @@ async def run_fast_speaking_turn(
         temperature=0.78,
         session_affinity=session_affinity,
     )
-    reply = _clean_spoken_reply(finish_accepted_callback(rep_transcript, raw_reply, state.psych.language_style), state)
+    reply = finish_accepted_callback(rep_transcript, raw_reply, state.psych.language_style)
+    reply = _clean_spoken_reply(shape_reply(reply, sync_signals.reply_scope, state.psych.language_style), state)
     _record_spoken_budget_claim(state, reply)
     state = apply_customer_disconnect_if_spoken(state, reply, sync_signals)
 

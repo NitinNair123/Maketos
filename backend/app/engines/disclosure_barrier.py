@@ -5,7 +5,7 @@ true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter th
 """
 
 import re
-from app.engines.calibration import get_friction_anchors, pick_turn_rhythm_directive
+from app.engines.calibration import get_friction_anchors
 from app.engines.languages import get_language_spec
 from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
 
@@ -48,13 +48,17 @@ def compile_disclosure_policy(
     # 1. Persona Summary (Public & experiential traits + product list price, NO raw financial ceilings)
     list_price_int = int(round(price.product_selling_price))
     is_cold_call_opening = (
-        psych.call_type == "cold_call" and psych.conviction_flags.trainee_turns_completed < 2
+        psych.call_type == "cold_call" and not relationship_memory and psych.conviction_flags.trainee_turns_completed < 2
     )
-    if is_cold_call_opening:
+    if relationship_memory:
+        enquiry_clause = "You recognize this caller from a previous conversation. Use only remembered commitments. "
+    elif is_cold_call_opening:
         enquiry_clause = (
             f"What you enquired about: None — unsolicited cold call from an unknown number "
             f"(public list price reference: ₹{list_price_int:,}). "
         )
+    elif psych.call_type == "cold_call":
+        enquiry_clause = "This began as an unsolicited call. You did not enquire. Remember what the caller has since explained. "
     else:
         enquiry_clause = (
             f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} "
@@ -103,28 +107,32 @@ def compile_disclosure_policy(
     # 2. Communication Style Directive (Strict language enforcement across 11 Indian languages, NO canned sales lines!)
     lang_directive = get_language_spec(psych.language_style).prompt_directive
     len_directive = {
-        "blunt_short": "Give crisp 8-16 word complete answers. Do not over-explain unless genuinely excited.",
-        "moderate": "Speak 1-2 short natural spoken sentences (12-24 words).",
-        "talkative": "Expressive 2-sentence conversational replies (18-30 words).",
+        "blunt_short": "Economical. Often a word or a phrase. Elaborate only when it matters to you.",
+        "moderate": "Usually one short thought. Let a simple answer stand.",
+        "talkative": "When engaged, volunteer one related personal detail. Sometimes just say yes or no.",
     }[psych.verbosity]
+    if psych.directness == "direct":
+        len_directive += " Put your actual answer first. State limits plainly."
+    else:
+        len_directive += " Soften refusals without implying consent. Polite interest is not commitment."
+    if not relationship_memory and not psych.conviction_flags.trainee_turns_completed:
+        len_directive += {
+            "slightly_rushed": " You have little time. Don't invent a reason.",
+            "focused": " Listen for the purpose before volunteering anything.",
+            "skeptical": " Reserve judgment until you hear something specific.",
+            "cautious": " Establish who is calling before revealing personal details.",
+        }.get(psych.initial_mood, "")
     anchors = get_friction_anchors(psych.archetype_key, psych.language_style)
     anchor_cue = ""
-    if anchors:
+    if anchors and not is_cold_call_opening:
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
-    human_rhythm_directive = pick_turn_rhythm_directive(
-        turn_index=psych.conviction_flags.trainee_turns_completed,
-        emotion=psych.current_emotion,
-        verbosity=psych.verbosity,
-        language_style=psych.language_style,
-    )
-    communication_rules = f"{lang_directive} {len_directive} {human_rhythm_directive}{anchor_cue}"
+    communication_rules = f"{lang_directive} RHYTHM (personal): {len_directive}{anchor_cue}"
     if is_cold_call_opening:
         communication_rules += (
             " UNSOLICITED COLD CALL: You did NOT request this call and do NOT know the caller's product until they tell you. "
-            "NEVER say their product name before they do. If they launch into a robotic sales pitch without respecting your time, "
-            "cut in skeptically ('Busy hoon abhi, seedha batao kaam kya hai' / 'Not interested, WhatsApp pe bhej do'). "
-            "If they use a sharp, respectful pattern-interrupt opener, pause and give them 30 seconds."
+            "NEVER say their product name before they do. Decide whether to hear them out based on the introduction. "
+            "Being cautious does not mean being busy. Do not invent a meeting or errand."
         )
     if psych.trust_score < 30 or psych.patience_score < 45:
         communication_rules += (
@@ -241,8 +249,8 @@ def compile_disclosure_policy(
         closing_perm = (
             f"STRICT SYSTEM RULE: You are FORBIDDEN from agreeing to buy, confirming enrollment/order, "
             f"or asking for a payment link on this turn because {reason_clause}. "
-            "Stay true to your speaking style: if they pitch or try to close, push back naturally, ask a pointed question, or ask for time; "
-            "if they are making brief small talk or answering a question, respond naturally like a real human and steer back to the call."
+            "Stay true to your speaking style: you can hear them out without agreeing to buy. "
+            "Allow brief small talk and steer back to the call when it drifts. Raise a doubt only if it matters right now."
         )
     else:
         closing_perm = (

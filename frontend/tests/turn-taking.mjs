@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {endPauseMs, shouldCutIn} from "../src/lib/turn-taking.ts";
+for (const s of ["I can give you a price but","I was thinking...","I can call you at","Hey Cowork","मैं सोच रहा था और"]) assert.equal(endPauseMs(s,1450),1950);
+for (const s of ["Can I call you?", "क्या आप सुन रहे हैं।"]) assert.equal(endPauseMs(s,1450),800);
+const pitch="The plan includes many different classes and modules and you get to keep all of the material after the course ends next month";
+assert.equal(endPauseMs("",1450),1450);
+assert.equal(shouldCutIn(pitch,16,13,true),true);
+for(const phrase of ["Hey Cowork, "+pitch,pitch+"?",pitch+" because","Okay",""]) assert.equal(shouldCutIn(phrase,16,13,true),false);
+assert.equal(shouldCutIn(pitch,16,13,false),false);
+assert.equal(shouldCutIn(pitch,8,13,true),false);
+assert.equal(shouldCutIn(pitch.split(" ").slice(0,20).join(" "),16,13,true),false);

@@ -21,7 +21,8 @@ _OCCUPIED = re.compile(
     r"(?:i(?:'m| am) )?between meetings(?: right now)?|"
     r"(?:in the middle of |i(?:'m| am) )?dropping (?:my |the )?(?:son|daughter|child|kids) (?:at|off at) school|"
     r"(?:i(?:'m| am) )?(?:really )?pressed for time|(?:i(?:'m| am) )?(?:really |very )?busy (?:right )?now|"
-    r"swamped with work)\b", re.I
+    r"(?:i(?:'ve| have) got|i have|give me|you(?:'ve| have) got) (?:only |about |just )?(?:a|one|two|three|five|[1-5]) minutes? (?:before|until|left|to spare)|"
+    r"make it quick|swamped with work)\b", re.I
 )
 
 

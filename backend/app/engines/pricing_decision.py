@@ -106,10 +106,19 @@ def evaluate_pricing_and_gates(
         psych.patience_score = max(0, psych.patience_score - 22)
         psych.trust_score = max(0, psych.trust_score - 10)
 
+    # Pressure instead of a requested detail costs patience, increasingly on repetition.
+    if signals.ignored_buyer_question:
+        repeated = signals.ignored_buyer_question >= 2
+        psych.patience_score = max(0, psych.patience_score - (12 if repeated else 5))
+        if repeated:
+            psych.trust_score = max(0, psych.trust_score - 5)
+            if "ignored_buyer_question" not in state.coaching_flags:
+                state.coaching_flags.append("ignored_buyer_question")
+
     # 1b. Polite walk-away: 2nd insistence closes gracefully on ANY buyer
     if (
         signals.polite_disqualification_exit
-        and signals.prior_polite_exit_count >= 1
+        and (signals.prior_polite_exit_count >= 1 or signals.final_farewell)
         and "rude_or_aggressive_pressure" not in state.coaching_flags
     ):
         psych.deal_outcome = "disqualified_cleanly"
@@ -216,7 +225,8 @@ def evaluate_pricing_and_gates(
         turns_ok = flags.trainee_turns_completed >= 2
 
         psych.can_purchase_gate = (
-            psych.trust_score >= required_trust
+            not signals.ignored_buyer_question
+            and psych.trust_score >= required_trust
             and psych.perceived_value_score >= required_value
             and flags.need_discovered
             and flags.value_proven

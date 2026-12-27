@@ -302,3 +302,46 @@ def list_supported_languages_public() -> list[dict]:
         }
         for spec in SUPPORTED_LANGUAGES.values()
     ]
+
+
+# Keep the pick-up distinct from the first substantive turn. A caller's
+# identity cannot be inferred from their product or from a new cold lead.
+_SHORT_HELLO = {
+    "english": "Hello?", "hinglish": "Haan, hello?", "hindi": "हाँ, बोलिए।",
+    "tamil": "ஹலோ, சொல்லுங்க.", "telugu": "హలో, చెప్పండి.", "kannada": "ಹಲೋ, ಹೇಳಿ.",
+    "bengali": "হ্যালো, বলুন।", "marathi": "हॅलो, बोला.", "gujarati": "હેલો, બોલો.",
+    "malayalam": "ഹലോ, പറയൂ.", "punjabi": "ਹੈਲੋ ਜੀ, ਦੱਸੋ।", "odia": "ହ୍ୟାଲୋ, କୁହନ୍ତୁ।",
+}
+_RETURNING = {
+    "english": "Hi, yes. We spoke earlier. Go ahead.",
+    "hinglish": "Haan, yaad hai. Bataiye.", "hindi": "हाँ, याद है। बताइए।",
+    "tamil": "ஆமா, ஞாபகம் இருக்கு. சொல்லுங்க.", "telugu": "ఆ, గుర్తుంది. చెప్పండి.",
+    "kannada": "ಹೌದು, ನೆನಪಿದೆ. ಹೇಳಿ.", "bengali": "হ্যাঁ, মনে আছে। বলুন।",
+    "marathi": "हो, आठवतंय. बोला.", "gujarati": "હા, યાદ છે. બોલો.",
+    "malayalam": "ആ, ഓർമ്മയുണ്ട്. പറയൂ.", "punjabi": "ਹਾਂ ਜੀ, ਯਾਦ ਹੈ। ਦੱਸੋ।",
+    "odia": "ହଁ, ମନେ ଅଛି। କୁହନ୍ତୁ।",
+}
+
+
+def pickup(psych, first_name: str, gender: str, *, days: int | None = None,
+           callback: dict | None = None) -> str:
+    lang = psych.language_style
+    if days is not None:
+        if lang == "english":
+            if callback:
+                if callback.get("agenda"):
+                    return f"Hi. Did you get the {callback['agenda']} we spoke about?"
+                return "Hi, yes, you said you'd call back. Go ahead."
+            if days > 1:
+                return f"Hi, we spoke about {days} days ago, didn't we?"
+        return _RETURNING[lang]
+    if psych.call_type == "cold_call":
+        if lang == "english" and psych.archetype_key == "hostile_cold_call":
+            return "Yes? Who is this?"
+        if psych.verbosity == "blunt_short" or psych.patience_score < 45:
+            return _SHORT_HELLO[lang]
+        if lang == "english" and psych.verbosity == "talkative":
+            return "Hello, who's calling, please?"
+    elif lang == "english" and psych.verbosity == "blunt_short":
+        return f"Yes, {first_name} here."
+    return get_opening_greeting(lang, first_name, gender, call_type=psych.call_type)

@@ -1,3 +1,4 @@
+import { endPauseMs } from "./turn-taking";
 /**
  * Push-to-Talk (Default) & Headphones Hands-Free Voice Capture + Streaming Audio Player.
  * Supports:
@@ -539,6 +540,7 @@ export interface MicLevelMonitorOptions {
   speechThreshold?: number;
   microPauseMs?: number;
   autoSendSilenceMs?: number;
+  currentTranscript?: () => string;
   onSpeechDetected?: () => void;
   onSpeechActivity?: () => void;
   onMicroPause?: () => void;
@@ -559,7 +561,7 @@ export function startMicLevelMonitor(
   let source: MediaStreamAudioSourceNode | null = null;
   let analyser: AnalyserNode | null = null;
   let rafId: number | null = null;
-  let silenceTimer: number | null = null;
+  let silenceSince: number | null = null;
   let microPauseTimer: number | null = null;
   let stopped = false;
   let speechDetected = false;
@@ -642,10 +644,7 @@ export function startMicLevelMonitor(
         window.clearTimeout(microPauseTimer);
         microPauseTimer = null;
       }
-      if (silenceTimer !== null) {
-        window.clearTimeout(silenceTimer);
-        silenceTimer = null;
-      }
+      silenceSince = null;
     } else {
       if (!microPauseFired && opts.microPauseMs && opts.microPauseMs > 0 && opts.onMicroPause && microPauseTimer === null) {
         microPauseTimer = window.setTimeout(() => {
@@ -656,14 +655,14 @@ export function startMicLevelMonitor(
           }
         }, opts.microPauseMs);
       }
-      if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0 && silenceTimer === null) {
-        silenceTimer = window.setTimeout(() => {
-          silenceTimer = null;
-          if (!stopped && !silenceFired) {
-            silenceFired = true;
-            opts.onSilenceAfterSpeech?.();
-          }
-        }, opts.autoSendSilenceMs);
+      if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0) {
+        silenceSince ??= ts;
+        // An interim transcript may arrive during the pause. Re-evaluate it
+        // without restarting the silence clock or using an earlier utterance.
+        if (ts - silenceSince >= endPauseMs(opts.currentTranscript?.() ?? "", opts.autoSendSilenceMs)) {
+          silenceFired = true;
+          opts.onSilenceAfterSpeech?.();
+        }
       }
     }
 
@@ -683,10 +682,6 @@ export function startMicLevelMonitor(
       if (microPauseTimer !== null) {
         window.clearTimeout(microPauseTimer);
         microPauseTimer = null;
-      }
-      if (silenceTimer !== null) {
-        window.clearTimeout(silenceTimer);
-        silenceTimer = null;
       }
       try {
         source?.disconnect();
@@ -815,7 +810,7 @@ export function startBrowserSpeechCapture(
             }
             finalize();
           }
-        }, options.autoSendPauseMs);
+        }, endPauseMs(latestTranscript, options.autoSendPauseMs));
       }
     }
 
