@@ -214,7 +214,8 @@ export class Duplex {
       const brief = this.age - this.quiet < 800;
       // A delayed "Wait" partial should not stall endpointing after a longer
       // phrase. Recognition may finalize early, but the turn still waits below.
-      const onsetOnly = /^(wait|hold on|no)$/i.test(clean(partial)) && this.age - this.quiet > 1200;
+      const onsetOnly = /^(wait|hold on|no)\b/i.test(clean(partial)) &&
+        !/\b(let me|clarify|explain|finish)\b/i.test(clean(partial)) && this.age - this.quiet > 1200;
       const continuing = !onsetOnly && streamPause(partial, true) >= 850;
       const fast = streamPause(partial, true) <= 250 || this.interrupted;
       if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 110 : 165) || cut) void this.check();
@@ -231,7 +232,8 @@ export class Duplex {
       if (this.streaming && stream?.capture && !this.prefix && this.version === this.sentVersion &&
           this.quiet >= streamPause(stream.partial, true) && this.age - this.quiet >= 950 &&
           (this.playback === null || this.interrupted) &&
-          (stream.partial.trim().split(/\s+/).length >= 3 || this.interrupted) &&
+          (stream.partial.trim().split(/\s+/).length >= 3 || this.interrupted ||
+            /^(how much|how many|what is|what are|can you|do you)\b/i.test(stream.partial)) &&
           this.h.pause(stream.partial) <= 1100 && !/co[ -]?work/i.test(stream.partial) &&
           this.h.early?.(stream.capture, this.audio.slice(), this.interrupted)) {
         this.pending = undefined; // let recognition complete on the same socket

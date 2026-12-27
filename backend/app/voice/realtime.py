@@ -33,6 +33,7 @@ class VoiceChannel:
         self.output = None
         self.closed = False
         self.disabled = set()
+        self.muted_turn = ""
         self.capture_id = 0
         self.final = None
 
@@ -69,6 +70,8 @@ class VoiceChannel:
     async def speak(self, turn, text, voice, emotion, deliver=None):
         # One writer preserves sentence order. Never replay a partially delivered sentence.
         async with self.lock:
+            if turn == self.muted_turn:
+                return TTSResult(None, "audio/pcm", "sarvam", voice.voice_id, 0, 0)
             if self.closed or turn in self.disabled:
                 return None
             start = time.monotonic()
@@ -94,6 +97,10 @@ class VoiceChannel:
                             break
                         if msg["type"] == "audio" and data.get("audio"):
                             frame = dict(type="mulaw", turn=turn, text=text, audio=data["audio"])
+                            if turn == self.muted_turn:
+                                # Drain the provider to its final marker before reusing it.
+                                first = first or int(1000 * (time.monotonic() - start))
+                                continue
                             if deliver:
                                 await deliver(frame)
                             else:
@@ -136,6 +143,8 @@ async def listen(browser, language, channel, authorize, completed):
                         size > min(32 * 32000, (time.monotonic() - started + 2) * 32000)):
                     raise ValueError("Invalid PCM frame")
                 await provider.send(json.dumps(dict(event="audio_input", audio=base64.b64encode(raw).decode())))
+            elif (msg.get("text") or "").startswith("mute:") and len(msg["text"]) <= 69:
+                channel.muted_turn = msg["text"][5:]
             elif msg.get("text") == "start" and not active:
                 await authorize()
                 active = (secrets.token_hex(12), channel.begin())

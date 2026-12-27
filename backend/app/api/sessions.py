@@ -1206,8 +1206,25 @@ async def process_conversation_turn_stream(
     inline = inline_voice is True and bool(voice_channel and voice_turn)
     events = asyncio.Queue(maxsize=32)
 
+    first_frame = True
+
     async def emit_audio(frame):
-        await events.put(_sse_event("voice_frame", frame))
+        nonlocal first_frame
+        # Race a small first packet on the two existing transports. The browser
+        # deduplicates by turn. All remaining samples stay ordered on SSE.
+        if first_frame:
+            first_frame = False
+            channel = realtime.channels.get((user_id_str, session_id, voice_channel))
+            head = {**frame, "audio": frame["audio"][:3200], "first": True}
+            await events.put(_sse_event("voice_frame", head))
+            if channel:
+                try:
+                    await channel.browser.send_json(head)
+                except (RuntimeError, WebSocketDisconnect):
+                    pass
+            frame = {**frame, "audio": frame["audio"][3200:]}
+        if frame["audio"]:
+            await events.put(_sse_event("voice_frame", frame))
 
     async def event_generator():
         turn_start = time.perf_counter()
@@ -1296,7 +1313,7 @@ async def process_conversation_turn_stream(
                 "voice_provider_used": tts_res.provider,
                 "tts_latency_ms": tts_res.latency_ms,
             }
-            # Audio is already scheduled on the authenticated low-latency socket.
+            # Frames already delivered over the selected transport.
             if tts_res.mime_type == "audio/pcm":
                 return _sse_event("voice_delivered", {"chunk_index": c_idx})
             return _sse_event("audio_chunk", payload)

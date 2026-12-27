@@ -460,7 +460,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, []);
 
   const stopVoicePlayback = useCallback(() => {
-    if (voiceLink.current) voiceLink.current.turn = "";
+    voiceLink.current?.mute();
     playVoiceGenRef.current += 1;
     playerRef.current.stop();
     setIsAiSpeaking(false);
@@ -972,7 +972,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             receivedAudioChunk = true;
             if (link && voiceLink.current === link && payload.turn === link.turn &&
                 !suppressOutput.current && !endingCallRef.current && typeof payload.audio === "string") {
-              playerRef.current.enqueuePCM(String(payload.text ?? ""), payload.audio);
+              link.acceptFrame(link.turn, String(payload.text ?? ""), payload.audio, payload.first === true);
             }
             return;
           }

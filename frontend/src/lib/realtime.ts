@@ -14,6 +14,19 @@ export class LiveVoice {
   capture = 0;
   channel = "";
   turn = "";
+  private firstPlayed = "";
+
+  mute() {
+    if (this.turn && this.ws?.readyState === WebSocket.OPEN) this.ws.send("mute:" + this.turn);
+    this.turn = "";
+  }
+
+  acceptFrame(turn: string, text: string, data: string, first: boolean) {
+    if (!turn || this.turn !== turn || this.closed) return;
+    if (first && this.firstPlayed === turn) return;
+    if (first) this.firstPlayed = turn;
+    this.onAudio(text, data);
+  }
   partial = "";
   onAudio: (text: string, data: string) => void;
 
@@ -31,7 +44,7 @@ export class LiveVoice {
           this.channel = event.channel;
           this.retries = 0;
         } else if (event.type === "mulaw" && event.turn === this.turn) {
-          this.onAudio(event.text, event.audio);
+          this.acceptFrame(event.turn, event.text, event.audio, event.first === true);
         } else if (event.type === "partial" && this.capturing) {
           this.partial = event.text;
         } else if (event.type === "final") {
@@ -85,7 +98,7 @@ export class LiveVoice {
         ws.close();
         this.waiting?.(null);
       };
-      const timer = window.setTimeout(cancel, 1800);
+      const timer = window.setTimeout(cancel, 2700);
       this.waiting = text => {
         clearTimeout(timer);
         signal.removeEventListener("abort", cancel);
