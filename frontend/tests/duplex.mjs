@@ -146,7 +146,7 @@ test("persistent stream uses a final once, never sends interim text or duplicate
   });
   await feed(800, .1);
   assert.deepEqual(events, ["duck", "cut"]);
-  await feed(500);
+  await feed(1100);
   assert.equal(starts, 1);
   assert.ok(writes > 30);
   assert.deepEqual(events.filter(Array.isArray), [["Wait, how much?", true, false]]);
@@ -190,8 +190,25 @@ test("a confirmed pause can send a capture reference but never the interim words
     early: id => { events.push(id); return true; },
   });
   await feed(1300, .1);
-  await feed(400);
+  await feed(600);
   finish("It costs thirty.");
   await feed(900);
   assert.deepEqual(events, [7, "restore"]);
+});
+
+test("introduction and clarification pauses do not split one pitch into two turns", async () => {
+  for (const intro of ["Hi, this is Priya from Rank Boost.", "Wait, let me clarify."]) {
+    let final = intro;
+    const { feed, events } = fixture([], {
+      playback: () => null,
+      stream: { start: () => true, write: () => {}, partial: intro, finish: async () => final },
+    });
+    await feed(1200, .1);
+    await feed(600);
+    assert.equal(events.length, 0);
+    final = intro + " The deposit is refundable.";
+    await feed(1300, .1);
+    await feed(1500);
+    assert.deepEqual(events.filter(Array.isArray), [[final, false, false]]);
+  }
 });

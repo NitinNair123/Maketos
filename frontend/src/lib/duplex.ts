@@ -31,6 +31,18 @@ export function takesFloor(text: string, playback: string | null) {
   return !words.includes(" ") || !(" " + clean(playback) + " ").includes(" " + words + " ");
 }
 
+// Brief pauses after introductions and requests for the floor are common.
+// Keep recognition incremental while delaying only the decision to reply.
+export function streamPause(text: string, pending: boolean) {
+  const words = clean(text);
+  if (/^(?:hi|hey|hello|good morning|good afternoon|good evening|this is|my name is|i am calling)\b/.test(words)
+      && words.split(" ").length <= 12 && !/[?？]$/.test(text)) return 950;
+  if (/^(?:wait|hold on|one second|just a moment|let me|actually|sorry|but)\b/.test(words)
+      && (words.split(" ").length <= 4 || /\b(?:clarify|explain|finish|add|say)$/.test(words))) return 850;
+  if (/[?？]$/.test(text) || /^(?:how|what|why|where|when|which|who|can you|could you|do you|is it)\b/.test(words)) return 255;
+  return pending ? 560 : 520;
+}
+
 // All timing uses samples, so slow rendering doesn't count as a pause.
 export class Duplex {
   private h: Hooks;
@@ -198,7 +210,8 @@ export class Duplex {
       }
       const cut = !this.interrupted && this.quiet < 150 && partial && this.h.cutIn(partial, this.age / 1000);
       const brief = this.age - this.quiet < 800;
-      if (this.quiet >= (brief ? 420 : 165) || cut) void this.check();
+      const continuing = streamPause(partial, true) >= 850;
+      if (this.quiet >= (continuing ? 680 : brief ? 420 : 165) || cut) void this.check();
       return;
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
@@ -210,7 +223,7 @@ export class Duplex {
       // Confirm the endpoint while the final travels back. Never submit partial words.
       const stream = this.h.stream;
       if (this.streaming && stream?.capture && !this.prefix && this.version === this.sentVersion &&
-          this.quiet >= 330 && this.age - this.quiet >= 950 &&
+          this.quiet >= streamPause(stream.partial, true) && this.age - this.quiet >= 950 &&
           (this.playback === null || this.interrupted) &&
           (stream.partial.trim().split(/\s+/).length >= 3 || this.interrupted) &&
           this.h.pause(stream.partial) <= 1100 && !/co[ -]?work/i.test(stream.partial) &&
@@ -229,7 +242,7 @@ export class Duplex {
     }
     if (this.checked === this.version) {
       const pause = this.h.pause(this.text);
-      if (this.quiet >= (this.fastFinal && pause <= 1100 ? 390 : pause)) this.finish();
+      if (this.quiet >= (this.fastFinal && pause <= 1100 ? streamPause(this.text, false) : pause)) this.finish();
       return;
     }
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;
