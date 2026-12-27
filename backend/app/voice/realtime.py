@@ -66,7 +66,7 @@ class VoiceChannel:
         if self.output:
             await self.output.close()
 
-    async def speak(self, turn, text, voice, emotion):
+    async def speak(self, turn, text, voice, emotion, deliver=None):
         # One writer preserves sentence order. Never replay a partially delivered sentence.
         async with self.lock:
             if self.closed or turn in self.disabled:
@@ -75,7 +75,7 @@ class VoiceChannel:
             first = None
             try:
                 async with asyncio.timeout(9):
-                    if self.output is None:
+                    if self.output is None or self.output.close_code is not None:
                         self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
                                                           send_completion_event="true")
                     lang = voice.language_code or "hi-IN"
@@ -93,7 +93,11 @@ class VoiceChannel:
                         if msg["type"] == "event" and data.get("event_type") == "final":
                             break
                         if msg["type"] == "audio" and data.get("audio"):
-                            await self.browser.send_json(dict(type="mulaw", turn=turn, text=text, audio=data["audio"]))
+                            frame = dict(type="mulaw", turn=turn, text=text, audio=data["audio"])
+                            if deliver:
+                                await deliver(frame)
+                            else:
+                                await self.browser.send_json(frame)
                             if first is None:
                                 first = int(1000 * (time.monotonic() - start))
             except Exception as exc:
@@ -116,9 +120,11 @@ async def listen(browser, language, channel, authorize, completed):
     active = None
     ending = False
     started = size = 0
+    interrupted = False
+    warmed = ""
 
     async def upload():
-        nonlocal active, ending, started, size
+        nonlocal active, ending, started, size, interrupted, warmed
         while True:
             msg = await asyncio.wait_for(browser.receive(), timeout=90)
             if msg["type"] == "websocket.disconnect":
@@ -134,15 +140,17 @@ async def listen(browser, language, channel, authorize, completed):
                 await authorize()
                 active = (secrets.token_hex(12), channel.begin())
                 started, size = time.monotonic(), 0
+                interrupted, warmed = False, ""
                 await provider.send('{"event":"speech_start"}')
-            elif msg.get("text") == "end" and active and not ending and size:
+            elif msg.get("text") in ("end", "end-interrupt") and active and not ending and size:
                 ending = True
+                interrupted = msg["text"] == "end-interrupt"
                 await provider.send('{"event":"speech_end"}')
             else:
                 raise ValueError("Unexpected capture event")
 
     async def download():
-        nonlocal active, ending
+        nonlocal active, ending, warmed
         async for raw in provider:
             msg = json.loads(raw)
             event = msg.get("event")
@@ -158,8 +166,13 @@ async def listen(browser, language, channel, authorize, completed):
                     active, ending = None, False
                     future.set_result(text)
                 await browser.send_json(dict(type="final" if final else "partial", text=text))
-                if final and text:
-                    await completed(text, key)
+                # At most one provisional LLM draft, and only after an explicit
+                # end marker. The exact final is still required for playback.
+                if not final and ending and not warmed and len(text.split()) >= 4:
+                    warmed = text
+                    await completed(text, key, interrupted, False, True)
+                elif final and text:
+                    await completed(text, key, interrupted, True, not warmed)
 
     warm = asyncio.create_task(channel.warm())
     tasks = [asyncio.create_task(upload()), asyncio.create_task(download())]

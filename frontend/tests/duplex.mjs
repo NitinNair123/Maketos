@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Duplex, takesFloor } from "../src/lib/duplex.ts";
+import { Duplex, takesFloor, streamPause } from "../src/lib/duplex.ts";
 
 function fixture(words, options = {}) {
   const events = [];
@@ -211,4 +211,10 @@ test("introduction and clarification pauses do not split one pitch into two turn
     await feed(1500);
     assert.deepEqual(events.filter(Array.isArray), [[final, false, false]]);
   }
+});
+
+test("price corrections can finish quickly but a request to speak is held", () => {
+  assert.ok(streamPause("Wait, that's not the price.", true) <= 250);
+  assert.ok(streamPause("Wait, let me clarify.", true) >= 800);
+  assert.ok(streamPause("Wait, that's not the", true) > 250);
 });

@@ -73,10 +73,10 @@ export class LiveVoice {
     if (!this.capturing || this.waiting) return;
     if ((this.ws?.bufferedAmount ?? 0) > 64000) { this.ws?.close(); return; }
     this.frames.push(frame);
-    if (this.frames.length * frame.length >= this.rate * .06) this.flush();
+    if (this.frames.length * frame.length >= this.rate * .04) this.flush();
   }
 
-  async finish(signal: AbortSignal): Promise<string | null> {
+  async finish(signal: AbortSignal, interrupted = false): Promise<string | null> {
     if (!this.capturing || this.ws?.readyState !== WebSocket.OPEN) return null;
     this.flush();
     const ws = this.ws;
@@ -93,7 +93,7 @@ export class LiveVoice {
         resolve(text);
       };
       signal.addEventListener("abort", cancel, { once: true });
-      ws.send("end");
+      ws.send(interrupted ? "end-interrupt" : "end");
     });
   }
 

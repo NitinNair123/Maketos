@@ -900,7 +900,7 @@ async def speculate_conversation_turn(
     return await _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause)
 
 
-async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause):
+async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False):
     if is_micro_pause and len(rolling.split()) >= 4 and not is_cowork_wake_command(rolling):
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -916,7 +916,7 @@ async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, 
             state=world_state.model_copy(deep=True),
             conversation_history=history,
             rep_transcript=rolling,
-            interrupted_customer=False,
+            interrupted_customer=interrupted,
             relationship_memory=rel_memory,
             competitor_names=_collect_competitor_names(product_row, world_state),
         )
@@ -928,6 +928,8 @@ async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, 
             sync_signals=spec_signals,
             system_prompt=system_prompt,
             recent_msgs=recent_msgs,
+            interrupted=interrupted,
+            history_size=len(history),
         )
         return {
             "status": "prewarming",
@@ -966,16 +968,17 @@ async def live_voice(socket: WebSocket, session_id: str):
             state = CustomerWorldState.model_validate(customer.world_state_json)
             return user.id, get_language_spec(state.psych.language_style)
 
-    async def completed(text, utterance_id):
+    async def completed(text, utterance_id, interrupted, final, prepare):
         async with AsyncSessionLocal() as db:
             user = await get_current_user(request, db)
             call = await _get_owned_session(db, session_id, user)
-            await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user.id)
-            await db.commit()
-            if call.status != "completed" and len(text.split()) >= 4:
+            if final:
+                await log_credit_usage(db, "sarvam", "stt_requests", 1, session_id, user_id=user.id)
+                await db.commit()
+            if prepare and call.status != "completed" and len(text.split()) >= 4:
                 customer = await db.get(Customer, call.customer_id)
                 state = CustomerWorldState.model_validate(customer.world_state_json)
-                await _prewarm(db, session_id, call, customer, state, text, utterance_id, True)
+                await _prewarm(db, session_id, call, customer, state, text, utterance_id, True, interrupted)
 
     try:
         uid, language = await authorize()
@@ -1003,6 +1006,7 @@ async def process_conversation_turn_stream(
     voice_channel: str | None = Form(default=None, max_length=64),
     voice_turn: str | None = Form(default=None, max_length=64),
     voice_capture: int | None = Form(default=None, ge=1),
+    inline_voice: bool = Form(default=False),
     utterance_id: str | None = Form(default=None),
     interrupted_customer: bool = Form(default=False),
     customer_interrupted_trainee: bool = Form(default=False),
@@ -1172,11 +1176,12 @@ async def process_conversation_turn_stream(
     # Check if we have a matching pre-warmed speculative LLM stream (unless barge-in or RAG doc is active!)
     matched_slot = (
         None
-        if (interrupted_customer or customer_interrupted_trainee or rag_context)
-        else speculator.claim_matching_slot(session_id, rep_text, utterance_id=utterance_id)
+        if (customer_interrupted_trainee or rag_context)
+        else speculator.claim_matching_slot(session_id, rep_text, utterance_id=utterance_id,
+                                            interrupted=interrupted_customer, history_size=len(history))
     )
     speculative_hit = matched_slot is not None
-    if interrupted_customer or customer_interrupted_trainee or rag_context:
+    if customer_interrupted_trainee or rag_context:
         speculator.clear_session(session_id)
 
     if matched_slot is not None:
@@ -1195,6 +1200,14 @@ async def process_conversation_turn_stream(
             shared_document_context=rag_context,
             competitor_names=competitor_names,
         )
+
+    # Deliver speech alongside text on the turn response. The independent
+    # producer prevents waiting for another LLM token before flushing audio.
+    inline = inline_voice is True and bool(voice_channel and voice_turn)
+    events = asyncio.Queue(maxsize=32)
+
+    async def emit_audio(frame):
+        await events.put(_sse_event("voice_frame", frame))
 
     async def event_generator():
         turn_start = time.perf_counter()
@@ -1230,7 +1243,7 @@ async def process_conversation_turn_stream(
         channel = realtime.channels.get((user_id_str, session_id, voice_channel)) if voice_channel and voice_turn else None
 
         async def stream_voice(text, voice, emotion):
-            return await channel.speak(voice_turn, text, voice, emotion)
+            return await channel.speak(voice_turn, text, voice, emotion, emit_audio if inline else None)
 
         async def _synth_chunk(c_idx: int, safe_chunk: str):
             nonlocal ttfa_ms, total_tts_ms, voice_provider_used, chunk_user_offset, chunk_provider_offset
@@ -1540,8 +1553,36 @@ async def process_conversation_turn_stream(
             },
         )
 
+    async def interleaved():
+        async def produce():
+            async for event in event_generator():
+                await events.put(event)
+            await events.put(None)
+
+        producer = asyncio.create_task(produce())
+        try:
+            while True:
+                if producer.done() and events.empty():
+                    await producer
+                    break
+                read = asyncio.create_task(events.get())
+                try:
+                    await asyncio.wait((read, producer), return_when=asyncio.FIRST_COMPLETED)
+                    if producer.done():
+                        await producer
+                    event = await read
+                finally:
+                    if not read.done():
+                        read.cancel()
+                if event is None:
+                    break
+                yield event
+        finally:
+            producer.cancel()
+            await asyncio.gather(producer, return_exceptions=True)
+
     return StreamingResponse(
-        event_generator(),
+        interleaved() if inline else event_generator(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

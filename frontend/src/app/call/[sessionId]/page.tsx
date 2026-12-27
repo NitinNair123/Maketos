@@ -748,6 +748,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         if (link?.channel) {
           form.append("voice_channel", link.channel);
           form.append("voice_turn", voiceTurn);
+          form.append("inline_voice", "true");
         }
         if (opts.transcript) form.append("transcript", opts.transcript);
         if (capture) form.append("voice_capture", String(capture));
@@ -967,6 +968,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             return;
           }
 
+          if (eventName === "voice_frame") {
+            receivedAudioChunk = true;
+            if (link && voiceLink.current === link && payload.turn === link.turn &&
+                !suppressOutput.current && !endingCallRef.current && typeof payload.audio === "string") {
+              playerRef.current.enqueuePCM(String(payload.text ?? ""), payload.audio);
+            }
+            return;
+          }
           if (eventName === "voice_delivered") {
             receivedAudioChunk = true;
             return;

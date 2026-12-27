@@ -48,6 +48,8 @@ class SpeculativeSlot:
     created_at: float
     updated_state: CustomerWorldState
     sync_signals: SyncTurnSignals
+    interrupted: bool = False
+    history_size: int | None = None
     tokens: list[tuple[str, str]] = field(default_factory=list)
     done: bool = False
     error: Exception | None = None
@@ -133,6 +135,8 @@ class SpeculatorRegistry:
         sync_signals: SyncTurnSignals,
         system_prompt: str,
         recent_msgs: list[dict[str, str]],
+        interrupted: bool = False,
+        history_size: int | None = None,
     ) -> SpeculativeSlot:
         self._prune_expired()
         skey = (self._loop_id(), session_id)
@@ -148,6 +152,8 @@ class SpeculatorRegistry:
             created_at=time.monotonic(),
             updated_state=updated_state.model_copy(deep=True),
             sync_signals=sync_signals,
+            interrupted=interrupted,
+            history_size=history_size,
         )
 
         async def _runner() -> None:
@@ -179,6 +185,8 @@ class SpeculatorRegistry:
         session_id: str,
         final_transcript: str,
         utterance_id: str | None = None,
+        interrupted: bool = False,
+        history_size: int | None = None,
     ) -> SpeculativeSlot | None:
         self._prune_expired()
         skey = (self._loop_id(), session_id)
@@ -188,7 +196,9 @@ class SpeculatorRegistry:
 
         final_norm = normalize_transcript(final_transcript)
         same_utt = bool(utterance_id and slot.utterance_id == utterance_id)
-        if transcripts_match(slot.normalized_transcript, final_norm, same_utterance=same_utt) and slot.error is None:
+        if (slot.interrupted == interrupted and slot.error is None
+                and (slot.history_size is None or slot.history_size == history_size)
+                and transcripts_match(slot.normalized_transcript, final_norm, same_utterance=same_utt)):
             return slot
 
         # Miss: user changed sentence — cancel stale speculation cleanly!

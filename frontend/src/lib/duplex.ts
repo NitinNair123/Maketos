@@ -2,7 +2,7 @@ type Hooks = {
   stream?: {
     start(frames: Float32Array[]): boolean;
     write(frame: Float32Array): void;
-    finish(signal: AbortSignal): Promise<string | null>;
+    finish(signal: AbortSignal, interrupted?: boolean): Promise<string | null>;
     partial: string;
     capture?: number;
   };
@@ -37,9 +37,11 @@ export function streamPause(text: string, pending: boolean) {
   const words = clean(text);
   if (/^(?:hi|hey|hello|good morning|good afternoon|good evening|this is|my name is|i am calling)\b/.test(words)
       && words.split(" ").length <= 12 && !/[?？]$/.test(text)) return 950;
+  if (/^(?:wait|no|but|actually)\b.*\b(?:not|isn t|is|was|costs?)\b.+\S$/u.test(words)
+      && words.split(" ").length >= 5 && !/\b(?:the|a|an|to|for|of|is|not)$/.test(words)) return 250;
   if (/^(?:wait|hold on|one second|just a moment|let me|actually|sorry|but)\b/.test(words)
       && (words.split(" ").length <= 4 || /\b(?:clarify|explain|finish|add|say)$/.test(words))) return 850;
-  if (/[?？]$/.test(text) || /^(?:how|what|why|where|when|which|who|can you|could you|do you|is it)\b/.test(words)) return 255;
+  if (/[?？]$/.test(text) || /^(?:how|what|why|where|when|which|who|can you|could you|do you|is it)\b/.test(words)) return 205;
   return pending ? 560 : 520;
 }
 
@@ -112,7 +114,7 @@ export class Duplex {
     this.sentVersion = version;
     this.lastCheck = this.age;
     try {
-      const streamed = this.streaming ? await this.h.stream?.finish(request.signal) : null;
+      const streamed = this.streaming ? await this.h.stream?.finish(request.signal, this.interrupted) : null;
       if (epoch !== this.epoch || request.signal.aborted) return;
       this.streaming = false;
       this.fastFinal = !!streamed;
@@ -210,8 +212,12 @@ export class Duplex {
       }
       const cut = !this.interrupted && this.quiet < 150 && partial && this.h.cutIn(partial, this.age / 1000);
       const brief = this.age - this.quiet < 800;
-      const continuing = streamPause(partial, true) >= 850;
-      if (this.quiet >= (continuing ? 680 : brief ? 420 : 165) || cut) void this.check();
+      // A delayed "Wait" partial should not stall endpointing after a longer
+      // phrase. Recognition may finalize early, but the turn still waits below.
+      const onsetOnly = /^(wait|hold on|no)$/i.test(clean(partial)) && this.age - this.quiet > 1200;
+      const continuing = !onsetOnly && streamPause(partial, true) >= 850;
+      const fast = streamPause(partial, true) <= 250 || this.interrupted;
+      if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 110 : 165) || cut) void this.check();
       return;
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
