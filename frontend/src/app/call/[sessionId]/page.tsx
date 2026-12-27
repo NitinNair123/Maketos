@@ -471,6 +471,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       useBrowserFallback?: boolean;
       languageCode?: string;
     }) => {
+      if (endingCallRef.current) return;
       const myGen = ++playVoiceGenRef.current;
       setIsAiSpeaking(true);
       try {
@@ -699,7 +700,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       customerInterruptedTrainee?: boolean;
       utteranceId?: string | null;
     }): Promise<boolean> => {
-      if (processingTurnRef.current || callEnded) return false;
+      if (endingCallRef.current || processingTurnRef.current || callEnded) return false;
 
       // Hands-free "Hey Cowork, ..." interception for Browser STT & typed text (zero buyer turn burned!)
       if (opts.transcript && COWORK_WAKE_RE.test(opts.transcript)) {
@@ -1659,7 +1660,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   };
 
   useEffect(() => {
-    if (!autoListenActive || sttCaptureMode !== "server_audio" || micMode !== "auto" ||
+    if (endingCall || !autoListenActive || sttCaptureMode !== "server_audio" || micMode !== "auto" ||
         callEnded || loadingSession || coworkListening || isRecording) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -1708,16 +1709,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           suppressOutput.current = true;
           stopVoicePlayback();
         },
-        recognize: async frames => {
+        hold: () => player.holdOverlap(),
+        recognize: async (frames, prewarm) => {
           const response = await speculateTurn(sessionId, {
-            utterance_id: crypto.randomUUID(), is_micro_pause: false, replace_rolling: true,
+            utterance_id: crypto.randomUUID(), is_micro_pause: prewarm && !processingTurnRef.current, replace_rolling: true,
             audio_file: encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)),
             signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
           });
           if (!response) throw new Error("Transcription unavailable");
           return response.rolling_transcript;
         },
-        pause: text => endPauseMs(text, 1100),
+        pause: text => Math.min(endPauseMs(text, 850), /[?!।]$/.test(text) ? 650 : 1950),
         cutIn: (text, elapsed) => {
           const actions = duplexActions.current;
           return actions.allowCustomerInterrupts && !processingTurnRef.current && !player.isPlaying() &&
@@ -1746,7 +1748,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     };
     void start().catch(failed);
     return stop;
-  }, [autoListenActive, sttCaptureMode, micMode, callEnded, loadingSession, coworkListening, isRecording, sessionId, stopVoicePlayback]);
+  }, [endingCall, autoListenActive, sttCaptureMode, micMode, callEnded, loadingSession, coworkListening, isRecording, sessionId, stopVoicePlayback]);
 
   // Browser recognition owns its microphone and cannot guarantee echo cancellation.
   useEffect(() => {
@@ -1842,9 +1844,18 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     endingCallRef.current = true;
     setEndingCall(true);
     setErrorBanner(null);
-    stopMicCapture();
+    suppressOutput.current = true;
+    autoListenActiveRef.current = false;
+    setAutoListenActive(false);
+    ringbackHandleRef.current?.cancel();
+    stopMicCapture(true);
     stopVoicePlayback();
     try {
+      // Let an in-flight turn commit before the debrief reads the transcript.
+      const deadline = Date.now() + 12000;
+      while (processingTurnRef.current && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
       await endSession(sessionId);
       router.push(`/debrief/${sessionId}`);
     } catch (err) {
@@ -2712,7 +2723,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 ) : (
                   <button
                     type="button"
-                    disabled={callEnded || loadingSession || coworkListening}
+                    disabled={endingCall || callEnded || loadingSession || coworkListening}
                     onClick={toggleAuto}
                     className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
                       autoListenActive

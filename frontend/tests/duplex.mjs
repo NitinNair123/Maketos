@@ -43,7 +43,7 @@ test("ignore transient noise, resume after acknowledgment, interrupt once with f
   assert.deepEqual(events, ["duck", "restore"]);
   await feed(1200, .1);
   await feed(1200);
-  assert.deepEqual(events.slice(2), ["duck", "restore", "cut", "restore", ["wait a minute", true, false]]);
+  assert.deepEqual(events.slice(2), ["duck", "cut", "restore", ["wait a minute", true, false]]);
 });
 
 test("continuation replaces partial recognition without a duplicate turn", async () => {
@@ -84,4 +84,31 @@ test("speech arriving during a buyer cut-in is preserved", async () => {
   release("my initial pitch");
   await feed(1200);
   assert.deepEqual(events.filter(Array.isArray), [["my initial pitch", false, true], ["my next point", false, false]]);
+});
+
+test("sustained overlap pauses once while waiting for STT and resumes for an acknowledgment", async () => {
+  let release;
+  const { feed, events } = fixture([], {
+    hold: () => events.push("hold"),
+    recognize: () => new Promise(resolve => { release = resolve; }),
+  });
+  await feed(660, .1);
+  await feed(500);
+  assert.deepEqual(events, ["duck", "hold"]);
+  release("okay");
+  await feed(1000);
+  assert.deepEqual(events, ["duck", "hold", "restore"]);
+});
+
+test("short mid-sentence pause avoids an extra transcription", async () => {
+  const probes = [];
+  const { feed } = fixture([], {
+    playback: () => null,
+    recognize: async (_, prewarm) => { probes.push(prewarm); return "what is your budget?"; },
+  });
+  await feed(400, .1);
+  await feed(320);
+  await feed(900, .1);
+  await feed(1200);
+  assert.deepEqual(probes, [true]);
 });

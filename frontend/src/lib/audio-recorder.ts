@@ -26,9 +26,22 @@ interface PreparedAudioChunk {
 export class AudioPlayerQueue {
   private reduced = false;
   playingText = "";
+  private held: HTMLAudioElement | null = null;
+
+  holdOverlap() {
+    if (!this.reduced || !this.currentAudio || this.currentAudio.paused) return;
+    this.held = this.currentAudio;
+    this.held.pause();
+  }
 
   duck(reduced: boolean) {
     this.reduced = reduced;
+    if (!reduced) {
+      const held = this.held;
+      this.held = null;
+      if (held && held === this.currentAudio) void held.play().catch(() => held.onerror?.(new Event("error")));
+      if (!this.draining && this.queue.length) void this.drainQueue();
+    }
     if (this.currentAudio) this.currentAudio.volume = reduced ? 0.25 : 1;
     if (this.currentUtterance && typeof window !== "undefined") {
       if (reduced) window.speechSynthesis.pause();
@@ -106,6 +119,9 @@ export class AudioPlayerQueue {
   }
 
   stop(): void {
+    if (this.reduced && this.currentUtterance) window.speechSynthesis.resume();
+    this.held = null;
+    this.reduced = false;
     this.playbackGeneration += 1;
     for (const item of this.queue) {
       if (item.audio) {
@@ -160,7 +176,7 @@ export class AudioPlayerQueue {
   enqueueChunk(opts: VoiceChunkOpts): void {
     if (!opts.audioBase64 && !opts.text.trim()) return;
     this.queue.push(this.prepareChunk(opts));
-    if (!this.draining) {
+    if (!this.draining && !this.reduced) {
       void this.drainQueue();
     }
   }
@@ -171,7 +187,7 @@ export class AudioPlayerQueue {
     this.draining = true;
     this.notifySpeaking(true);
     try {
-      while (this.queue.length > 0 && this.playbackGeneration === drainGen) {
+      while (!this.reduced && this.queue.length > 0 && this.playbackGeneration === drainGen) {
         const nextChunk = this.queue.shift();
         if (!nextChunk) break;
         await this.playSingle(nextChunk, drainGen);
