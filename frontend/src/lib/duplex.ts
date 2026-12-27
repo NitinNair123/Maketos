@@ -150,7 +150,7 @@ export class Duplex {
         this.shortReleased = false;
         this.h.duck(true);
       }
-      if (!this.held && this.version * ms >= 360) {
+      if (!this.held && (this.version * ms >= 360 || (this.age >= 500 && voiced && this.version * ms >= 200))) {
         this.held = true;
         this.h.hold?.();
       }
@@ -181,7 +181,7 @@ export class Duplex {
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;
     const longPitch = this.age >= 8000 && this.age - this.lastCheck >= 5000;
     const overlap = this.playback !== null && !this.interrupted;
-    const pause = overlap ? 220 : 460;
+    const pause = overlap ? 220 : this.interrupted ? 550 : 460;
     if (probe || longPitch || (this.quiet >= pause && this.age - this.lastCheck >= 500)) void this.check();
   }
 }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioPlayerQueue, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { Duplex } from "@/lib/duplex";
-import { connectInput } from "@/lib/voice-input";
+import { connectInput, prepareInput } from "@/lib/voice-input";
 import { endPauseMs } from "@/lib/turn-taking";
 
 export default function VoiceCheck() {
@@ -62,7 +62,8 @@ export default function VoiceCheck() {
     };
     try {
       await ctx.resume();
-      await connectInput(ctx, bus.stream, duplex, fail);
+      await prepareInput(ctx);
+      connectInput(ctx, bus.stream, duplex, fail);
       // A silent WAV runs through the same HTML audio queue as streamed speech.
       const wav = encodeWav16BitMono(new Float32Array(16000 * 8));
       const bytes = new Uint8Array(await wav.arrayBuffer());

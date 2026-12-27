@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Duplex } from "@/lib/duplex";
-import { connectInput } from "@/lib/voice-input";
+import { connectInput, prepareInput } from "@/lib/voice-input";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
 import { useRouter } from "next/navigation";
@@ -1654,6 +1654,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   const toggleAuto = () => {
     const enabled = !autoListenActiveRef.current;
+    if (enabled) setDuplexStatus("Starting");
     autoListenActiveRef.current = enabled;
     setAutoListenActive(enabled);
     if (!enabled && isRecordingRef.current) stopMicCapture(true);
@@ -1695,7 +1696,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setDuplexStatus("Starting");
       setErrorBanner(null);
       const ctx = context = new AudioContext();
-      await ctx.resume();
+      // Connect immediately on mic permission, even on a cold worklet cache.
+      await Promise.all([ctx.resume(), prepareInput(ctx)]);
       if (signal.aborted) return;
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
@@ -1743,7 +1745,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         status: setDuplexStatus,
         error: () => setErrorBanner("Couldn’t transcribe that. Please repeat or switch to Tap mode."),
       });
-      await connectInput(ctx, stream, duplex, failed);
+      connectInput(ctx, stream, duplex, failed);
       if (!signal.aborted) setDuplexStatus("Listening");
     };
     void start().catch(failed);
