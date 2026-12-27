@@ -36,8 +36,15 @@ class VoiceChannel:
         self.muted_turn = ""
         self.capture_id = 0
         self.final = None
+        self.prefix = ""
 
-    def begin(self):
+    def begin(self, resume=False):
+        if resume:
+            if not self.final or not self.final.done():
+                raise ValueError("No unclaimed final to continue")
+            self.prefix = self.final.result()
+        else:
+            self.prefix = ""
         self.capture_id += 1
         self.final = asyncio.get_running_loop().create_future()
         return self.final
@@ -145,9 +152,9 @@ async def listen(browser, language, channel, authorize, completed):
                 await provider.send(json.dumps(dict(event="audio_input", audio=base64.b64encode(raw).decode())))
             elif (msg.get("text") or "").startswith("mute:") and len(msg["text"]) <= 69:
                 channel.muted_turn = msg["text"][5:]
-            elif msg.get("text") == "start" and not active:
+            elif msg.get("text") in ("start", "resume") and not active:
                 await authorize()
-                active = (secrets.token_hex(12), channel.begin())
+                active = (secrets.token_hex(12), channel.begin(msg["text"] == "resume"))
                 started, size = time.monotonic(), 0
                 interrupted, warmed = False, ""
                 await provider.send('{"event":"speech_start"}')
@@ -170,18 +177,19 @@ async def listen(browser, language, channel, authorize, completed):
             elif active and event in ("transcript.partial", "transcript.final"):
                 final = event == "transcript.final"
                 text = msg.get("text", "").strip()
+                combined = (channel.prefix + " " + text).strip() if text else ""
                 key, future = active
                 if final:
                     active, ending = None, False
-                    future.set_result(text)
+                    future.set_result(combined)
                 await browser.send_json(dict(type="final" if final else "partial", text=text, capture=channel.capture_id))
                 # At most one provisional LLM draft, and only after an explicit
                 # end marker. The exact final is still required for playback.
                 if not final and ending and not warmed and len(text.split()) >= 4:
                     warmed = text
-                    await completed(text, key, interrupted, False, True)
+                    await completed(combined, key, interrupted, False, True)
                 elif final and text:
-                    await completed(text, key, interrupted, True, not warmed)
+                    await completed(combined, key, interrupted, True, not warmed)
 
     warm = asyncio.create_task(channel.warm())
     tasks = [asyncio.create_task(upload()), asyncio.create_task(download())]

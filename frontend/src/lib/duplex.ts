@@ -1,6 +1,6 @@
 type Hooks = {
   stream?: {
-    start(frames: Float32Array[]): boolean;
+    start(frames: Float32Array[], resume?: boolean): boolean;
     write(frame: Float32Array): void;
     finish(signal: AbortSignal, interrupted?: boolean): Promise<string | null>;
     partial: string;
@@ -181,8 +181,8 @@ export class Duplex {
     // If speech resumed while a final was in flight, stream only the continuation.
     // Keep all PCM until commit in case the socket fails and we need one WAV.
     if (this.fastFinal && !this.pending && !this.streaming && (voiced || this.checked !== this.version)) {
-      this.prefix = this.text;
-      this.streaming = this.h.stream?.start(this.audio.slice(this.sentBoundary)) ?? false;
+      this.prefix = takesFloor(this.text, this.playback) ? this.text : "";
+      this.streaming = this.h.stream?.start(this.audio.slice(this.sentBoundary), !!this.prefix) ?? false;
       this.fastFinal = false;
     }
     this.quiet = voiced ? 0 : this.quiet + ms;
@@ -231,12 +231,19 @@ export class Duplex {
     if (this.pending) {
       // Confirm the endpoint while the final travels back. Never submit partial words.
       const stream = this.h.stream;
-      if (this.streaming && stream?.capture && !this.prefix && this.version === this.sentVersion &&
-          this.quiet >= streamPause(stream.partial, true) && this.age - this.quiet >= 950 &&
+      const partial = stream?.partial || "";
+      const spokenMs = this.age - this.quiet;
+      const correction = this.interrupted && spokenMs >= 1400 &&
+        /\b(not|never|wrong|incorrect|isn.t|don.t|didn.t)\b/i.test(partial) && !/\b(let me|clarify|explain)\b/i.test(partial);
+      const pause = streamPause(partial, true);
+      const threshold = correction ? 205 :
+        (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? 205 : pause);
+      if (this.streaming && stream?.capture && this.version === this.sentVersion &&
+          this.quiet >= threshold && spokenMs >= 950 &&
           (this.playback === null || this.interrupted) &&
           (stream.partial.trim().split(/\s+/).length >= 3 || this.interrupted ||
             /^(how much|how many|what is|what are|can you|do you)\b/i.test(stream.partial)) &&
-          this.h.pause(stream.partial) <= 1100 && !/co[ -]?work/i.test(stream.partial) &&
+          (correction || this.h.pause(partial) <= 1100) && !/co[ -]?work/i.test(this.prefix + " " + partial) &&
           this.h.early?.(stream.capture, this.audio.slice(), this.interrupted)) {
         this.pending = undefined; // let recognition complete on the same socket
         this.reset();

@@ -71,12 +71,13 @@ export class LiveVoice {
     this.capturing = false;
   }
 
-  start(frames: Float32Array[]) {
+  start(frames: Float32Array[], resume = false) {
     if (!this.channel || this.ws?.readyState !== WebSocket.OPEN || this.waiting || this.capturing) return false;
+    if (resume && !this.capture) return false;
     this.partial = "";
     this.capturing = true;
     this.capture++;
-    this.ws.send("start");
+    this.ws.send(resume ? "resume" : "start");
     this.frames = frames.slice();
     this.flush();
     return true;
