@@ -506,13 +506,13 @@ def _compute_sarvam_stack_used(
     dictate_active = any(
         p == "sarvam" and u == "dictate_requests" and n > 0 for p, u, n in ledger
     )
-    voice_agents_active = bool((settings.sarvam_voice_agent_id or "").strip()) or any(
-        p == "sarvam" and u == "voice_agent_events" and n > 0 for p, u, n in ledger
+    voice_agents_active = any(
+        p == "sarvam" and u == "voice_agent_dispatch" and n > 0 for p, u, n in ledger
     )
     content_studio_active = any(
         p == "sarvam" and u == "content_studio_ops" and n > 0 for p, u, n in ledger
     )
-    cowork_active = bool((settings.sarvam_cowork_mcp_secret or "").strip()) or any(
+    cowork_active = any(
         p == "sarvam" and u == "cowork_mcp_calls" and n > 0 for p, u, n in ledger
     )
 

@@ -73,14 +73,14 @@ export default function LoginPage() {
               Sign in to <span className="text-gradient-animated">PitchCraft</span>
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-sky-100/80">
-              3D Voice AI Sales Simulator powered by 11 Sarvam AI products across 10 Indian languages + Hinglish &amp; English.
+              3D Voice AI Sales Simulator with Sarvam AI across 10 Indian languages + Hinglish &amp; English.
             </p>
           </div>
 
           <div className="glass-panel rounded-2xl p-4 text-left">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-sky-200">
-                Sarvam AI Stack · 11 Active
+                Sarvam AI Stack · 11 Integrations
               </span>
               <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
                 v2.4

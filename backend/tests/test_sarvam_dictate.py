@@ -56,7 +56,7 @@ async def test_dictate_post_call_note_mocked_and_fallback():
         patch.object(settings, "sarvam_api_key", "sk_test_mock"),
         patch("app.engines.dictate_engine.get_shared_http_client", return_value=mock_client),
     ):
-        res = await dictate_post_call_note(wav, "note.wav", language_code="hinglish", vocabulary=["RankBoost Live"])
+        res = await dictate_post_call_note(wav, "note.wav", language_code="hinglish", vocabulary=["RankBoost Live"], context="Sales note")
         assert res["provider"] == "sarvam_dictate"
         assert "14-day refund sheet" in res["formatted_text"]
         assert res["raw_transcript"].startswith("uh follow up")
@@ -66,6 +66,9 @@ async def test_dictate_post_call_note_mocked_and_fallback():
         assert call_kwargs["headers"]["api-subscription-key"] == "sk_test_mock"
         assert call_kwargs["data"]["language_code"] == "hi-IN"
         assert call_kwargs["data"]["mode"] == "codemix"
+        import json
+        assert json.loads(call_kwargs["data"]["vocabulary"]) == [{"word": "RankBoost Live"}]
+        assert json.loads(call_kwargs["data"]["context"]) == {"reference": "Sales note"}
 
 
 @pytest.mark.asyncio

@@ -63,6 +63,7 @@ async def upload_cloned_voice(
     audio_file: UploadFile = File(...),
     name: str = Form(...),
     description: str = Form(default=""),
+    language: str = Form(default="en-IN", max_length=12),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -80,16 +81,18 @@ async def upload_cloned_voice(
         filename=audio_file.filename or "voice_sample.wav",
         name=clean_name,
         description=(description or "").strip(),
+        language=language.strip(),
     )
-    await log_credit_usage(
-        db=db,
-        provider="sarvam",
-        unit_type="content_studio_ops",
-        units_used=1,
-        session_id=None,
-        user_id=current_user.id,
-    )
-    await db.commit()
+    if result.get("ok"):
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="content_studio_ops",
+            units_used=1,
+            session_id=None,
+            user_id=current_user.id,
+        )
+        await db.commit()
     return {**result, "provider": "sarvam_content_studio"}
 
 
@@ -102,15 +105,6 @@ async def preview_cloned_voice(
     """Preview a cloned voice; falls back to browser speech in silent_dev or when no API key is set."""
     api_key = (settings.sarvam_api_key or "").strip()
     if body.silent_dev or not api_key:
-        await log_credit_usage(
-            db=db,
-            provider="sarvam",
-            unit_type="content_studio_ops",
-            units_used=1,
-            session_id=None,
-            user_id=current_user.id,
-        )
-        await db.commit()
         return {
             "audio_base64": None,
             "audio_mime_type": "audio/wav",
@@ -126,15 +120,16 @@ async def preview_cloned_voice(
         voice_id=body.voice_id,
         language_code=body.language_code,
     )
-    await log_credit_usage(
-        db=db,
-        provider="sarvam",
-        unit_type="content_studio_ops",
-        units_used=1,
-        session_id=None,
-        user_id=current_user.id,
-    )
-    await db.commit()
+    if audio_b64:
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="content_studio_ops",
+            units_used=1,
+            session_id=None,
+            user_id=current_user.id,
+        )
+        await db.commit()
     use_fallback = audio_b64 is None
     return {
         "audio_base64": audio_b64,
@@ -155,13 +150,14 @@ async def remove_cloned_voice(
 ) -> dict:
     """Delete a cloned voice from Sarvam Content Studio."""
     result = await delete_cloned_voice(voice_id)
-    await log_credit_usage(
-        db=db,
-        provider="sarvam",
-        unit_type="content_studio_ops",
-        units_used=1,
-        session_id=None,
-        user_id=current_user.id,
-    )
-    await db.commit()
+    if result.get("ok"):
+        await log_credit_usage(
+            db=db,
+            provider="sarvam",
+            unit_type="content_studio_ops",
+            units_used=1,
+            session_id=None,
+            user_id=current_user.id,
+        )
+        await db.commit()
     return {**result, "provider": "sarvam_content_studio"}

@@ -29,18 +29,15 @@ def _extract_markdown_from_results(payload: object) -> str:
         val = payload.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip()
-    pages = payload.get("pages")
-    if isinstance(pages, list):
-        parts: list[str] = []
-        for p in pages:
-            if isinstance(p, str) and p.strip():
-                parts.append(p.strip())
-            elif isinstance(p, dict):
-                txt = p.get("markdown") or p.get("text") or p.get("content") or ""
-                if isinstance(txt, str) and txt.strip():
-                    parts.append(txt.strip())
-        if parts:
-            return "\n\n".join(parts)
+    for key in ("documents", "pages", "blocks"):
+        parts = payload.get(key)
+        if isinstance(parts, list):
+            if key == "blocks":
+                parts = sorted(parts, key=lambda p: p.get("reading_order", 0) or 0 if isinstance(p, dict) else 0)
+            sections = [p.strip() if isinstance(p, str) else _extract_markdown_from_results(p) for p in parts]
+            text = ("\n" if key == "blocks" else "\n\n").join(filter(None, sections))
+            if text:
+                return text
     for nested_key in ("result", "results", "data", "output"):
         if nested_key in payload and payload[nested_key] is not None:
             inner = _extract_markdown_from_results(payload[nested_key])
@@ -54,11 +51,7 @@ def _local_text_fallback(file_bytes: bytes, filename: str) -> str:
     ext = Path(filename or "").suffix.lower()
     if ext in {".txt", ".md", ".csv", ".json"}:
         return file_bytes.decode("utf-8", errors="ignore").strip()
-    # Best-effort printable ASCII/UTF-8 extraction for binary PDFs when offline
-    decoded = file_bytes.decode("utf-8", errors="ignore")
-    cleaned = re.sub(r"[^\x09\x0a\x0d\x20-\x7e\u0900-\u0d7f₹]+", " ", decoded)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned[:4000]
+    return ""
 
 
 async def parse_document_with_sarvam(

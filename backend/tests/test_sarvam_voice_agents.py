@@ -92,13 +92,18 @@ async def test_samvaad_dispatch_blueprint_ready_and_mocked():
 
         fake_resp = httpx.Response(
             200,
-            json={"session_id": "samvaad_sess_1", "state": "initiated"},
-            request=httpx.Request("POST", "https://apps.sarvam.ai/api/agents/ag_123/sessions"),
+            json={"attempt_id": "attempt_1", "state": "initiated"},
+            request=httpx.Request("POST", "https://apps.sarvam.ai/api/scheduling/v1/orgs/org/workspaces/ws/outbounds"),
         )
         mock_client = AsyncMock()
         mock_client.post.return_value = fake_resp
         with (
-            patch.object(settings, "sarvam_api_key", "sk_test_mock"),
+            patch.object(settings, "sarvam_voice_agent_token", "test_token"),
+            patch.object(settings, "sarvam_voice_agent_org_id", "org"),
+            patch.object(settings, "sarvam_voice_agent_workspace_id", "ws"),
+            patch.object(settings, "sarvam_voice_agent_version", 1),
+            patch.object(settings, "sarvam_voice_agent_connection_id", "tel"),
+            patch.object(settings, "sarvam_voice_agent_phone", "+910000000000"),
             patch.object(settings, "sarvam_voice_agent_id", "ag_123"),
             patch("app.engines.samvaad_agent.get_shared_http_client", return_value=mock_client),
         ):
@@ -106,6 +111,11 @@ async def test_samvaad_dispatch_blueprint_ready_and_mocked():
             assert r2.status_code == 200
             assert r2.json()["status"] == "dispatched"
             assert r2.json()["agent_id"] == "ag_123"
+            args, kwargs = mock_client.post.call_args
+            assert args[0].endswith("/scheduling/v1/orgs/org/workspaces/ws/outbounds")
+            assert kwargs["headers"]["Authorization"] == "Bearer test_token"
+            assert kwargs["json"]["app_config"]["connection_config"]["connection_id"] == "tel"
+            assert kwargs["json"]["user_config"]["user_phone_number"] == "+919999999999"
 
 
 @pytest.mark.asyncio

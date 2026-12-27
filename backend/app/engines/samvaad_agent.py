@@ -164,8 +164,18 @@ def build_post_call_voice_agent_handoff(
         "focus_skill": focus_skill,
         "drill_title": drill_title,
         "webhook_tools": ["get_latest_debrief", "get_recommended_drill", "list_playbooks"],
-        "agent_ready": bool((settings.sarvam_voice_agent_id or "").strip()),
+        "agent_ready": outbound_configured(),
     }
+
+
+def outbound_configured() -> bool:
+    return settings.sarvam_voice_agent_version > 0 and all(
+        value.strip() for value in (
+            settings.sarvam_voice_agent_token, settings.sarvam_voice_agent_id,
+            settings.sarvam_voice_agent_org_id, settings.sarvam_voice_agent_workspace_id,
+            settings.sarvam_voice_agent_connection_id, settings.sarvam_voice_agent_phone,
+        )
+    )
 
 
 async def dispatch_samvaad_agent_session(
@@ -175,15 +185,19 @@ async def dispatch_samvaad_agent_session(
 ) -> dict:
     """Trigger a live Samvaad Voice Agent session when agent_id & API key are configured."""
     global _cooldown_until
-    resolved_id = (agent_id or settings.sarvam_voice_agent_id or "").strip()
-    api_key = (settings.sarvam_api_key or "").strip()
-    if not resolved_id or not api_key:
+    import re
+    from urllib.parse import quote
+
+    resolved_id = settings.sarvam_voice_agent_id.strip()
+    if not outbound_configured() or target_ref == "web_coach":
         return {
             "status": "blueprint_ready",
             "provider": "samvaad_blueprint",
             "agent_id": resolved_id or None,
-            "message": "Set SARVAM_VOICE_AGENT_ID in .env after creating the agent at apps.sarvam.ai to launch outbound calls.",
+            "message": "Outbound calls require a configured Voice Agents workspace, deployment, telephony and a phone number.",
         }
+    if (agent_id and agent_id != resolved_id) or not re.fullmatch(r"\+[1-9]\d{7,14}", target_ref):
+        return {"status": "invalid_target", "provider": "samvaad_blueprint"}
     if time.monotonic() < _cooldown_until:
         return {
             "status": "cooldown",
@@ -192,13 +206,27 @@ async def dispatch_samvaad_agent_session(
             "message": "Samvaad API temporarily in cooldown; try again shortly.",
         }
 
-    url = f"{settings.sarvam_voice_agent_base_url.rstrip('/')}/agents/{resolved_id}/sessions"
+    org = quote(settings.sarvam_voice_agent_org_id.strip(), safe="")
+    workspace = quote(settings.sarvam_voice_agent_workspace_id.strip(), safe="")
+    base = settings.sarvam_voice_agent_base_url.rstrip("/")
+    url = f"{base}/scheduling/v1/orgs/{org}/workspaces/{workspace}/outbounds"
     try:
         client = get_shared_http_client()
         resp = await client.post(
             url,
-            headers={"api-subscription-key": api_key, "Content-Type": "application/json"},
-            json={"target": target_ref, "metadata": metadata or {}},
+            headers={"Authorization": f"Bearer {settings.sarvam_voice_agent_token.strip()}"},
+            json={
+                "app_config": {
+                    "app_id": resolved_id,
+                    "app_version": settings.sarvam_voice_agent_version,
+                    "connection_config": {
+                        "connection_id": settings.sarvam_voice_agent_connection_id.strip(),
+                        "agent_phone_number": settings.sarvam_voice_agent_phone.strip(),
+                    },
+                    "agent_variables": metadata or {},
+                },
+                "user_config": {"user_phone_number": target_ref},
+            },
             timeout=15.0,
         )
         if resp.status_code in (401, 403, 429):
@@ -211,6 +239,8 @@ async def dispatch_samvaad_agent_session(
                 "agent_id": resolved_id,
             }
         resp.raise_for_status()
+        if not resp.json().get("attempt_id"):
+            raise ValueError("No outbound attempt ID")
         return {
             "status": "dispatched",
             "provider": "samvaad_voice_agents",

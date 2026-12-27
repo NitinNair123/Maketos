@@ -259,6 +259,8 @@ async def dispatch_voice_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Dispatch a Sarvam Voice Agent (Samvaad) warm-up or follow-up call."""
+    if body.target != "web_coach" and not is_admin_user(current_user):
+        raise HTTPException(status_code=403, detail="Outbound calling requires an administrator")
     skill_summary = await _load_latest_skill_summary(db, current_user)
     res = await dispatch_samvaad_agent_session(
         agent_id=body.agent_id,
@@ -272,7 +274,7 @@ async def dispatch_voice_agent(
     await log_credit_usage(
         db=db,
         provider="sarvam",
-        unit_type="voice_agent_events",
+        unit_type="voice_agent_dispatch" if res.get("status") == "dispatched" else "voice_agent_events",
         units_used=1,
         session_id=None,
         user_id=current_user.id,

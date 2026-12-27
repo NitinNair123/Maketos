@@ -33,7 +33,8 @@ _LANG_MAP = {
     "gujarati": "gu-IN",
     "malayalam": "ml-IN",
     "punjabi": "pa-IN",
-    "odia": "od-IN",
+    "odia": "or-IN",
+    "od-in": "or-IN",
 }
 
 
@@ -99,9 +100,9 @@ async def dictate_post_call_note(
         form_data["mode"] = mode
     clean_vocab = [v.strip()[:60] for v in (vocabulary or []) if v and v.strip()][:12]
     if clean_vocab:
-        form_data["vocabulary"] = json.dumps(clean_vocab, ensure_ascii=False)
+        form_data["vocabulary"] = json.dumps([{"word": term} for term in clean_vocab], ensure_ascii=False)
     if context and context.strip():
-        form_data["context"] = context.strip()[:240]
+        form_data["context"] = json.dumps({"reference": context.strip()[:240]}, ensure_ascii=False)
 
     try:
         client = get_shared_http_client()
@@ -130,6 +131,8 @@ async def dictate_post_call_note(
         resp.raise_for_status()
         payload = resp.json()
         formatted = (payload.get("text") or payload.get("transcript") or "").strip()
+        if not formatted:
+            raise ValueError("No dictated text returned")
         raw_transcript = (payload.get("transcript") or formatted).strip()
         corrections = payload.get("corrections") if isinstance(payload.get("corrections"), list) else []
         return {

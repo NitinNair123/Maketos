@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { ClonedVoiceItem, CoworkActionItem } from "@/lib/api";
 
 export interface StudioCustomVoicePanelProps {
@@ -14,7 +15,7 @@ export interface StudioCustomVoicePanelProps {
   deletingVoiceId: string | null;
   voiceCloneError: string | null;
   voiceCloneStatus: string | null;
-  onCloneVoice: () => void;
+  onCloneVoice: (language: string) => void;
   onDeleteClonedVoice: (voiceId: string) => void;
 }
 
@@ -33,6 +34,7 @@ export function StudioCustomVoicePanel({
   onCloneVoice,
   onDeleteClonedVoice,
 }: StudioCustomVoicePanelProps) {
+  const [language, setLanguage] = useState("en-IN");
   return (
     <div className="surface-recessed rounded-2xl border-fuchsia-400/25 p-3.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -41,7 +43,7 @@ export function StudioCustomVoicePanel({
             Content Studio — Custom Buyer Voice
           </span>
           <p className="mt-0.5 text-xs text-slate-300">
-            Upload a 10–15s audio clip to clone a buyer voice, or keep the default persona voice.
+            Use a 10–15s recording you have permission to clone. Select the language spoken in the clip.
           </p>
         </div>
         <span className="rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2.5 py-0.5 font-mono text-[11px] font-medium text-fuchsia-200">
@@ -103,6 +105,11 @@ export function StudioCustomVoicePanel({
           aria-label="Custom voice name"
           className="input-field min-w-[140px] flex-1 rounded-lg px-2.5 py-1.5 text-xs"
         />
+        <select aria-label="Recording language" value={language} onChange={(e) => setLanguage(e.target.value)} className="rounded-lg bg-slate-900 p-2">
+          {Object.entries({ en: "English", hi: "Hindi", ta: "Tamil", te: "Telugu", kn: "Kannada", bn: "Bengali", mr: "Marathi", gu: "Gujarati", ml: "Malayalam", pa: "Punjabi", od: "Odia" }).map(([code, label]) => (
+            <option key={code} value={code + "-IN"}>{label}</option>
+          ))}
+        </select>
         <label className="btn-glass cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium">
           {voiceCloneFile ? voiceCloneFile.name.slice(0, 14) : "Choose Clip"}
           <input
@@ -118,7 +125,7 @@ export function StudioCustomVoicePanel({
         <button
           type="button"
           disabled={!voiceCloneFile || !voiceCloneName.trim() || cloningVoice}
-          onClick={onCloneVoice}
+          onClick={() => onCloneVoice(language)}
           className="rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/20 px-3 py-1.5 text-xs font-semibold text-fuchsia-100 transition hover:bg-fuchsia-500/30 disabled:opacity-40"
         >
           {cloningVoice ? "Cloning..." : "Clone"}

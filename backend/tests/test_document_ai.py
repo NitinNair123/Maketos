@@ -82,3 +82,12 @@ async def test_document_parse_endpoint_and_system_status_doc_ai():
         suggested = data["suggested_product"]
         assert "CloudDesk" in suggested["name"]
         assert suggested["selling_price"] == 18000.0
+
+
+def test_document_ai_nested_blocks_and_binary_failure():
+    from app.engines.document_ai import _extract_markdown_from_results, _local_text_fallback
+    result = {"documents": [{"pages": [{"blocks": [
+        {"text": "INR 24000", "reading_order": 2}, {"text": "Course", "reading_order": 1}
+    ]}, {"blocks": [{"text": "Refunds within 14 days"}]}]}]}
+    assert _extract_markdown_from_results(result) == "Course\nINR 24000\n\nRefunds within 14 days"
+    assert _local_text_fallback(b"%PDF-1.4 /Pages", "course.pdf") == ""

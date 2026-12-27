@@ -45,6 +45,8 @@ async def parse_product_brochure_document(
     filename = file.filename or "brochure.pdf"
     content_type = file.content_type or "application/pdf"
     extracted_text, doc_provider = await parse_document_with_sarvam(raw_bytes, filename, content_type)
+    if not extracted_text.strip():
+        raise HTTPException(status_code=422, detail="No readable text found. Retry with a clearer document or plain text.")
     if doc_provider == "sarvam_doc_ai":
         await log_credit_usage(db, "sarvam", "doc_ai_pages", 1, user_id=current_user.id)
         await db.commit()

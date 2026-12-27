@@ -964,7 +964,8 @@ export async function fetchClonedVoices(): Promise<{
 export async function createClonedVoice(
   file: File | Blob,
   name: string,
-  description: string = ""
+  description: string = "",
+  language = "en-IN"
 ): Promise<
   Partial<ClonedVoiceItem> & {
     ok?: boolean;
@@ -977,6 +978,7 @@ export async function createClonedVoice(
   const filename = file instanceof File ? file.name : "sample.wav";
   form.append("audio_file", file, filename);
   form.append("name", name);
+  form.append("language", language);
   if (description) form.append("description", description);
   const res = await apiFetch(`${API_BASE}/api/content-studio/voices`, {
     method: "POST",

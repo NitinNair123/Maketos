@@ -608,13 +608,13 @@ export default function HomePage() {
     }
   }
 
-  async function handleCloneVoice() {
+  async function handleCloneVoice(language: string) {
     if (!voiceCloneFile || !voiceCloneName.trim() || cloningVoice) return;
     setCloningVoice(true);
     setVoiceCloneError(null);
     setVoiceCloneStatus(null);
     try {
-      const created = await createClonedVoice(voiceCloneFile, voiceCloneName.trim());
+      const created = await createClonedVoice(voiceCloneFile, voiceCloneName.trim(), "", language);
       if (created.ok === false) {
         setVoiceCloneError(
           created.message || "Voice cloning is unavailable right now (check API key or try again)."
@@ -1608,7 +1608,7 @@ export default function HomePage() {
                       deletingVoiceId={deletingVoiceId}
                       voiceCloneError={voiceCloneError}
                       voiceCloneStatus={voiceCloneStatus}
-                      onCloneVoice={() => void handleCloneVoice()}
+                      onCloneVoice={(language) => void handleCloneVoice(language)}
                       onDeleteClonedVoice={(voiceId) => void handleDeleteClonedVoice(voiceId)}
                     />
                   </div>
@@ -1646,7 +1646,7 @@ export default function HomePage() {
           className="surface-recessed mt-6 flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-xs"
         >
           <span className="mr-1 font-semibold uppercase tracking-wider text-sky-200">
-            Sarvam AI Stack · 11 Active
+            Sarvam AI Stack · 11 Integrations
           </span>
           {(
             [

@@ -67,6 +67,8 @@ def _extract_voices(payload: object) -> list[dict]:
     if isinstance(payload, dict):
         for key in ("voices", "data", "items"):
             candidate = payload.get(key)
+            if isinstance(candidate, dict):
+                return _extract_voices(candidate)
             if isinstance(candidate, list):
                 return [item for item in candidate if isinstance(item, dict)]
     return []
@@ -103,6 +105,7 @@ async def create_cloned_voice(
     filename: str,
     name: str,
     description: str = "",
+    language: str = "en-IN",
 ) -> dict:
     """Create a cloned voice via multipart POST to Sarvam Content Studio."""
     api_key = _get_api_key()
@@ -136,7 +139,7 @@ async def create_cloned_voice(
             url,
             headers=_headers(api_key),
             files={"file": (safe_filename, audio_bytes, content_type)},
-            data={"name": (name or "").strip(), "description": (description or "").strip()},
+            data={"name": (name or "").strip(), "language": language},
             timeout=30.0,
         )
         if resp.status_code in (401, 403, 429):
@@ -158,10 +161,13 @@ async def create_cloned_voice(
             data = resp.json()
         except Exception:
             data = {}
+        voice = data.get("data", data)
+        if not isinstance(voice, dict) or not voice.get("voice_id"):
+            return {"ok": False, "status": "provider_error", "message": "Missing voice ID"}
         return {
             "ok": True,
             "status": "created",
-            "voice": data,
+            "voice": {"name": name, **voice},
         }
     except Exception as exc:
         logger.warning("Content Studio create_cloned_voice failed: %s", exc)
@@ -263,8 +269,8 @@ async def synthesize_cloned_voice(
         client = get_shared_http_client()
         resp = await client.post(
             url,
-            headers=_headers(api_key, content_type="application/json"),
-            json=payload,
+            headers=_headers(api_key),
+            files={key: (None, value) for key, value in payload.items()},
             timeout=20.0,
         )
         latency_ms = int((time.monotonic() - t0) * 1000)
@@ -284,7 +290,9 @@ async def synthesize_cloned_voice(
         data = resp.json()
         mime_type = str(data.get("mime_type") or data.get("content_type") or "audio/wav")
         audio_b64: str | None = None
-        if isinstance(data.get("audio_base64"), str) and data["audio_base64"]:
+        if isinstance(data.get("audio_b64"), str) and data["audio_b64"]:
+            audio_b64 = data["audio_b64"]
+        elif isinstance(data.get("audio_base64"), str) and data["audio_base64"]:
             audio_b64 = data["audio_base64"]
         elif isinstance(data.get("audio"), str) and data["audio"]:
             audio_b64 = data["audio"]

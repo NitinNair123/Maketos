@@ -49,12 +49,12 @@ async def test_content_studio_list_create_delete_and_size_limit():
 
     fake_list_resp = httpx.Response(
         200,
-        json={"voices": [{"voice_id": "clone_1", "name": "Aarav"}]},
+        json={"status": "success", "data": {"voices": [{"voice_id": "clone_1", "name": "Aarav"}]}},
         request=httpx.Request("GET", "https://api.sarvam.ai/voices"),
     )
     fake_create_resp = httpx.Response(
         201,
-        json={"voice_id": "clone_2", "name": "Meera"},
+        json={"status": "success", "data": {"voice_id": "clone_2", "status": "saved"}},
         request=httpx.Request("POST", "https://api.sarvam.ai/voices/create"),
     )
     fake_delete_resp = httpx.Response(
@@ -84,7 +84,7 @@ async def test_content_studio_list_create_delete_and_size_limit():
 
             r_create = await client.post(
                 "/api/content-studio/voices",
-                data={"name": "Meera", "description": "Warm sales rep voice"},
+                data={"name": "Meera", "language": "ta-IN", "description": "Warm sales rep voice"},
                 files={"audio_file": ("sample.wav", b"RIFFfakewavbytes", "audio/wav")},
             )
             assert r_create.status_code == 200
@@ -92,6 +92,8 @@ async def test_content_studio_list_create_delete_and_size_limit():
             assert body_create["ok"] is True
             assert body_create["status"] == "created"
             assert body_create["voice"]["voice_id"] == "clone_2"
+            assert body_create["voice"]["name"] == "Meera"
+            assert mock_client.post.call_args.kwargs["data"]["language"] == "ta-IN"
             assert mock_client.post.await_count == 1
 
             # Oversized upload must be rejected before calling upstream
@@ -119,7 +121,7 @@ async def test_content_studio_preview_silent_dev_no_key_and_mocked():
     fake_audio_b64 = base64.b64encode(b"mock-audio-payload").decode("ascii")
     fake_synth_resp = httpx.Response(
         200,
-        json={"audios": [fake_audio_b64], "mime_type": "audio/wav"},
+        json={"audio_b64": fake_audio_b64, "mime_type": "audio/wav"},
         request=httpx.Request("POST", "https://api.sarvam.ai/voices/clone"),
     )
     mock_client = AsyncMock()
@@ -146,6 +148,7 @@ async def test_content_studio_preview_silent_dev_no_key_and_mocked():
                 json={"voice_id": "clone_1", "text": "Namaste!", "language_code": "hi-IN", "silent_dev": False},
             )
             assert r_live.status_code == 200
+            assert mock_client.post.call_args.kwargs["files"]["voice_id"] == (None, "clone_1")
             live_body = r_live.json()
             assert live_body["use_browser_speech_fallback"] is False
             assert live_body["audio_base64"] == fake_audio_b64

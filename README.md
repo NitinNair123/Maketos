@@ -236,8 +236,9 @@ Key environment variables in `.env`:
 
 | Variable | Required? | Purpose |
 | :--- | :---: | :--- |
-| `SARVAM_API_KEY` | Recommended | Enables all 11 Sarvam AI products (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, `doc-ai/v1`, `dictate-v1`, Voice Agents, Content Studio & Cowork MCP) |
-| `SARVAM_VOICE_AGENT_ID` | Optional | Your live agent ID from `apps.sarvam.ai` for outbound/web Samvaad session dispatch (blueprint & webhook tools work without it) |
+| `SARVAM_API_KEY` | Recommended | Authenticates model APIs. Hosted Voice Agents and remote Cowork require separate setup. Supported integrations include (`sarvam-105b-conversations`, Token Factory `glm5.3-flash`, `sarvam-prism`, `saaras:v4`, `bulbul:v4-flash`, `mayura:v1`, `doc-ai/v1`, `dictate-v1`, Voice Agents, Content Studio & Cowork MCP) |
+| SARVAM_VOICE_AGENT_ID | Optional | Deployed app ID. For admin outbound calls also set SARVAM_VOICE_AGENT_VERSION, SARVAM_VOICE_AGENT_TOKEN (Voice Agents bearer key), SARVAM_VOICE_AGENT_ORG_ID, SARVAM_VOICE_AGENT_WORKSPACE_ID, SARVAM_VOICE_AGENT_CONNECTION_ID and SARVAM_VOICE_AGENT_PHONE. Only call consenting recipients. |
+| SARVAM_COWORK_MCP_SECRET | Optional | Set a private bearer token and register the HTTPS /api/cowork/mcp URL in Cowork. Local signed-in tools work independently. |
 | `SARVAM_VOICE_AGENT_WEBHOOK_SECRET` | Optional | HMAC-SHA256 secret used to verify `X-Sarvam-Signature` on `POST /api/voice-agents/webhook` |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` | Optional | Fallback LLM providers if Sarvam LLM is unavailable |
 | `ELEVENLABS_API_KEY` | Optional | Optional alternative TTS voice provider |

@@ -132,6 +132,11 @@ async def test_cowork_manifest_initialize_tools_and_telemetry():
         }
         assert init_body["result"]["capabilities"] == {"tools": {}}
 
+        notice = await client.post("/api/cowork/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert notice.status_code == 202 and not notice.content
+        ping = await client.post("/api/cowork/mcp", json={"jsonrpc": "2.0", "id": 7, "method": "ping"})
+        assert ping.json()["result"] == {}
+
         # tools/list
         list_res = await client.post(
             "/api/cowork/mcp",

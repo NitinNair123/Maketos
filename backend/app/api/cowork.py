@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -323,6 +323,10 @@ async def cowork_mcp_rpc(
     method = str(payload.get("method") or "").strip()
     params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
 
+    if "id" not in payload and method.startswith("notifications/"):
+        return Response(status_code=202)
+    if method == "ping":
+        return _jsonrpc_result(req_id, {})
     if method == "initialize":
         await log_credit_usage(
             db=db,
