@@ -468,6 +468,18 @@ async def get_user_daily_usage(db: AsyncSession, user: User) -> dict:
     }
 
 
+def coaching_eligible(user: User) -> bool:
+    return (user.username or "").lower() != (settings.limited_username or "demo").strip().lower()
+
+
+def coaching_granted(user: User) -> bool:
+    if not coaching_eligible(user):
+        return False
+    if user.private_coaching is not None:
+        return user.private_coaching
+    return bool(settings.sarvam_practice_owner_id and user.id == settings.sarvam_practice_owner_id)
+
+
 def serialize_user_profile(user: User, usage: dict | None = None) -> dict:
     full_access = user.access_tier == "full"
     return {
@@ -484,6 +496,8 @@ def serialize_user_profile(user: User, usage: dict | None = None) -> dict:
         "permissions": {
             "is_full_access": full_access,
             "can_access_admin": is_admin_user(user),
+            "private_coaching": coaching_granted(user),
+            "coaching_eligible": coaching_eligible(user),
             "can_use_voice_api": full_access or settings.limited_allow_voice_api,
             "can_use_elevenlabs": full_access or settings.limited_allow_elevenlabs,
         },

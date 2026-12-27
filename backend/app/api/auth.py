@@ -24,6 +24,7 @@ from app.auth import (
     needs_password_rehash,
     require_admin,
     serialize_user_profile,
+    coaching_eligible,
     set_auth_cookie,
     verify_password_async,
 )
@@ -51,6 +52,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 class AdminCreateUserRequest(BaseModel):
+    private_coaching: bool = False
     username: str = Field(min_length=2, max_length=64)
     email: str = Field(min_length=3, max_length=255)
     display_name: str = Field(min_length=1, max_length=120)
@@ -65,6 +67,7 @@ class AdminCreateUserRequest(BaseModel):
 
 
 class AdminUpdateUserRequest(BaseModel):
+    private_coaching: bool | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
     role: Literal["admin", "limited"] | None = None
     is_active: bool | None = None
@@ -254,6 +257,7 @@ async def create_user(
     is_admin = body.role == "admin"
     user = User(
         username=username,
+        private_coaching=body.private_coaching,
         email=email,
         display_name=body.display_name.strip(),
         password_hash=await hash_password_async(body.password),
@@ -281,6 +285,8 @@ async def create_user(
             body.sarvam_credit_limit if body.sarvam_credit_limit is not None else settings.limited_sarvam_credit_limit
         ),
     )
+    if body.private_coaching and not coaching_eligible(user):
+        raise HTTPException(status_code=400, detail="Shared demo accounts cannot use private coaching.")
     db.add(user)
     await db.commit()
     await db.refresh(user)
@@ -304,6 +310,11 @@ async def update_user(
             raise HTTPException(status_code=400, detail="You cannot deactivate your own admin account.")
         if body.role is not None and body.role != "admin":
             raise HTTPException(status_code=400, detail="You cannot demote your own admin account.")
+
+    if body.private_coaching is not None:
+        if body.private_coaching and not coaching_eligible(user):
+            raise HTTPException(status_code=400, detail="Shared demo accounts cannot use private coaching.")
+        user.private_coaching = body.private_coaching
 
     if body.display_name is not None:
         user.display_name = body.display_name.strip()

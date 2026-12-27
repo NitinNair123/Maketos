@@ -29,6 +29,7 @@ class User(Base):
     org_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)  # Phase 4 B2B hook
     role: Mapped[str] = mapped_column(String(32), default="learner")  # admin | limited | learner | manager
     access_tier: Mapped[str] = mapped_column(String(32), default="limited")  # full | limited
+    private_coaching: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     token_version: Mapped[int] = mapped_column(Integer, default=1)
     daily_session_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -42,6 +42,7 @@ async def _migrate_sqlite_columns(conn) -> None:
         "auth_provider": "VARCHAR(32) DEFAULT 'local'",
         "access_tier": "VARCHAR(32) DEFAULT 'limited'",
         "is_active": "BOOLEAN DEFAULT 1",
+        "private_coaching": "BOOLEAN",
         "token_version": "INTEGER DEFAULT 1",
         "daily_session_limit": "INTEGER",
         "daily_turn_limit": "INTEGER",

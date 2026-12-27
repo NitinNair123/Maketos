@@ -1193,7 +1193,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         {privateCoach && (
           <section className="surface-recessed rounded-2xl p-5">
             <h2 className="font-semibold text-sky-200">Private practice coach</h2>
-            <p className="my-2 text-sm text-slate-300">Send your recommended skill, score, difficulty and practice goal to your private Sarvam agent. Your transcript stays here.</p>
+            <p className="my-2 text-sm text-slate-300">Send your recommended skill, score, difficulty and practice goal to the organization’s Sarvam agent. One turn per request. Your transcript stays here.</p>
             <button type="button" className="btn-glass rounded-lg px-3 py-2" disabled={coachPending} onClick={requestCoach}>
               {coachPending ? "Preparing your drill..." : "Get a practice objection"}
             </button>

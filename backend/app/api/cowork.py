@@ -23,6 +23,8 @@ from app.auth import (
     _check_csrf_origin,
     decode_access_token,
     get_current_user,
+    coaching_granted,
+    enforce_turn_quota,
     is_admin_user,
 )
 from app.config import settings
@@ -807,7 +809,7 @@ async def practice_drills() -> dict:
 
 
 def _practice_enabled(user: User) -> bool:
-    return bool(settings.sarvam_practice_owner_id and user.id == settings.sarvam_practice_owner_id
+    return bool(user.is_active and coaching_granted(user)
                 and settings.sarvam_practice_agent_id and settings.sarvam_api_key)
 
 
@@ -863,6 +865,7 @@ async def _coach_turn(skill: str, score: int | None) -> str:
 async def private_coach(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     if not _practice_enabled(current_user):
         raise HTTPException(status_code=403, detail="Private coach not linked")
+    await enforce_turn_quota(db, current_user)
     summary = await compute_skill_summary(db, current_user.id)
     skill = summary["recommended_next_drill"]["skill_key"]
     score = next((s["score"] for s in summary["skills"] if s["key"] == skill and s.get("rated")), None)
@@ -870,6 +873,8 @@ async def private_coach(current_user: User = Depends(get_current_user), db: Asyn
         reply = await asyncio.wait_for(_coach_turn(skill, score), timeout=40)
     except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(status_code=502, detail="The hosted coach could not finish this turn.") from None
+    await log_credit_usage(db, "sarvam", "turns", 1, user_id=current_user.id)
+    await db.commit()
     return {"reply": reply, "provider": "sarvam_managed_agents", "skill": skill}
 
 

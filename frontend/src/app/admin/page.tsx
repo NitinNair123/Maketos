@@ -30,6 +30,8 @@ export default function AdminPage() {
   const [sessionLimit, setSessionLimit] = useState("3");
   const [turnLimit, setTurnLimit] = useState("20");
   const [ttsLimit, setTtsLimit] = useState("3000");
+  const [privateCoaching, setPrivateCoaching] = useState(false);
+  const [savingCoach, setSavingCoach] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -72,10 +74,12 @@ export default function AdminPage() {
         display_name: displayName.trim() || username.trim(),
         password,
         role,
+        private_coaching: privateCoaching,
         daily_session_limit: role === "limited" ? Number(sessionLimit || 3) : null,
         daily_turn_limit: role === "limited" ? Number(turnLimit || 20) : null,
         daily_tts_char_limit: role === "limited" ? Number(ttsLimit || 3000) : null,
       });
+      setPrivateCoaching(false);
       setUsername("");
       setEmail("");
       setDisplayName("");
@@ -87,6 +91,21 @@ export default function AdminPage() {
       setErrorMsg(err instanceof Error ? err.message : "Could not create account.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function toggleCoach(target: AuthUser) {
+    setSavingCoach(target.id);
+    setErrorMsg(null);
+    setNotice(null);
+    try {
+      const { user } = await updateAdminUser(target.id, { private_coaching: !target.permissions.private_coaching });
+      setUsers(prev => prev.map(u => u.id === user.id ? user : u));
+      setNotice("Private coaching " + (user.permissions.private_coaching ? "enabled" : "disabled") + " for " + user.display_name + ".");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not change coaching access.");
+    } finally {
+      setSavingCoach(null);
     }
   }
 
@@ -171,13 +190,14 @@ export default function AdminPage() {
                 <th className="px-4 py-3 font-medium">Status</th>
                 <th className="px-4 py-3 font-medium">Sarvam Credits</th>
                 <th className="px-4 py-3 font-medium">Usage Today (Calls / Turns / TTS)</th>
+                <th className="px-4 py-3 font-medium">Private coaching</th>
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-400">
+                  <td colSpan={7} className="px-4 py-8 text-center text-zinc-400">
                     Loading accounts…
                   </td>
                 </tr>
@@ -222,6 +242,16 @@ export default function AdminPage() {
                         {isFull ? "" : `/${u.quotas.daily_turn_limit ?? 0}`} ·{" "}
                         {(usage?.tts_chars_today ?? 0).toLocaleString()}
                         {isFull ? "" : `/${(u.quotas.daily_tts_char_limit ?? 0).toLocaleString()}`}
+                      </td>
+                      <td className="px-4 py-3">
+                        {u.permissions.coaching_eligible ? (
+                          <button type="button" role="switch" aria-checked={!!u.permissions.private_coaching}
+                            aria-label={"Private coaching for " + u.username}
+                            disabled={savingCoach !== null} onClick={() => void toggleCoach(u)}
+                            className="rounded-full border border-white/20 px-3 py-1 text-xs text-slate-300 aria-checked:bg-emerald-400/15 aria-checked:text-emerald-200 disabled:opacity-60">
+                            {savingCoach === u.id ? "Saving..." : u.permissions.private_coaching ? "On" : "Off"}
+                          </button>
+                        ) : <span className="text-xs text-slate-400">Unavailable</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {me?.id !== u.id ? (
@@ -290,6 +320,10 @@ export default function AdminPage() {
               <option value="limited">Limited Access (Quota-Protected)</option>
               <option value="admin">Admin (Full API Access)</option>
             </select>
+            <label className="flex items-center gap-2 text-sm text-slate-200">
+              <input type="checkbox" checked={privateCoaching} onChange={e => setPrivateCoaching(e.target.checked)} />
+              Enable private coaching
+            </label>
             {role === "limited" && (
               <div className="grid grid-cols-3 gap-2">
                 <input

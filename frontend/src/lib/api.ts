@@ -246,6 +246,8 @@ export interface UserQuotaUsage {
 }
 
 export interface UserPermissions {
+  private_coaching?: boolean;
+  coaching_eligible?: boolean;
   is_full_access: boolean;
   can_access_admin: boolean;
   can_use_voice_api: boolean;
@@ -590,6 +592,7 @@ export async function fetchAdminUsers(): Promise<{ users: AuthUser[] }> {
 }
 
 export async function createAdminUser(payload: {
+  private_coaching?: boolean;
   username: string;
   email: string;
   display_name: string;
@@ -617,6 +620,7 @@ export async function updateAdminUser(
     display_name?: string;
     role?: "admin" | "limited";
     is_active?: boolean;
+    private_coaching?: boolean;
     password?: string;
     daily_session_limit?: number | null;
     daily_turn_limit?: number | null;
