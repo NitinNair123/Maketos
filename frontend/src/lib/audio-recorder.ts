@@ -24,6 +24,18 @@ interface PreparedAudioChunk {
 }
 
 export class AudioPlayerQueue {
+  private reduced = false;
+  playingText = "";
+
+  duck(reduced: boolean) {
+    this.reduced = reduced;
+    if (this.currentAudio) this.currentAudio.volume = reduced ? 0.25 : 1;
+    if (this.currentUtterance && typeof window !== "undefined") {
+      if (reduced) window.speechSynthesis.pause();
+      else window.speechSynthesis.resume();
+    }
+  }
+
   private currentAudio: HTMLAudioElement | null = null;
   private currentObjectUrl: string | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -179,10 +191,12 @@ export class AudioPlayerQueue {
       return;
     }
 
+    this.playingText = opts.text;
     if (opts.audioBase64 && !opts.useBrowserFallback) {
       const mime = opts.mimeType || "audio/mpeg";
       const audio = prepared.audio || new Audio(`data:${mime};base64,${opts.audioBase64}`);
       const objectUrl = prepared.objectUrl || null;
+      audio.volume = this.reduced ? 0.25 : 1;
       this.currentAudio = audio;
       this.currentObjectUrl = objectUrl;
       await new Promise<void>((resolve) => {
@@ -270,6 +284,7 @@ export class AudioPlayerQueue {
 
         try {
           window.speechSynthesis.speak(utter);
+          if (this.reduced) window.speechSynthesis.pause();
         } catch {
           done();
         }
@@ -332,7 +347,7 @@ export interface PcmRecorderOptions {
   onComplete: (result: { wavBlob: Blob; durationSec: number; peakRms: number }) => void;
 }
 
-function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, targetSampleRate = 16000): Float32Array {
+export function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, targetSampleRate = 16000): Float32Array {
   let totalLength = 0;
   for (const c of chunks) totalLength += c.length;
   if (totalLength === 0) return new Float32Array(0);
@@ -362,7 +377,7 @@ function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, target
   return result;
 }
 
-function encodeWav16BitMono(samples: Float32Array, sampleRate = 16000): Blob {
+export function encodeWav16BitMono(samples: Float32Array, sampleRate = 16000): Blob {
   const dataLength = samples.length * 2;
   const buffer = new ArrayBuffer(44 + dataLength);
   const view = new DataView(buffer);

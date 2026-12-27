@@ -1,0 +1,155 @@
+type Hooks = {
+  playback: () => string | null;
+  duck: (active: boolean) => void;
+  interrupt: () => void;
+  recognize: (frames: Float32Array[]) => Promise<string>;
+  pause: (text: string) => number;
+  cutIn: (text: string, seconds: number) => boolean;
+  send: (text: string, interrupted: boolean, cut: boolean) => void;
+  status: (message: string) => void;
+  error: () => void;
+};
+
+function clean(text: string) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
+}
+
+export function takesFloor(text: string, playback: string | null) {
+  const words = clean(text);
+  if (!words) return false;
+  if (playback === null) return true;
+  if (/^(?:(?:m+|h+m+|mm hmm|uh huh|aha|right|okay|ok|yes|yeah|yep|sure|i see|got it|haan|han|ji|achha|accha|हां|हाँ|जी|अच्छा|ठीक है|ஆமா|சரி|అవును|సరే|ಹೌದು|ಸರಿ|അതെ|ശരി|হ্যাঁ|আচ্ছা|હા|હં|हो|बरं|ହଁ|ଆଚ୍ଛା|ਹਾਂ|ਜੀ)\s*){1,3}$/u.test(words)) return false;
+  return !words.includes(" ") || !(" " + clean(playback) + " ").includes(" " + words + " ");
+}
+
+// All timing uses samples, so slow rendering doesn't count as a pause.
+export class Duplex {
+  private h: Hooks;
+  private rate: number;
+  private pre: Float32Array[] = [];
+  private audio: Float32Array[] = [];
+  private floor = .003;
+  private onset = 0;
+  private quiet = 0;
+  private age = 0;
+  private playback: string | null = null;
+  private interrupted = false;
+  private version = 0;
+  private pending = false;
+  private checked = -1;
+  private text = "";
+  private lastCheck = -5000;
+  private closed = false;
+  private epoch = 0;
+
+  constructor(rate: number, hooks: Hooks) {
+    this.rate = rate;
+    this.h = hooks;
+  }
+
+  close() {
+    this.closed = true;
+    this.reset();
+  }
+
+  private reset() {
+    this.epoch++;
+    this.pre = [];
+    this.audio = [];
+    this.age = this.quiet = this.onset = this.version = 0;
+    this.pending = this.interrupted = false;
+    this.checked = -1;
+    this.lastCheck = -5000;
+    this.playback = null;
+    this.text = "";
+    this.h.duck(false);
+    if (!this.closed) this.h.status("Listening");
+  }
+
+  private finish(cut = false) {
+    const { text, interrupted, playback } = this;
+    this.reset();
+    if (takesFloor(text, playback)) this.h.send(text, interrupted, cut);
+  }
+
+  private async check(limit = false) {
+    const boundary = this.audio.length;
+    const { epoch, version } = this;
+    this.pending = true;
+    this.lastCheck = this.age;
+    try {
+      const result = await this.h.recognize(this.audio.slice());
+      if (epoch !== this.epoch) return;
+      this.checked = version;
+      this.text = result.trim();
+      if (takesFloor(result, this.playback)) {
+        if (this.playback !== null && !this.interrupted) {
+          this.interrupted = true;
+          this.h.duck(false);
+          this.h.interrupt();
+        }
+        if (!this.interrupted && this.quiet < 350 && this.h.cutIn(result, this.age / 1000)) {
+          this.split(boundary, true);
+          return;
+        }
+      } else if (version === this.version && this.quiet >= 200) {
+        this.reset();
+        return;
+      }
+      this.pending = false;
+      if (limit) this.split(boundary, false);
+    } catch {
+      if (epoch === this.epoch) {
+        this.reset();
+        this.h.error();
+      }
+    }
+  }
+
+  // Preserve audio that arrived while the provider was processing the snapshot.
+  private split(boundary: number, cut: boolean) {
+    const tail = this.audio.slice(boundary);
+    this.finish(cut);
+    for (const frame of tail) this.push(frame);
+  }
+
+  push(frame: Float32Array) {
+    if (this.closed) return;
+    const ms = frame.length * 1000 / this.rate;
+    let energy = 0;
+    for (const x of frame) energy += x * x;
+    const rms = Math.sqrt(energy / frame.length);
+    const voiced = rms > Math.max(.011, this.floor * 3);
+    if (!this.audio.length) {
+      if (!voiced) this.floor += .035 * (rms - this.floor);
+      this.pre.push(frame);
+      if (this.pre.length > Math.ceil(320 / ms)) this.pre.shift();
+      if (voiced && !this.onset) this.playback = this.h.playback();
+      this.onset = voiced ? this.onset + ms : Math.max(0, this.onset - ms * 2);
+      if (this.onset < 110) return;
+      this.audio = this.pre;
+      this.pre = [];
+      this.age = this.onset;
+      this.h.status("Hearing you");
+      if (this.playback !== null) this.h.duck(true);
+    } else {
+      this.audio.push(frame);
+      this.age += ms;
+    }
+    this.quiet = voiced ? 0 : this.quiet + ms;
+    if (voiced) this.version++;
+    if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
+      void this.check(true);
+      return;
+    }
+    if (this.age > 45000) { this.reset(); this.h.error(); return; }
+    if (this.pending) return;
+    if (this.checked === this.version) {
+      if (this.quiet >= this.h.pause(this.text)) this.finish();
+      return;
+    }
+    const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 780;
+    const longPitch = this.age >= 8000 && this.age - this.lastCheck >= 5000;
+    if (probe || longPitch || (this.quiet >= 260 && this.age - this.lastCheck >= 500)) void this.check();
+  }
+}
