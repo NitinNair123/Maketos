@@ -702,6 +702,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       interrupted?: boolean;
       customerInterruptedTrainee?: boolean;
       utteranceId?: string | null;
+      capture?: number;
     }): Promise<boolean> => {
       if (endingCallRef.current || processingTurnRef.current || callEnded) return false;
 
@@ -742,14 +743,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         ]);
       }
 
-      const buildForm = () => {
+      const buildForm = (capture = opts.capture) => {
         const form = new FormData();
         if (link?.channel) {
           form.append("voice_channel", link.channel);
           form.append("voice_turn", voiceTurn);
         }
         if (opts.transcript) form.append("transcript", opts.transcript);
-        if (opts.audioBlob) {
+        if (capture) form.append("voice_capture", String(capture));
+        else if (opts.audioBlob) {
           const mime = (opts.audioBlob.type || "").toLowerCase();
           const ext = mime.includes("mp4")
             ? "mp4"
@@ -876,12 +878,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       let stalledOut = false;
 
       try {
-        const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
+        const post = (capture?: number) => apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/stream`, {
           method: "POST",
           headers: { Accept: "text/event-stream" },
-          body: buildForm(),
+          body: buildForm(capture),
           signal: abortController.signal,
         });
+        let res = await post(opts.capture);
+        if (opts.capture && res.status === 409 && res.headers.get("X-Voice-Retry") === "wav") {
+          res = await post(0);
+        }
         if (res.status === 401) {
           router.replace("/login");
           return false;
@@ -1732,6 +1738,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       stream.getAudioTracks()[0].onended = failed;
       duplex = new Duplex(ctx.sampleRate, {
         stream: streamLink,
+        early: (capture, frames, interrupted) => {
+          if (!streamLink.channel || processingTurnRef.current || !autoListenActiveRef.current ||
+              endingCallRef.current || signal.aborted) return false;
+          const audioBlob = encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate));
+          turnsSinceCustomerInterruptRef.current++;
+          setInterruptedBanner(interrupted);
+          void duplexActions.current.submitTurnToBackend({ capture, audioBlob, interrupted });
+          return true;
+        },
         playback: () => player.isPlaying() ? player.playingText : null,
         duck: active => player.duck(active),
         interrupt: () => {

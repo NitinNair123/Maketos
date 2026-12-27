@@ -178,3 +178,20 @@ test("speech resuming after streamed endpoint keeps prefix and commits only once
   assert.equal(calls, 2);
   assert.deepEqual(events.filter(Array.isArray), [["The price is fixed.", false, false]]);
 });
+
+test("a confirmed pause can send a capture reference but never the interim words", async () => {
+  let finish;
+  const { feed, events } = fixture([], {
+    playback: () => null,
+    stream: {
+      capture: 7, start: () => true, write: () => {}, partial: "It costs three",
+      finish: () => new Promise(resolve => { finish = resolve; }),
+    },
+    early: id => { events.push(id); return true; },
+  });
+  await feed(1300, .1);
+  await feed(400);
+  finish("It costs thirty.");
+  await feed(900);
+  assert.deepEqual(events, [7, "restore"]);
+});

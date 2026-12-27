@@ -11,6 +11,7 @@ export class LiveVoice {
   private waiting?: (text: string | null) => void;
   private retries = 0;
   private rate: number;
+  capture = 0;
   channel = "";
   turn = "";
   partial = "";
@@ -26,6 +27,7 @@ export class LiveVoice {
         if (this.closed || ws !== this.ws) return;
         const event = JSON.parse(data);
         if (event.type === "ready") {
+          this.capture = 0;
           this.channel = event.channel;
           this.retries = 0;
         } else if (event.type === "mulaw" && event.turn === this.turn) {
@@ -51,6 +53,7 @@ export class LiveVoice {
     if (!this.channel || this.ws?.readyState !== WebSocket.OPEN || this.waiting || this.capturing) return false;
     this.partial = "";
     this.capturing = true;
+    this.capture++;
     this.ws.send("start");
     this.frames = frames.slice();
     this.flush();

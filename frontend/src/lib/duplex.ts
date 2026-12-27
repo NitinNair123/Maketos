@@ -4,7 +4,9 @@ type Hooks = {
     write(frame: Float32Array): void;
     finish(signal: AbortSignal): Promise<string | null>;
     partial: string;
+    capture?: number;
   };
+  early?: (id: number, frames: Float32Array[], interrupted: boolean) => boolean;
   playback: () => string | null;
   duck: (active: boolean) => void;
   interrupt: () => void;
@@ -205,6 +207,18 @@ export class Duplex {
     }
     if (this.age > 45000) { this.reset(); this.h.error(); return; }
     if (this.pending) {
+      // Confirm the endpoint while the final travels back. Never submit partial words.
+      const stream = this.h.stream;
+      if (this.streaming && stream?.capture && !this.prefix && this.version === this.sentVersion &&
+          this.quiet >= 330 && this.age - this.quiet >= 950 &&
+          (this.playback === null || this.interrupted) &&
+          (stream.partial.trim().split(/\s+/).length >= 3 || this.interrupted) &&
+          this.h.pause(stream.partial) <= 1100 && !/co[ -]?work/i.test(stream.partial) &&
+          this.h.early?.(stream.capture, this.audio.slice(), this.interrupted)) {
+        this.pending = undefined; // let recognition complete on the same socket
+        this.reset();
+        return;
+      }
       // A newer snapshot includes the old speech. Discard the stale result even
       // when the transport cannot cancel a transcription already in progress.
       if (this.age >= 30000 || this.version === this.sentVersion ||

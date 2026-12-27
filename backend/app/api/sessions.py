@@ -1002,6 +1002,7 @@ async def process_conversation_turn_stream(
     transcript: str | None = Form(default=None),
     voice_channel: str | None = Form(default=None, max_length=64),
     voice_turn: str | None = Form(default=None, max_length=64),
+    voice_capture: int | None = Form(default=None, ge=1),
     utterance_id: str | None = Form(default=None),
     interrupted_customer: bool = Form(default=False),
     customer_interrupted_trainee: bool = Form(default=False),
@@ -1030,6 +1031,13 @@ async def process_conversation_turn_stream(
         audio_filename = audio_file.filename or "turn.webm"
         if not raw_audio_bytes:
             raise HTTPException(status_code=400, detail="Empty audio upload")
+
+    # Only use a final from this user's exact socket and capture, once.
+    if isinstance(voice_capture, int):
+        source = realtime.channels.get((user_id_str, session_id, voice_channel))
+        transcript = await source.claim(voice_capture) if source else None
+        if not transcript:
+            raise HTTPException(409, "Voice capture unavailable", headers={"X-Voice-Retry": "wav"})
 
     # Validate existence & ownership BEFORE allocating an entry in _session_locks (prevents memory DoS)
     await _get_owned_session(db, session_id, current_user)

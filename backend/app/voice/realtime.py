@@ -33,6 +33,23 @@ class VoiceChannel:
         self.output = None
         self.closed = False
         self.disabled = set()
+        self.capture_id = 0
+        self.final = None
+
+    def begin(self):
+        self.capture_id += 1
+        self.final = asyncio.get_running_loop().create_future()
+        return self.final
+
+    async def claim(self, capture_id):
+        if capture_id != self.capture_id or self.final is None:
+            return None
+        result = self.final
+        self.final = None
+        try:
+            return await asyncio.wait_for(asyncio.shield(result), 1.6)
+        except TimeoutError:
+            return None
 
     async def warm(self):
         async with self.lock:
@@ -115,7 +132,7 @@ async def listen(browser, language, channel, authorize, completed):
                 await provider.send(json.dumps(dict(event="audio_input", audio=base64.b64encode(raw).decode())))
             elif msg.get("text") == "start" and not active:
                 await authorize()
-                active = secrets.token_hex(12)
+                active = (secrets.token_hex(12), channel.begin())
                 started, size = time.monotonic(), 0
                 await provider.send('{"event":"speech_start"}')
             elif msg.get("text") == "end" and active and not ending and size:
@@ -136,9 +153,10 @@ async def listen(browser, language, channel, authorize, completed):
             elif active and event in ("transcript.partial", "transcript.final"):
                 final = event == "transcript.final"
                 text = msg.get("text", "").strip()
-                key = active
+                key, future = active
                 if final:
                     active, ending = None, False
+                    future.set_result(text)
                 await browser.send_json(dict(type="final" if final else "partial", text=text))
                 if final and text:
                     await completed(text, key)
