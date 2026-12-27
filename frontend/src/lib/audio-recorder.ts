@@ -59,10 +59,15 @@ export class AudioPlayerQueue {
     const ctx = this.pcm;
     if (!ctx || !this.gain) return;
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-    const samples = new Int16Array(bytes.buffer);
+    // G.711 mu-law, 16 kHz mono. Decode directly into the scheduled buffer.
+    const samples = bytes;
     const buffer = ctx.createBuffer(1, samples.length, 16000);
     const output = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) output[i] = samples[i] / 32768;
+    for (let i = 0; i < samples.length; i++) {
+      const u = 255 ^ samples[i];
+      const magnitude = (((u & 15) * 8 + 132) << ((u >> 4) & 7)) - 132;
+      output[i] = (u & 128 ? -magnitude : magnitude) / 32768;
+    }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gain);

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 from app.voice import realtime
 from app.engines.languages import get_language_spec
 from pydantic import BaseModel, Field
@@ -992,7 +992,7 @@ async def live_voice(socket: WebSocket, session_id: str):
         await channel.close()
         try:
             await socket.close()
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass
 
 

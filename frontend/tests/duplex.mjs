@@ -161,3 +161,20 @@ test("lost stream reuses local audio and falls back to normal timing", async () 
   await feed(1200);
   assert.deepEqual(events.filter(Array.isArray), [["How much?", false, false]]);
 });
+
+test("speech resuming after streamed endpoint keeps prefix and commits only once", async () => {
+  let calls = 0;
+  const { feed, events } = fixture([], {
+    playback: () => null,
+    stream: {
+      start: () => true, write: () => {}, partial: "",
+      finish: async () => ++calls === 1 ? "The price" : "is fixed.",
+    },
+  });
+  await feed(1100, .1);
+  await feed(240);
+  await feed(900, .1);
+  await feed(1000);
+  assert.equal(calls, 2);
+  assert.deepEqual(events.filter(Array.isArray), [["The price is fixed.", false, false]]);
+});

@@ -51,6 +51,8 @@ export class Duplex {
   private lastCheck = -5000;
   private streaming = false;
   private fastFinal = false;
+  private sentBoundary = 0;
+  private prefix = "";
   private closed = false;
   private epoch = 0;
 
@@ -67,6 +69,8 @@ export class Duplex {
   private reset() {
     this.epoch++;
     this.streaming = this.fastFinal = false;
+    this.sentBoundary = 0;
+    this.prefix = "";
     this.pre = [];
     this.audio = [];
     this.age = this.quiet = this.onset = this.version = 0;
@@ -98,7 +102,8 @@ export class Duplex {
       if (epoch !== this.epoch || request.signal.aborted) return;
       this.streaming = false;
       this.fastFinal = !!streamed;
-      const result = streamed || await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360, request.signal);
+      this.sentBoundary = boundary;
+      const result = streamed ? (this.prefix + " " + streamed).trim() : await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360, request.signal);
       if (epoch !== this.epoch || request.signal.aborted) return;
       this.checked = version;
       this.text = result.trim();
@@ -157,6 +162,13 @@ export class Duplex {
       if (this.streaming) this.h.stream?.write(frame);
       this.age += ms;
     }
+    // If speech resumed while a final was in flight, stream only the continuation.
+    // Keep all PCM until commit in case the socket fails and we need one WAV.
+    if (this.fastFinal && !this.pending && !this.streaming && (voiced || this.checked !== this.version)) {
+      this.prefix = this.text;
+      this.streaming = this.h.stream?.start(this.audio.slice(this.sentBoundary)) ?? false;
+      this.fastFinal = false;
+    }
     this.quiet = voiced ? 0 : this.quiet + ms;
     if (voiced) this.version++;
     // Pause sustained overlap reversibly, even if recognition is still in flight.
@@ -183,7 +195,8 @@ export class Duplex {
         this.h.interrupt();
       }
       const cut = !this.interrupted && this.quiet < 150 && partial && this.h.cutIn(partial, this.age / 1000);
-      if (this.quiet >= 220 || cut) void this.check();
+      const brief = this.age - this.quiet < 800;
+      if (this.quiet >= (brief ? 420 : 165) || cut) void this.check();
       return;
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {

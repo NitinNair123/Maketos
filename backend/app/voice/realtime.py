@@ -34,6 +34,16 @@ class VoiceChannel:
         self.closed = False
         self.disabled = set()
 
+    async def warm(self):
+        async with self.lock:
+            if self.output is None and not self.closed:
+                try:
+                    self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
+                                                      send_completion_event="true")
+                except Exception:
+                    # Retry at first use, then fall back through the standard router.
+                    self.output = None
+
     async def close(self):
         self.closed = True
         if self.output:
@@ -53,7 +63,7 @@ class VoiceChannel:
                                                           send_completion_event="true")
                     lang = voice.language_code or "hi-IN"
                     config = dict(language_code=lang, speaker=_to_v4_speaker(voice.voice_id, lang),
-                                  speech_sample_rate=16000, output_audio_codec="linear16",
+                                  speech_sample_rate=16000, output_audio_codec="mulaw",
                                   min_buffer_size=30, pace=emotion_to_bulbul_prosody(emotion)["pace"])
                     await self.output.send(json.dumps({"type": "config", "data": config}))
                     await self.output.send(json.dumps({"type": "text", "data": {"text": text}}))
@@ -66,7 +76,7 @@ class VoiceChannel:
                         if msg["type"] == "event" and data.get("event_type") == "final":
                             break
                         if msg["type"] == "audio" and data.get("audio"):
-                            await self.browser.send_json(dict(type="pcm", turn=turn, text=text, audio=data["audio"]))
+                            await self.browser.send_json(dict(type="mulaw", turn=turn, text=text, audio=data["audio"]))
                             if first is None:
                                 first = int(1000 * (time.monotonic() - start))
             except Exception as exc:
@@ -133,6 +143,7 @@ async def listen(browser, language, channel, authorize, completed):
                 if final and text:
                     await completed(text, key)
 
+    warm = asyncio.create_task(channel.warm())
     tasks = [asyncio.create_task(upload()), asyncio.create_task(download())]
     try:
         async with asyncio.timeout(1800):
@@ -140,6 +151,7 @@ async def listen(browser, language, channel, authorize, completed):
             for task in done:
                 task.result()
     finally:
+        tasks.append(warm)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

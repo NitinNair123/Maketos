@@ -28,7 +28,7 @@ export class LiveVoice {
         if (event.type === "ready") {
           this.channel = event.channel;
           this.retries = 0;
-        } else if (event.type === "pcm" && event.turn === this.turn) {
+        } else if (event.type === "mulaw" && event.turn === this.turn) {
           this.onAudio(event.text, event.audio);
         } else if (event.type === "partial" && this.capturing) {
           this.partial = event.text;
@@ -62,7 +62,8 @@ export class LiveVoice {
     const samples = downsampleTo16k(this.frames, this.rate);
     this.frames = [];
     const pcm = Int16Array.from(samples, x => Math.max(-32768, Math.min(32767, x * 32768)));
-    this.ws.send(pcm.buffer);
+    // Bound each frame, including buffered speech resumed after a short pause.
+    for (let i = 0; i < pcm.length; i += 3200) this.ws.send(pcm.slice(i, i + 3200).buffer);
   }
 
   write(frame: Float32Array) {
