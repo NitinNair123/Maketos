@@ -347,6 +347,30 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
   const [samvaadSummary, setSamvaadSummary] = useState<string | null>(null);
   const [samvaadCopied, setSamvaadCopied] = useState<boolean>(false);
   const [coworkLoading, setCoworkLoading] = useState<boolean>(false);
+  const [privateCoach, setPrivateCoach] = useState(false);
+  const [coachPending, setCoachPending] = useState(false);
+  const [coachResult, setCoachResult] = useState("");
+  useEffect(() => {
+    const cancel = new AbortController();
+    apiFetch(API_BASE + "/api/cowork/practice/coach", { signal: cancel.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => setPrivateCoach(Boolean(data?.enabled)))
+      .catch(() => {});
+    return () => cancel.abort();
+  }, []);
+  async function requestCoach() {
+    setCoachPending(true);
+    setCoachResult("");
+    try {
+      const res = await apiFetch(API_BASE + "/api/cowork/practice/coach", {method: "POST"});
+      if (!res.ok) throw new Error();
+      setCoachResult((await res.json()).reply);
+    } catch {
+      setCoachResult("The coach is unavailable. Try again shortly.");
+    } finally {
+      setCoachPending(false);
+    }
+  }
   const [coworkError, setCoworkError] = useState<string | null>(null);
   const [coworkActions, setCoworkActions] = useState<CoworkActionItem[]>([]);
   const [coworkInstruction, setCoworkInstruction] = useState<string>("");
@@ -1166,6 +1190,16 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           )}
         </section>
 
+        {privateCoach && (
+          <section className="surface-recessed rounded-2xl p-5">
+            <h2 className="font-semibold text-sky-200">Private practice coach</h2>
+            <p className="my-2 text-sm text-slate-300">Send your recommended skill, score, difficulty and practice goal to your private Sarvam agent. Your transcript stays here.</p>
+            <button type="button" className="btn-glass rounded-lg px-3 py-2" disabled={coachPending} onClick={requestCoach}>
+              {coachPending ? "Preparing your drill..." : "Get a practice objection"}
+            </button>
+            <p className="mt-3 whitespace-pre-line text-sm" aria-live="polite">{coachResult}</p>
+          </section>
+        )}
         {/* Sarvam Dictate + Sarvam Voice Agents (Samvaad) & Cowork MCP */}
         <DebriefIntegrationsCard
           translateLanguages={TRANSLATE_LANGUAGES}

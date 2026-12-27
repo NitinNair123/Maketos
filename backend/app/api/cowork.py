@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+import asyncio
+import httpx
+from app.http_pool import get_shared_http_client
 import json
 import uuid
 from contextlib import nullcontext
@@ -801,6 +804,73 @@ async def practice_drills() -> dict:
          "difficulty": meta["recommended_difficulty"]}
         for key, meta in SKILL_META.items()
     ]}
+
+
+def _practice_enabled(user: User) -> bool:
+    return bool(settings.sarvam_practice_owner_id and user.id == settings.sarvam_practice_owner_id
+                and settings.sarvam_practice_agent_id and settings.sarvam_api_key)
+
+
+@router.get("/practice/coach")
+async def private_coach_status(current_user: User = Depends(get_current_user)):
+    return {"enabled": _practice_enabled(current_user)}
+
+
+async def _coach_turn(skill: str, score: int | None) -> str:
+    # Only canonical drill metadata and a numeric score leave PitchCraft.
+    meta = SKILL_META[skill]
+    prompt = json.dumps({"skill": meta["label"], "difficulty": meta["recommended_difficulty"],
+                         "score": score, "goal": meta["goal_tip"]}, ensure_ascii=False)
+    base = "https://chat.sarvamclaw.sarvam.ai/v1"
+    headers = {"Authorization": f"Bearer {settings.sarvam_api_key}", "X-Panja-Origin": "managed_agents"}
+    agent = settings.sarvam_practice_agent_id
+    client = get_shared_http_client()
+    # Deployment can change an agent's sharing scope. Fail closed before sending scores.
+    info = await client.get(f"https://chat.sarvamclaw.sarvam.ai/v2/agents/{agent}", headers=headers, timeout=6)
+    info.raise_for_status()
+    profile = info.json()
+    if profile.get("scope") != "user" or profile.get("isOwnedByMe") is not True:
+        raise ValueError("Private agent required")
+    conversation = await client.post(base + "/conversations", headers=headers, json={"agentId": agent}, timeout=8)
+    conversation.raise_for_status()
+    payload = {"id": conversation.json()["id"], "agentId": agent,
+               "message": {"id": str(uuid.uuid4()), "role": "user",
+                           "parts": [{"type": "text", "text": prompt}]}}
+    reply = await client.post(base + "/responses", headers=headers, json=payload, timeout=30)
+    reply.raise_for_status()
+    parts = []
+    finished = False
+    for line in reply.text.splitlines():
+        if not line.startswith("data:"):
+            continue
+        body = line[5:].strip()
+        if not body or body == "[DONE]":
+            continue
+        event = json.loads(body)
+        if event.get("type") == "text-delta":
+            parts.append(event["delta"])
+        elif event.get("type") == "error":
+            raise ValueError("Agent error")
+        elif event.get("type") == "finish":
+            finished = True
+    result = "".join(parts).strip()
+    if not finished or not result:
+        raise ValueError("Incomplete agent response")
+    return result[:1600]
+
+
+@router.post("/practice/coach")
+async def private_coach(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not _practice_enabled(current_user):
+        raise HTTPException(status_code=403, detail="Private coach not linked")
+    summary = await compute_skill_summary(db, current_user.id)
+    skill = summary["recommended_next_drill"]["skill_key"]
+    score = next((s["score"] for s in summary["skills"] if s["key"] == skill and s.get("rated")), None)
+    try:
+        reply = await asyncio.wait_for(_coach_turn(skill, score), timeout=40)
+    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(status_code=502, detail="The hosted coach could not finish this turn.") from None
+    return {"reply": reply, "provider": "sarvam_managed_agents", "skill": skill}
 
 
 @router.post("/practice/mcp")
