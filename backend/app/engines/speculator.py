@@ -32,8 +32,10 @@ def transcripts_match(spec_norm: str, final_norm: str, same_utterance: bool) -> 
     if not same_utterance:
         return False
     shorter, longer = (spec_norm, final_norm) if len(spec_norm) <= len(final_norm) else (final_norm, spec_norm)
-    if longer.startswith(shorter) and (len(shorter) / max(1, len(longer))) >= 0.92:
-        return True
+    # A short suffix can reverse consent or finish a price, date or farewell.
+    # Only harmless trailing speech disfluencies may reuse a partial response.
+    if longer.startswith(shorter + " ") and (len(shorter) / len(longer)) >= 0.92:
+        return longer[len(shorter):].strip() in {"um", "uh", "erm"}
     return False
 
 

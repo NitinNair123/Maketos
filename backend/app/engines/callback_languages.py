@@ -23,7 +23,7 @@ _CUES = {
     "punjabi": (("ਵਾਪਸ ਫੋਨ", "ਫਿਰ ਫੋਨ", "ਬਾਅਦ ਵਿੱਚ ਫੋਨ", "ਕੱਲ੍ਹ ਫੋਨ", "ਵਾਪਸ ਕਾਲ", "ਕੱਲ੍ਹ ਕਾਲ", "ਬਾਅਦ ਵਿੱਚ ਗੱਲ", "ਕੱਲ੍ਹ ਗੱਲ"), ("ਠੀਕ ਹੈ", "ਚੱਲੇਗਾ", "ਮਨਜ਼ੂਰ ਹੈ"), ("ਨਹੀਂ ਚੱਲੇਗਾ", "ਨਹੀਂ ਹੋਵੇਗਾ", "ਫੋਨ ਨਾ ਕਰੋ", "ਠੀਕ ਨਹੀਂ"), ("ਪਰ", "ਲੇਕਿਨ"), ("ਕੀਮਤ", "ਦਾਮ", "ਫੀਸ", "ਖਰਚਾ", "ਕੋਰਸ")),
     "odia": (("ପୁଣି ଫୋନ", "ପରେ ଫୋନ", "କାଲି ଫୋନ", "ପୁଣି କଲ", "ପରେ କଲ", "କାଲି କଲ", "ପରେ କଥା", "କାଲି କଥା"), ("ଠିକ୍ ଅଛି", "ଠିକ ଅଛି", "ଚଳିବ", "ରାଜି"), ("ଚଳିବ ନାହିଁ", "ହେବ ନାହିଁ", "ଫୋନ କରନ୍ତୁ ନାହିଁ", "ଠିକ୍ ନୁହେଁ"), ("କିନ୍ତୁ", "ହେଲେ"), ("ଦାମ", "ମୂଲ୍ୟ", "ଖର୍ଚ୍ଚ", "ଫିସ", "ପାଠ୍ୟକ୍ରମ")),
 }
-_ENGLISH_SALES = ("price", "pricing", "fee", "cost", "discount", "product", "program", "course", "offer", "refund", "features", "company")
+_ENGLISH_SALES = ("price", "pricing", "fee", "cost", "discount", "product", "program", "course", "offer", "refund", "features", "company", "pitch")
 
 
 def _normalized(text: str) -> str:
@@ -80,3 +80,8 @@ def trim_native_callback_question(reply: str, language: str) -> str:
             prefix = source[:index].rstrip(" ,;—-।.")
             return prefix + "."
     return reply
+
+
+def explicit_native_acceptance(answer: str) -> bool:
+    """Only whole affirmative responses, never substrings of a counteroffer."""
+    return any(_normalized(answer) in map(_normalized, cues[1]) for cues in _CUES.values())

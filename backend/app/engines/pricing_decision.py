@@ -8,7 +8,7 @@ from app.engines.offer_parser import SyncTurnSignals
 from app.models.domain import CustomerWorldState
 
 
-TERMINAL_OUTCOMES = ("purchased", "hung_up", "disqualified_cleanly")
+TERMINAL_OUTCOMES = ("deferred_followup", "purchased", "hung_up", "disqualified_cleanly")
 
 
 def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_mood: str) -> str:
@@ -44,6 +44,8 @@ def evaluate_pricing_and_gates(
     truth = state.truth
     psych = state.psych
     authority = state.authority
+    initial_trust, initial_patience = psych.trust_score, psych.patience_score
+    previous_emotion = psych.current_emotion
 
     # Preserve already-finalized terminal outcomes (prevents slow rubric re-eval from regressing purchased/disqualified!)
     if psych.deal_outcome in TERMINAL_OUTCOMES:
@@ -104,10 +106,19 @@ def evaluate_pricing_and_gates(
         psych.patience_score = max(0, psych.patience_score - 22)
         psych.trust_score = max(0, psych.trust_score - 10)
 
+    # Pressure instead of a requested detail costs patience, increasingly on repetition.
+    if signals.ignored_buyer_question:
+        repeated = signals.ignored_buyer_question >= 2
+        psych.patience_score = max(0, psych.patience_score - (12 if repeated else 5))
+        if repeated:
+            psych.trust_score = max(0, psych.trust_score - 5)
+            if "ignored_buyer_question" not in state.coaching_flags:
+                state.coaching_flags.append("ignored_buyer_question")
+
     # 1b. Polite walk-away: 2nd insistence closes gracefully on ANY buyer
     if (
         signals.polite_disqualification_exit
-        and signals.prior_polite_exit_count >= 1
+        and (signals.prior_polite_exit_count >= 1 or signals.final_farewell)
         and "rude_or_aggressive_pressure" not in state.coaching_flags
     ):
         psych.deal_outcome = "disqualified_cleanly"
@@ -214,7 +225,8 @@ def evaluate_pricing_and_gates(
         turns_ok = flags.trainee_turns_completed >= 2
 
         psych.can_purchase_gate = (
-            psych.trust_score >= required_trust
+            not signals.ignored_buyer_question
+            and psych.trust_score >= required_trust
             and psych.perceived_value_score >= required_value
             and flags.need_discovered
             and flags.value_proven
@@ -231,4 +243,31 @@ def evaluate_pricing_and_gates(
     psych.current_emotion = derive_emotion_from_psych(
         psych.trust_score, psych.patience_score, psych.perceived_value_score, psych.initial_mood
     )
+    # Limit sudden warming. Negative signals and terminal decisions remain immediate.
+    warmth = ("suspicious_and_defensive", "skeptical_and_probing", "guarded_but_listening",
+              "curious_and_warming_up", "interested_but_careful", "impressed_and_leaning_in",
+              "convinced_and_engaged")
+    if (psych.deal_outcome == "in_progress" and previous_emotion in warmth
+            and psych.current_emotion in warmth and not psych.can_purchase_gate):
+        psych.current_emotion = warmth[min(warmth.index(previous_emotion) + 1,
+                                           warmth.index(psych.current_emotion))]
+    # A low initial trust score is not itself a new offense. Preserve a guarded
+    # opening through a neutral first exchange, while retaining real penalties,
+    # inherently hostile personas, and low-patience reactions.
+    if (
+        previous_emotion in ("guarded", "guarded_but_listening")
+        and psych.current_emotion == "suspicious_and_defensive"
+        and psych.conviction_flags.trainee_turns_completed <= 1
+        and psych.archetype_key != "hostile_cold_call"
+        and psych.trust_score >= initial_trust
+        and psych.patience_score >= initial_patience
+        and not signals.asked_to_close
+        and not signals.interrupted_customer
+        and signals.offered_price is None
+        and not signals.off_topic_or_trolling
+        and not signals.admitted_time_wasting
+        and not signals.severe_disrespect_or_spam_push
+        and not signals.consecutive_repeat_count
+    ):
+        psych.current_emotion = "guarded_but_listening"
     return state

@@ -1,7 +1,6 @@
 """Deterministic 'Learn a New Skill' Tutor Engine: 5-Skill Sales Mastery Matrix, Streak, Next Drill & Coach Whisper."""
 
 import copy
-import re
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -10,6 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, Customer, SessionTurn, SimulationSession
+from app.engines.buyer_dialogue import replay
+from app.engines.situational_context import buyer_context
 
 _SKILL_SUMMARY_CACHE_TTL_SECONDS = 30.0
 _SKILL_SUMMARY_CACHE_MAX_USERS = 256
@@ -314,10 +315,6 @@ async def compute_skill_summary(db: AsyncSession, user_id: str) -> dict:
     return result
 
 
-_BUSY_CONTEXT = re.compile(r"\b(?:i(?:'m| am) driving|driving right now|behind the wheel|i(?:'m| am) in a meeting|in a meeting right now|(?:in the middle of|on) (?:a |an |the )?(?:\w+ ){0,3}(?:call|meeting)|(?:i(?:'m| am) )?(?:really )?pressed for time)\b", re.I)
-_BUSY_RESOLVED = re.compile(r"\b(?:no longer driving|not driving (?:anymore|now)|finished driving|parked (?:now|the car)|out of (?:the |my |a )?meeting|(?:meeting|call) (?:is )?(?:over|finished))\b", re.I)
-
-
 def compute_coach_whisper(state: CustomerWorldState, turn_count: int, conversation_history: list[dict[str, str]] | None = None) -> str:
     """
     Pure qualitative 1-line in-call coaching cue.
@@ -332,16 +329,20 @@ def compute_coach_whisper(state: CustomerWorldState, turn_count: int, conversati
     if psych.deal_outcome == "disqualified_cleanly":
         return "Clean disqualification! Protecting trust on bad-fit leads boosts your ethical closing score."
 
-    # Only use the buyer's own recent words, and expire the cue after a few turns.
-    for message in reversed((conversation_history or [])[-6:]):
-        if message.get("role") != "assistant":
-            continue
-        text = message.get("content", "") or ""
-        if _BUSY_RESOLVED.search(text):
-            break
-        if _BUSY_CONTEXT.search(text):
-            return "The prospect is occupied — keep it brief and offer a convenient callback."
+    if psych.deal_outcome == "deferred_followup":
+        return "Call finished. Check the debrief for any agreed follow-up."
+    context = buyer_context(conversation_history, psych.conviction_flags)
+    exchange = replay(conversation_history or [], "")
+    if exchange.topic and exchange.missed:
+        return f"Pause the pitch. Give a direct answer about {exchange.topic}, or say what you need to check."
+    if context.situation:
+        last = (conversation_history or [{}])[-1].get("content", "").lower()
+        if any(phrase in last for phrase in ("tell me quickly", "make it quick", "go ahead", "i can talk")):
+            return "They have a moment. Answer briefly and let them choose whether to continue or take a callback."
+        return "The prospect is occupied — keep it brief and offer a convenient callback."
 
+    if context.requested_topic and psych.patience_score >= 35:
+        return f"Check the {context.requested_topic} request in Cowork. Confirm receipt before moving on."
     if psych.patience_score < 35:
         return "Patience is running thin — apologize briefly, get straight to the point, and stop pitching."
     if psych.can_purchase_gate:
@@ -641,11 +642,11 @@ def build_followup_artifacts(
     if outcome == "purchased":
         whatsapp_raw = (
             f"Hi {first_name}, great speaking with you! Confirming your onboarding at {price_text} "
-            f"tailored for {known_req}. I've shared the written terms and kickoff schedule—reply here anytime if you need help."
+            f"tailored for {known_req}. I can walk you through the written terms and kickoff schedule—reply here anytime if you need help."
         )
         email_subject = f"Welcome aboard, {first_name} — Onboarding & Terms Summary ({price_text})"
         bullet_1 = f"Confirmed plan for {known_req} at {price_text} with full onboarding support."
-        bullet_2 = "Written SLA, milestone checklist, and support contacts attached for your records."
+        bullet_2 = "Written SLA, milestone checklist, and support contacts can be reviewed together."
         bullet_3 = "Kickoff session ready to schedule at your preferred time slot this week."
         next_step = "Reply with two convenient slots for your kickoff walkthrough."
     elif outcome == "disqualified_cleanly":
@@ -672,6 +673,17 @@ def build_followup_artifacts(
             if final_state.authority.approval_required and final_state.authority.final_decision_maker != "self"
             else "Would a brief 10-minute walkthrough on Thursday or Friday work to answer remaining questions?"
         )
+
+    agreement = (turns[-1].state_snapshot_json or {}).get("_callback") if turns else None
+    if agreement and outcome == "deferred_followup":
+        slot = datetime.fromisoformat(agreement["start"]).strftime("%d %b %Y at %I:%M %p IST")
+        confirmation = f"Hi {first_name}, thanks for your time. I’ll call you on {slot} as agreed."
+        if agreement.get("agenda"):
+            confirmation += f" We’ll go over the {agreement['agenda']} then."
+        return {
+            "recommended_drill": recommended_drill, "whatsapp_recap": confirmation,
+            "email_subject": f"Callback on {slot}", "email_body": confirmation,
+        }
 
     if len(whatsapp_raw) > 480:
         whatsapp_recap = whatsapp_raw[:477].rsplit(" ", 1)[0].rstrip(",;:- ") + "..."

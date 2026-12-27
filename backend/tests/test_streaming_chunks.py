@@ -121,6 +121,13 @@ async def test_callback_acceptance_is_consistent_in_stream_and_audio(monkeypatch
         assert text == expected
         assert audio == text
         assert done["customer_turn"]["transcript"] == text
+        if language == "english":
+            assert done["call_ended"] and done["outcome"] == "deferred_followup"
+            follow = await client.post(f"/api/cowork/sessions/{sid}/action",
+                                       json={"instruction": "Schedule what we agreed"})
+            assert follow.status_code == 200, follow.text
+            assert "06:00 PM" in follow.json()["body"]
+            assert follow.json()["buyer_notified"] is False
 
 
 @pytest.mark.asyncio
@@ -288,3 +295,30 @@ async def test_turn_stream_preserves_overlapping_background_rubric_updates(monke
         assert "Son is in Class 12 CBSE" in btc["persona_self_memory"]["personal_facts_disclosed"]
 
         await client.delete(f"/api/sessions/{sid}")
+
+
+@pytest.mark.asyncio
+async def test_polite_goodbye_does_not_reopen_negotiation(monkeypatch):
+    await init_db()
+    async def fake_stream(*args, **kwargs):
+        yield "Wait, hold on. Is there any discount?", "test_provider"
+
+    monkeypatch.setattr(llm_router, "generate_stream", fake_stream)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        product = (await client.get("/api/products")).json()[0]
+        session = await client.post("/api/sessions", json={
+            "product_id": product["id"], "difficulty": "medium",
+            "language_style": "english", "voice_strategy": "silent_dev",
+        })
+        sid = session.json()["session_id"]
+        res = await client.post(f"/api/sessions/{sid}/turn/stream", data={
+            "transcript": "I won’t push you into something outside your budget. Goodbye.",
+            "silent_dev": "true", "sync_rubric_for_test": "true",
+        })
+        events = _parse_sse_events(res.text)
+        done = next(d for name, d in events if name == "done")
+        spoken = " ".join(d["text"] for name, d in events if name == "audio_chunk")
+        assert done["call_ended"] and done["outcome"] == "disqualified_cleanly"
+        assert spoken == done["customer_turn"]["transcript"] and "discount" not in spoken
+        assert spoken == "".join(d["delta"] for name, d in events if name == "text_delta")

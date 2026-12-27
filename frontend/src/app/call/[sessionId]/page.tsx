@@ -2,6 +2,10 @@
 
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Duplex } from "@/lib/duplex";
+import { connectInput } from "@/lib/voice-input";
+import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
+import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
@@ -129,10 +133,20 @@ function getCustomerInterruptThresholdSec(mood: string): number {
   return 13.0;
 }
 
+function coworkFeedback(action?: CoworkActionItem) {
+  if (action?.status === "cancelled") return "Draft cancelled";
+  if (action?.status === "private") return "Private answer in Cowork";
+  if (action?.status === "already_shared") return "Already shared on this call";
+  if (action?.buyer_notified) return "Shared in simulation · " + action.shared_files?.join(", ");
+  return action?.channel === "calendar" ? "Calendar draft ready · " + action.body : "Draft ready · Nothing sent";
+}
+
 export default function LiveCallPage({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
   const router = useRouter();
 
+  const suppressOutput = useRef(false);
+  const [duplexStatus, setDuplexStatus] = useState("Starting");
   const playerRef = useRef<AudioPlayerQueue>(new AudioPlayerQueue());
   const playVoiceGenRef = useRef<number>(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -144,6 +158,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const customerInterruptedThisTurnRef = useRef<boolean>(false);
   const customerInterruptFiredRef = useRef<boolean>(false);
   const recordingStartTsRef = useRef<number>(0);
+  const lastSpeechAt = useRef(0);
+  const currentWords = useRef("");
   const turnsSinceCustomerInterruptRef = useRef<number>(2);
   const isRecordingRef = useRef<boolean>(false);
   const pttReleasedEarlyRef = useRef<boolean>(false);
@@ -254,10 +270,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         if (res.action?.id) {
           setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
         }
-        const docName = res.matched_docs?.[0]?.filename || "document";
-        setCoworkToast(
-          `Cowork shared "${docName}"${res.buyer_notified ? " — RAG active & buyer notified" : ""}`
-        );
+        setCoworkToast(coworkFeedback(res.action));
         setTimeout(() => setCoworkToast(null), 5000);
       } catch (err) {
         setCoworkError(err instanceof Error ? err.message : "Cowork voice command failed.");
@@ -298,6 +311,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       stopCoworkListening();
       return;
     }
+    autoListenActiveRef.current = false;
+    setAutoListenActive(false);
     // Stop playing audio locally without triggering a customer interruption penalty
     playVoiceGenRef.current += 1;
     playerRef.current.stop();
@@ -398,6 +413,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setCoworkActions(res.actions);
       } else if (res.action?.id) {
         setCoworkActions((prev) => [res.action, ...prev.filter((a) => a.id !== res.action.id)]);
+      }
+      if (res.action?.shared_rag_docs?.length) {
+        const added = res.action.shared_rag_docs;
+        setSharedDocs(prev => [...added.filter(d => !prev.some(old => old.filename === d.filename)), ...prev]);
       }
       if (!instructionOverride) setCoworkInstruction("");
     } catch (err) {
@@ -689,6 +708,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         return true;
       }
 
+      suppressOutput.current = false;
       processingTurnRef.current = true;
       setProcessingTurn(true);
       setStreamingReplyActive(false);
@@ -766,11 +786,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             if (cwAction?.id) {
               setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
             }
-            const matched = cw.matched_docs as Array<{ filename?: string }> | undefined;
-            const docName = matched?.[0]?.filename || "document";
-            setCoworkToast(
-              `Cowork shared "${docName}"${cw.buyer_notified ? " — RAG active & buyer notified" : ""}`
-            );
+            setCoworkToast(coworkFeedback(cwAction));
             setTimeout(() => setCoworkToast(null), 5000);
           }
           return true;
@@ -831,7 +847,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setStreamingReplyActive(false);
         setLiveDraft("");
 
-        void playVoice({
+        if (!suppressOutput.current) void playVoice({
           text: data.customer_turn.transcript,
           audioBase64: data.customer_turn.audio_base64,
           mimeType: data.customer_turn.audio_mime_type,
@@ -933,6 +949,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
           if (eventName === "audio_chunk") {
             receivedAudioChunk = true;
+            if (suppressOutput.current) return;
             playerRef.current.enqueueChunk({
               text: typeof payload.text === "string" ? payload.text : "",
               audioBase64: (payload.audio_base64 as string | null | undefined) ?? null,
@@ -959,11 +976,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               if (cwAction?.id) {
                 setCoworkActions((prev) => [cwAction, ...prev.filter((a) => a.id !== cwAction.id)]);
               }
-              const matched = payload.matched_docs as Array<{ filename?: string }> | undefined;
-              const docName = matched?.[0]?.filename || "document";
-              setCoworkToast(
-                `Cowork shared "${docName}"${payload.buyer_notified ? " — RAG active & buyer notified" : ""}`
-              );
+              setCoworkToast(coworkFeedback(cwAction));
               setTimeout(() => setCoworkToast(null), 5000);
             }
             return;
@@ -1055,7 +1068,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               setCallEnded(true);
               setCallOutcome(typeof payload.outcome === "string" ? payload.outcome : "completed");
             }
-            if (!receivedAudioChunk && finalTranscript.trim()) {
+            if (!suppressOutput.current && !receivedAudioChunk && finalTranscript.trim()) {
               playerRef.current.enqueueChunk({
                 text: finalTranscript,
                 useBrowserFallback: true,
@@ -1307,7 +1320,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     prevCallEndedRef.current = callEnded;
   }, [callEnded, callOutcome, loadingSession]);
 
-  // Dead-air silence check-in: 10s after a customer turn while idle (0-credit browser speech, max once per turn)
+  // A visual nudge keeps the buyer's pinned voice intact during long pauses.
   useEffect(() => {
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
     const isIdle =
@@ -1317,6 +1330,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       !processingTurn &&
       !isRecording &&
       !isAiSpeaking &&
+      !(autoListenActive && duplexStatus === "Hearing you") &&
       lastTurn !== null &&
       lastTurn.speaker === "customer" &&
       !lastTurn.streaming_id &&
@@ -1336,32 +1350,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (deadAirFiredTurnRef.current === turnIdx) return;
       deadAirFiredTurnRef.current = turnIdx;
       setDeadAirPromptVisible(true);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        try {
-          const langRaw = (
-            pinnedVoice?.language_code ||
-            leadCard?.preferred_language ||
-            "hinglish"
-          ).toLowerCase();
-          const isEnglish =
-            langRaw === "english" || (langRaw.startsWith("en") && !langRaw.includes("hi"));
-          const phrase = isEnglish
-            ? "Hello? Are you still there?"
-            : "Hello? Awaaz aa rahi hai?";
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(phrase);
-          utter.lang = isEnglish ? "en-IN" : "hi-IN";
-          utter.rate = 0.98;
-          window.speechSynthesis.speak(utter);
-        } catch {
-          // safe no-op if speech synthesis unavailable
-        }
-      }
     }, 10000);
 
     return () => window.clearTimeout(timer);
   }, [
     callEnded,
+    autoListenActive,
+    duplexStatus,
     isAiSpeaking,
     isRecording,
     isRinging,
@@ -1373,6 +1368,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   ]);
 
   const startMicCapture = useCallback(async () => {
+    if (autoListenActiveRef.current && sttCaptureMode === "server_audio") return;
     const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
     if (isRecordingRef.current || callEnded || loadingSession) return;
     if (processingTurnRef.current && !canInterrupt) return;
@@ -1382,7 +1378,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     setCustomerCutInBanner(false);
     customerInterruptedThisTurnRef.current = false;
     customerInterruptFiredRef.current = false;
-    recordingStartTsRef.current = Date.now();
+    recordingStartTsRef.current = 0;
+    lastSpeechAt.current = 0;
+    currentWords.current = "";
+    const noteSpeech = () => {
+      lastSpeechAt.current = Date.now();
+      recordingStartTsRef.current ||= lastSpeechAt.current;
+    };
     pttReleasedEarlyRef.current = false;
 
     const currentUtteranceId = `utt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1398,7 +1400,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     if (sttCaptureMode === "browser_free") {
       const handle = startBrowserSpeechCapture(
         leadCard?.preferred_language || "hinglish",
-        (interim) => setLiveDraft(interim),
+        (interim) => { currentWords.current = interim; noteSpeech(); setLiveDraft(interim); },
         (finalText) => {
           isRecordingRef.current = false;
           browserSpeechRef.current = null;
@@ -1542,9 +1544,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setIsRecording(true);
       micMonitorRef.current = startMicLevelMonitor(stream, {
         onLevel: (lvl) => setMicLevel(lvl),
-        microPauseMs: 650,
-        autoSendSilenceMs: isAuto ? 1800 : undefined,
+        microPauseMs: 480,
+        autoSendSilenceMs: isAuto ? 1450 : undefined,
+        currentTranscript: () => speechEpoch === lastSpeculatedEpoch ? lastSpeculatedText : "",
         onSpeechDetected: () => {
+          noteSpeech();
           speechEpoch += 1;
           if (isAuto && playerRef.current.isPlaying()) {
             interruptedThisTurnRef.current = true;
@@ -1552,6 +1556,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
         },
         onSpeechActivity: () => {
+          noteSpeech();
           speechEpoch += 1;
         },
         onMicroPause: () => {
@@ -1578,9 +1583,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             replace_rolling: true,
           })
             .then((res) => {
-              if (!isRecordingRef.current || !res?.rolling_transcript?.trim()) return;
+              if (!isRecordingRef.current || utteranceIdRef.current !== currentUtteranceId || !res?.rolling_transcript?.trim()) return;
               lastSpeculatedText = res.rolling_transcript.trim();
               lastSpeculatedEpoch = epochAtSend;
+              currentWords.current = lastSpeculatedText;
               setLiveDraft(lastSpeculatedText);
             })
             .finally(() => {
@@ -1627,7 +1633,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (!isRecordingRef.current || processingTurnRef.current || playerRef.current.isPlaying()) return;
       if (customerInterruptFiredRef.current) return;
       const elapsedSec = (Date.now() - recordingStartTsRef.current) / 1000;
-      if (elapsedSec >= thresholdSec && (micLevel > 0.05 || liveDraft.trim().length > 25)) {
+      if (shouldCutIn(currentWords.current, elapsedSec, thresholdSec, Date.now() - lastSpeechAt.current < 400)) {
         customerInterruptFiredRef.current = true;
         customerInterruptedThisTurnRef.current = true;
         interruptedThisTurnRef.current = false;
@@ -1637,11 +1643,114 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     }, 350);
     return () => window.clearInterval(id);
-  }, [allowCustomerInterrupts, callEnded, isAiSpeaking, isRecording, liveDraft, liveMood, micLevel, processingTurn, stopMicCapture]);
+  }, [allowCustomerInterrupts, callEnded, isAiSpeaking, isRecording, liveMood, processingTurn, stopMicCapture]);
 
-  // Auto Voice Mode: resume listening automatically once the AI finishes speaking
+  // Keep the input graph alive across response renders and changing buyer mood.
+  const duplexActions = useRef({ submitTurnToBackend, allowCustomerInterrupts, liveMood });
   useEffect(() => {
-    if (!autoListenActive || micMode !== "auto" || callEnded || loadingSession) return;
+    duplexActions.current = { submitTurnToBackend, allowCustomerInterrupts, liveMood };
+  }, [submitTurnToBackend, allowCustomerInterrupts, liveMood]);
+
+  const toggleAuto = () => {
+    const enabled = !autoListenActiveRef.current;
+    autoListenActiveRef.current = enabled;
+    setAutoListenActive(enabled);
+    if (!enabled && isRecordingRef.current) stopMicCapture(true);
+  };
+
+  useEffect(() => {
+    if (!autoListenActive || sttCaptureMode !== "server_audio" || micMode !== "auto" ||
+        callEnded || loadingSession || coworkListening || isRecording) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const player = playerRef.current;
+    let context: AudioContext | undefined;
+    let stream: MediaStream | undefined;
+    let duplex: Duplex | undefined;
+    const stop = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      duplex?.close();
+      stream?.getTracks().forEach(track => track.stop());
+      if (context) void context.close();
+    };
+    const disable = () => {
+      stop();
+      autoListenActiveRef.current = false;
+      setAutoListenActive(false);
+    };
+    const failed = () => {
+      if (signal.aborted) return;
+      disable();
+      setErrorBanner("Auto voice stopped. Check microphone access or try Tap mode.");
+    };
+    const visibility = () => { if (document.hidden) disable(); };
+    document.addEventListener("visibilitychange", visibility, { signal });
+    window.addEventListener("pagehide", disable, { signal });
+
+    // Wait for the previous SSE turn to persist. Never cancel a writer just to mute it.
+    let queue = Promise.resolve();
+    const start = async () => {
+      setDuplexStatus("Starting");
+      setErrorBanner(null);
+      const ctx = context = new AudioContext();
+      await ctx.resume();
+      if (signal.aborted) return;
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
+      stream.getAudioTracks()[0].onended = failed;
+      duplex = new Duplex(ctx.sampleRate, {
+        playback: () => player.isPlaying() ? player.playingText : null,
+        duck: active => player.duck(active),
+        interrupt: () => {
+          suppressOutput.current = true;
+          stopVoicePlayback();
+        },
+        recognize: async frames => {
+          const response = await speculateTurn(sessionId, {
+            utterance_id: crypto.randomUUID(), is_micro_pause: false, replace_rolling: true,
+            audio_file: encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+          });
+          if (!response) throw new Error("Transcription unavailable");
+          return response.rolling_transcript;
+        },
+        pause: text => endPauseMs(text, 1100),
+        cutIn: (text, elapsed) => {
+          const actions = duplexActions.current;
+          return actions.allowCustomerInterrupts && !processingTurnRef.current && !player.isPlaying() &&
+            turnsSinceCustomerInterruptRef.current >= 2 &&
+            shouldCutIn(text, elapsed, getCustomerInterruptThresholdSec(actions.liveMood), true);
+        },
+        send: (transcript, interrupted, customerInterruptedTrainee) => {
+          queue = queue.then(async () => {
+            while (!signal.aborted && processingTurnRef.current) {
+              await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            if (signal.aborted || !autoListenActiveRef.current) return;
+            if (customerInterruptedTrainee) {
+              turnsSinceCustomerInterruptRef.current = 0;
+              setCustomerCutInBanner(true);
+            } else turnsSinceCustomerInterruptRef.current++;
+            setInterruptedBanner(interrupted && !COWORK_WAKE_RE.test(transcript));
+            await duplexActions.current.submitTurnToBackend({ transcript, interrupted, customerInterruptedTrainee });
+          }).catch(failed);
+        },
+        status: setDuplexStatus,
+        error: () => setErrorBanner("Couldn’t transcribe that. Please repeat or switch to Tap mode."),
+      });
+      await connectInput(ctx, stream, duplex, failed);
+      if (!signal.aborted) setDuplexStatus("Listening");
+    };
+    void start().catch(failed);
+    return stop;
+  }, [autoListenActive, sttCaptureMode, micMode, callEnded, loadingSession, coworkListening, isRecording, sessionId, stopVoicePlayback]);
+
+  // Browser recognition owns its microphone and cannot guarantee echo cancellation.
+  useEffect(() => {
+    if (sttCaptureMode !== "browser_free" || !autoListenActive || micMode !== "auto" || callEnded || loadingSession) return;
     if (processingTurn || isAiSpeaking || isRecording) return;
     const timer = window.setTimeout(() => {
       if (autoListenActiveRef.current && !isRecordingRef.current && !processingTurnRef.current && !playerRef.current.isPlaying()) {
@@ -1649,7 +1758,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [autoListenActive, callEnded, isAiSpeaking, isRecording, loadingSession, micMode, processingTurn, startMicCapture]);
+  }, [sttCaptureMode, autoListenActive, callEnded, isAiSpeaking, isRecording, loadingSession, micMode, processingTurn, startMicCapture]);
 
   // Hold Spacebar for Push-to-Talk + safe cleanup on window blur / Escape for mobile drawer
   useEffect(() => {
@@ -2036,8 +2145,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 {/* Speak / Stop / Interrupt */}
                 <button
                   type="button"
-                  disabled={callEnded || loadingSession || isRinging || (processingTurn && !canInterruptNow)}
-                  onClick={() => (isRecording ? stopMicCapture() : void startMicCapture())}
+                  disabled={callEnded || loadingSession || isRinging || coworkListening || (!autoListenActive && processingTurn && !canInterruptNow)}
+                  onClick={micMode === "auto" ? toggleAuto : () => (isRecording ? stopMicCapture() : void startMicCapture())}
                   className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-semibold transition disabled:opacity-40 ${
                     isRecording
                       ? "border-rose-400/70 bg-rose-500 text-white shadow-[0_0_24px_rgba(244,63,94,0.4)]"
@@ -2050,7 +2159,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
                     <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
                   </svg>
-                  <span>{isRecording ? "Send" : canInterruptNow ? "Interrupt" : "Speak"}</span>
+                  <span>{micMode === "auto" ? (autoListenActive ? "Stop Auto" : "Start Auto") : isRecording ? "Send" : canInterruptNow ? "Interrupt" : "Speak"}</span>
                 </button>
 
                 {/* Wake Cowork Voice Button */}
@@ -2603,20 +2712,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 ) : (
                   <button
                     type="button"
-                    disabled={callEnded || loadingSession}
-                    onClick={() => {
-                      if (autoListenActive) {
-                        autoListenActiveRef.current = false;
-                        setAutoListenActive(false);
-                        stopMicCapture(true);
-                      } else {
-                        autoListenActiveRef.current = true;
-                        setAutoListenActive(true);
-                        if (!isAiSpeaking && !processingTurn) {
-                          void startMicCapture();
-                        }
-                      }
-                    }}
+                    disabled={callEnded || loadingSession || coworkListening}
+                    onClick={toggleAuto}
                     className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
                       autoListenActive
                         ? "bg-sky-500 text-zinc-950 shadow-[0_0_28px_rgba(14,165,233,0.45)] ring-4 ring-sky-500/25"
@@ -2634,7 +2731,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                             />
                           ))}
                         </span>
-                        {isRecording ? "Auto Live · Pause to Send" : "Auto Live · Waiting"}
+                        {sttCaptureMode === "server_audio" ? "Stop · " + duplexStatus : isRecording ? "Auto Live · Pause to Send" : "Auto Live · Waiting"}
                       </>
                     ) : (
                       <>
@@ -2743,7 +2840,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
               {micMode === "auto" && (
                 <p className="text-center text-[11px] text-sky-300/80">
-                  Headphones recommended to prevent speaker echo · Auto-sends after ~1.8s silence.
+                  {sttCaptureMode === "server_audio"
+                    ? "Full duplex · Mic stays on during replies. Speech uses server STT credits. Headphones recommended."
+                    : "Browser speech · Wait for the buyer to finish. Choose server audio for full duplex."}
                 </p>
               )}
 
@@ -3053,6 +3152,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </span>
             </div>
 
+            <p className="text-[11px] text-zinc-300">Only shared files reach the simulated buyer. Messages and invites stay as drafts. Times use IST.</p>
             <div className="flex flex-wrap gap-1">
               {(
                 [
@@ -3067,8 +3167,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     channel: "whatsapp" as const,
                   },
                   {
-                    label: "Schedule 15m demo",
-                    instruction: `Create a 15-minute demo calendar invite for ${firstName} tomorrow.`,
+                    label: "Plan 15m demo",
+                    instruction: "Schedule a 15-minute demo tomorrow at ",
                     channel: "calendar" as const,
                   },
                 ] as const
@@ -3077,7 +3177,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   key={chip.label}
                   type="button"
                   disabled={coworkSending}
-                  onClick={() => void handleRunCoworkAction(chip.instruction, chip.channel)}
+                  onClick={() => chip.channel === "calendar" ? setCoworkInstruction(chip.instruction) : void handleRunCoworkAction(chip.instruction, chip.channel)}
                   className="rounded-lg border border-sky-200/[0.22] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-white disabled:opacity-40"
                 >
                   {chip.label}
@@ -3097,7 +3197,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 value={coworkInstruction}
                 onChange={(e) => setCoworkInstruction(e.target.value)}
                 disabled={coworkSending}
-                placeholder={`Tell Cowork what to send to ${firstName}...`}
+                placeholder={`Share pricing, draft email or schedule at 6 pm IST...`}
                 className="input-field w-full rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40"
               />
               <div className="flex gap-1.5">
@@ -3114,7 +3214,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   disabled={coworkSending || !coworkInstruction.trim()}
                   className="shrink-0 rounded-lg border border-cyan-500/40 bg-cyan-500/20 px-2.5 py-1.5 text-[10px] font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
                 >
-                  {coworkSending ? "Sending..." : "Send via Cowork"}
+                  {coworkSending ? "Working..." : "Run Cowork"}
                 </button>
               </div>
             </form>
@@ -3176,6 +3276,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               <select
                 id="stt-source"
                 value={sttCaptureMode}
+                disabled={autoListenActive || isRecording || coworkListening}
                 onChange={(e) => setSttCaptureMode(e.target.value as "browser_free" | "server_audio")}
                 className="input-field w-full rounded-xl px-3 py-2 text-xs"
               >

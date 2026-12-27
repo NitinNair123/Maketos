@@ -133,6 +133,9 @@ export interface CoworkManifestResponse {
 }
 
 export interface CoworkActionItem {
+  status?: "draft" | "shared" | "already_shared" | "private" | "cancelled";
+  shared_files?: string[];
+  shared_rag_docs?: SessionDocumentItem[];
   id: string;
   channel: "email" | "whatsapp" | "calendar" | string;
   recipient_name: string;
@@ -789,6 +792,7 @@ export async function speculateTurn(
     is_micro_pause: boolean;
     audio_file?: Blob;
     replace_rolling?: boolean;
+    signal?: AbortSignal;
   }
 ): Promise<{ status: string; rolling_transcript: string } | null> {
   try {
@@ -807,6 +811,7 @@ export async function speculateTurn(
       form.append("audio_file", payload.audio_file, `chunk.${ext}`);
     }
     const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/turn/speculate`, {
+      signal: payload.signal,
       method: "POST",
       body: form,
     });

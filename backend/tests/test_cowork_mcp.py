@@ -350,7 +350,7 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
             assert email_data["mailto_url"].startswith("mailto:buyer@example.com?")
             assert email_data["whatsapp_url"] is None
             assert email_data["ics_content"] is None
-            assert email_data["buyer_notified"] is True
+            assert email_data["buyer_notified"] is False
             assert email_data["provider"] == "local_rule_fallback"
             assert email_data["summary_for_buyer"]
 
@@ -364,13 +364,13 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
             assert wa_data["channel"] == "whatsapp"
             assert wa_data["whatsapp_url"].startswith("https://wa.me/?text=")
             assert wa_data["mailto_url"] is None
-            assert wa_data["buyer_notified"] is True
+            assert wa_data["buyer_notified"] is False
 
             # 3) Calendar action (auto-inferred from instruction)
             r_cal = await client.post(
                 f"/api/cowork/sessions/{sid}/action",
                 json={
-                    "instruction": "Schedule a calendar meeting invite for a demo tomorrow",
+                    "instruction": "Schedule a calendar meeting invite for a 15-minute demo tomorrow at 6 pm",
                     "recipient_email": "buyer@example.com",
                 },
             )
@@ -380,7 +380,7 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
             assert "BEGIN:VCALENDAR" in cal_data["ics_content"]
             assert "BEGIN:VEVENT" in cal_data["ics_content"]
             assert "ATTENDEE" in cal_data["ics_content"]
-            assert cal_data["buyer_notified"] is True
+            assert cal_data["buyer_notified"] is False
 
         # Verify ZERO hidden buyer secret values leaked into LLM prompts or drafted bodies
         combined_text = "\n".join(captured_prompts) + "\n" + json.dumps([email_data, wa_data, cal_data])
@@ -388,7 +388,7 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
         assert "hard_budget_cap" not in combined_text
         assert "current_reservation_price" not in combined_text
 
-        # Verify ProactiveEvent persistence & live buyer claims_made_to_rep update
+        # Drafts must never enter buyer memory
         async with AsyncSessionLocal() as db:
             events = (
                 await db.execute(
@@ -406,9 +406,9 @@ async def test_cowork_session_actions_draft_persist_and_buyer_awareness():
             refreshed_cust = await db.get(Customer, customer_id)
             claims = refreshed_cust.world_state_json.get("truth", {}).get("claims_made_to_rep", [])
             assert len(claims) <= 12
-            assert any("sent you a email via Cowork" in c for c in claims)
-            assert any("sent you a whatsapp via Cowork" in c for c in claims)
-            assert any("sent you a calendar via Cowork" in c for c in claims)
+            assert not any("sent you a email via Cowork" in c for c in claims)
+            assert not any("sent you a whatsapp via Cowork" in c for c in claims)
+            assert not any("sent you a calendar via Cowork" in c for c in claims)
 
         # GET /api/cowork/sessions/{id}/actions lists all 3
         r_list = await client.get(f"/api/cowork/sessions/{sid}/actions")

@@ -26,6 +26,9 @@ class SyncTurnSignals:
     off_topic_or_trolling: bool = False
     consecutive_repeat_count: int = 0
     prior_polite_exit_count: int = 0
+    ignored_buyer_question: int = 0
+    reply_scope: str = ""
+    final_farewell: bool = False
 
 
 _POLITE_INTERRUPT_RE = re.compile(
@@ -329,7 +332,7 @@ def parse_sync_turn_signals(
     interrupted_customer: bool = False,
     competitor_names: list[str] | None = None,
 ) -> SyncTurnSignals:
-    text = rep_transcript.strip()
+    text = rep_transcript.strip().replace("’", "'")
     signals = SyncTurnSignals(interrupted_customer=interrupted_customer)
     if not text:
         return signals
@@ -414,6 +417,10 @@ def parse_sync_turn_signals(
     signals.explicit_call_end_requested = bool(_EXPLICIT_CALL_END_RE.search(text)) or (
         len(cleaned_cmd.split()) <= 2 and bool(_STANDALONE_CALL_END_RE.match(cleaned_cmd))
     )
+    signals.final_farewell = bool(re.search(
+        r"(?:^|[.!।,]\s*)(?:(?:okay|thanks|thank you)[, ]+)?(?:goodbye|bye(?: bye)?|अलविदा|फिर मिलेंगे|சரி, வணக்கம்)[.!। ]*$",
+        text, re.I,
+    )) and not (signals.severe_disrespect_or_spam_push or signals.asked_to_close)
     signals.admitted_time_wasting = bool(_TIME_WASTING_RE.search(text))
     signals.off_topic_or_trolling = bool(_OFF_TOPIC_TROLL_RE.search(text))
 

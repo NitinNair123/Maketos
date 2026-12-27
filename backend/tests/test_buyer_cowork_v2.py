@@ -1,0 +1,89 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from app.engines.cowork_vault import match_vault_docs, command_kind
+from app.engines.followup import parse_slot, agreement
+from app.engines.situational_context import recent_buyer_situation
+
+
+NOW = datetime(2026, 12, 31, 21, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("phrase", [
+    "don't share pricing", "do not send pricing", "schedule a demo tomorrow at six",
+    "share the unicorn manual", "send pricing or results", "share ShieldPay pricing",
+    "share pricing and warranty", "send the comparison", "pricing मत भेजो",
+])
+def test_no_unrelated_documents(phrase):
+    assert not match_vault_docs(phrase, "RankBoost Live", 3)
+
+
+@pytest.mark.parametrize("phrase", [
+    "share pricing", "pricing bhejo", "कीमत भेजो", "விலை அனுப்பு", "ధర పంపండి",
+    "വില അയക്കൂ", "দাম পাঠাও", "કિંમત મોકલો", "ಬೆಲೆ ಕಳುಹಿಸಿ", "किंमत पाठवा", "ਕੀਮਤ ਭੇਜੋ", "ଦାମ ପଠାନ୍ତୁ",
+])
+def test_pricing_intent(phrase):
+    assert command_kind(phrase) == "share"
+    assert "pricing" in match_vault_docs(phrase, "RankBoost Live")[0]["filename"]
+
+
+def test_multiple_topics():
+    assert len(match_vault_docs("send pricing and comparison", "FlowSync", 3)) == 2
+
+
+@pytest.mark.parametrize("phrase", ["I'm not in a meeting", "I'm on a call with you", "I'm not busy now"])
+def test_not_occupied(phrase):
+    assert recent_buyer_situation([{"role": "assistant", "content": phrase}]) is None
+
+
+@pytest.mark.parametrize("reply", [
+    "That works if my boss agrees.", "Tomorrow at 7 pm works.", "No, thanks.",
+    "It works for my colleague.", "Okay?", "Yes, but only after seven.",
+])
+def test_no_false_closure(reply):
+    assert agreement("Call tomorrow at 6 pm?", reply, NOW) is None
+
+
+def test_ist_rollover_and_duration():
+    result = agreement("Call tomorrow at 6 pm for 15 minutes?", "Yeah, six is fine.", NOW)
+    explicit = agreement("Call tomorrow at 6 pm for 15 minutes?", "Tomorrow at 6 pm works.", NOW)
+    assert explicit == {"status": "accepted", "start": "2027-01-02T18:00:00+05:30", "minutes": 15}
+    assert result == explicit
+
+
+@pytest.mark.parametrize("phrase", ["tomorrow", "tomorrow at 6", "today at 5 pm PST", "tomorrow at 5 or 6 pm"])
+def test_ambiguous_time(phrase):
+    with pytest.raises(ValueError):
+        parse_slot(phrase, NOW)
+
+
+@pytest.mark.parametrize("offer,answer", [
+    ("कल शाम 6 बजे फोन करूँ?", "ठीक है"),
+    ("நாளை மாலை 6 மணிக்கு அழைக்கவா?", "சரி"),
+    ("kal shaam 6 baje call karu?", "theek hai"),
+])
+def test_native_callback(offer, answer):
+    assert agreement(offer, answer, NOW)["start"] == "2027-01-02T18:00:00+05:30"
+
+
+def test_buyer_context_uses_only_buyer_requests():
+    from types import SimpleNamespace
+    from app.engines.situational_context import buyer_context, conversation_guidance
+    flags = SimpleNamespace(trainee_turns_completed=3, need_discovered=True,
+                            value_proven=True, objections_resolved=False)
+    history = [{"role": "assistant", "content": "Could you send the refund policy?"},
+               {"role": "user", "content": "Please send pricing"}]
+    ctx = buyer_context(history, flags)
+    assert ctx.stage == "objections" and ctx.requested_topic == "refund"
+    assert "shared evidence" in conversation_guidance(ctx, "refund.pdf")
+    history.append({"role": "assistant", "content": "Got it, thanks."})
+    assert buyer_context(history, flags).requested_topic is None
+
+
+def test_confirmed_time_with_followup_agenda():
+    offer = "Would a short call tomorrow at 6 pm work for you?"
+    reply = "Fine, 6 pm works... but I'll need the written refund terms on that call, not just verbal promises."
+    assert agreement(offer, reply, NOW)["agenda"] == "refund terms"
+    assert not agreement(offer, "Fine, 6 pm works only if you send the refund terms first.", NOW)
+    assert not agreement(offer, "Fine, 7 pm works but bring the brochure on that call.", NOW)

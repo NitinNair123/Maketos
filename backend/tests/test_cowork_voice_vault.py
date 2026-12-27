@@ -109,7 +109,7 @@ async def test_cowork_voice_command_shares_vault_doc_to_rag_and_notifies_buyer()
                 await db.execute(select(Customer).where(Customer.id == ev_rows[0].customer_id))
             ).scalar_one()
             claims = (cust.world_state_json.get("truth") or {}).get("claims_made_to_rep") or []
-            assert any("shieldpay_smart_pos_pricing_and_settlement.txt" in c for c in claims)
+            assert not any("shieldpay_smart_pos_pricing_and_settlement.txt" in c for c in claims)
 
 
 @pytest.mark.asyncio
@@ -165,3 +165,32 @@ async def test_turn_stream_intercepts_hands_free_hey_cowork_without_buyer_turn()
             ).scalars().all()
             assert len(rag_rows) == 1
             assert rag_rows[0].filename == "shieldpay_smart_pos_pricing_and_settlement.txt"
+
+
+@pytest.mark.asyncio
+async def test_calendar_and_private_intents_do_not_share():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        product = (await client.get("/api/products")).json()[0]
+        sid = (await client.post("/api/sessions", json={
+            "product_id": product["id"], "language_style": "english", "difficulty": "medium",
+            "voice_strategy": "silent_dev", "call_type": "cold_call",
+        })).json()["session_id"]
+        url = f"/api/cowork/sessions/{sid}"
+        for phrase in ("do not share pricing", "share unicorn manual", "schedule a demo tomorrow at six"):
+            assert (await client.post(url+"/voice-command", data={"transcript": phrase})).status_code == 422
+        assert (await client.get(url+"/actions")).json() == []
+        for phrase, expected in (("schedule a 15-minute demo tomorrow at 6 pm", "123000Z"),
+                                 ("actually, make it 7 pm", "133000Z"), ("cancel that", None)):
+            res = await client.post(url+"/voice-command", data={"transcript": "Hey Cowork, "+phrase})
+            assert res.status_code == 200, res.text
+            action = res.json()["action"]
+            assert not action["buyer_notified"] and not res.json()["matched_docs"]
+            if expected:
+                assert expected in action["ics_content"] and action["minutes"] == 15
+            else:
+                assert action["status"] == "cancelled" and not action["ics_content"]
+        assert len((await client.get(url+"/actions")).json()) == 1
+        private = await client.post(url+"/action", json={"instruction": "What did he say about budget?"})
+        assert private.json()["status"] == "private"
+        assert len((await client.get(url+"/actions")).json()) == 1

@@ -180,7 +180,7 @@ export function CoworkActionList({
             ? "WhatsApp"
             : act.channel === "calendar"
             ? "Calendar"
-            : "Email";
+            : act.channel === "private" ? "Private" : "Email";
         const channelTone =
           act.channel === "whatsapp"
             ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
@@ -205,12 +205,18 @@ export function CoworkActionList({
                   </span>
                 )}
               </div>
+              {!act.buyer_notified && <span className="text-zinc-300">
+                {act.status === "cancelled" ? "Cancelled" : act.status === "private" ? "Only you" : act.status === "already_shared" ? "Already shared" : "Draft · Not sent"}
+              </span>}
               {act.buyer_notified && (
                 <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
-                  ✓ {prospectFirstName} notified on call
+                  Shared with {prospectFirstName} in simulation
                 </span>
               )}
             </div>
+            {!!act.shared_files?.length && <div className="mt-1 break-all text-cyan-200">
+              {act.shared_files.join(" · ")} · Message draft unsent
+            </div>}
             {act.subject && (
               <div className="mt-1.5 truncate font-semibold text-white">{act.subject}</div>
             )}

@@ -1,3 +1,4 @@
+import { endPauseMs } from "./turn-taking";
 /**
  * Push-to-Talk (Default) & Headphones Hands-Free Voice Capture + Streaming Audio Player.
  * Supports:
@@ -23,6 +24,18 @@ interface PreparedAudioChunk {
 }
 
 export class AudioPlayerQueue {
+  private reduced = false;
+  playingText = "";
+
+  duck(reduced: boolean) {
+    this.reduced = reduced;
+    if (this.currentAudio) this.currentAudio.volume = reduced ? 0.25 : 1;
+    if (this.currentUtterance && typeof window !== "undefined") {
+      if (reduced) window.speechSynthesis.pause();
+      else window.speechSynthesis.resume();
+    }
+  }
+
   private currentAudio: HTMLAudioElement | null = null;
   private currentObjectUrl: string | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -178,10 +191,12 @@ export class AudioPlayerQueue {
       return;
     }
 
+    this.playingText = opts.text;
     if (opts.audioBase64 && !opts.useBrowserFallback) {
       const mime = opts.mimeType || "audio/mpeg";
       const audio = prepared.audio || new Audio(`data:${mime};base64,${opts.audioBase64}`);
       const objectUrl = prepared.objectUrl || null;
+      audio.volume = this.reduced ? 0.25 : 1;
       this.currentAudio = audio;
       this.currentObjectUrl = objectUrl;
       await new Promise<void>((resolve) => {
@@ -269,6 +284,7 @@ export class AudioPlayerQueue {
 
         try {
           window.speechSynthesis.speak(utter);
+          if (this.reduced) window.speechSynthesis.pause();
         } catch {
           done();
         }
@@ -331,7 +347,7 @@ export interface PcmRecorderOptions {
   onComplete: (result: { wavBlob: Blob; durationSec: number; peakRms: number }) => void;
 }
 
-function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, targetSampleRate = 16000): Float32Array {
+export function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, targetSampleRate = 16000): Float32Array {
   let totalLength = 0;
   for (const c of chunks) totalLength += c.length;
   if (totalLength === 0) return new Float32Array(0);
@@ -361,7 +377,7 @@ function downsampleTo16k(chunks: Float32Array[], inputSampleRate: number, target
   return result;
 }
 
-function encodeWav16BitMono(samples: Float32Array, sampleRate = 16000): Blob {
+export function encodeWav16BitMono(samples: Float32Array, sampleRate = 16000): Blob {
   const dataLength = samples.length * 2;
   const buffer = new ArrayBuffer(44 + dataLength);
   const view = new DataView(buffer);
@@ -539,6 +555,7 @@ export interface MicLevelMonitorOptions {
   speechThreshold?: number;
   microPauseMs?: number;
   autoSendSilenceMs?: number;
+  currentTranscript?: () => string;
   onSpeechDetected?: () => void;
   onSpeechActivity?: () => void;
   onMicroPause?: () => void;
@@ -559,7 +576,7 @@ export function startMicLevelMonitor(
   let source: MediaStreamAudioSourceNode | null = null;
   let analyser: AnalyserNode | null = null;
   let rafId: number | null = null;
-  let silenceTimer: number | null = null;
+  let silenceSince: number | null = null;
   let microPauseTimer: number | null = null;
   let stopped = false;
   let speechDetected = false;
@@ -642,10 +659,7 @@ export function startMicLevelMonitor(
         window.clearTimeout(microPauseTimer);
         microPauseTimer = null;
       }
-      if (silenceTimer !== null) {
-        window.clearTimeout(silenceTimer);
-        silenceTimer = null;
-      }
+      silenceSince = null;
     } else {
       if (!microPauseFired && opts.microPauseMs && opts.microPauseMs > 0 && opts.onMicroPause && microPauseTimer === null) {
         microPauseTimer = window.setTimeout(() => {
@@ -656,14 +670,14 @@ export function startMicLevelMonitor(
           }
         }, opts.microPauseMs);
       }
-      if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0 && silenceTimer === null) {
-        silenceTimer = window.setTimeout(() => {
-          silenceTimer = null;
-          if (!stopped && !silenceFired) {
-            silenceFired = true;
-            opts.onSilenceAfterSpeech?.();
-          }
-        }, opts.autoSendSilenceMs);
+      if (!silenceFired && opts.autoSendSilenceMs && opts.autoSendSilenceMs > 0) {
+        silenceSince ??= ts;
+        // An interim transcript may arrive during the pause. Re-evaluate it
+        // without restarting the silence clock or using an earlier utterance.
+        if (ts - silenceSince >= endPauseMs(opts.currentTranscript?.() ?? "", opts.autoSendSilenceMs)) {
+          silenceFired = true;
+          opts.onSilenceAfterSpeech?.();
+        }
       }
     }
 
@@ -683,10 +697,6 @@ export function startMicLevelMonitor(
       if (microPauseTimer !== null) {
         window.clearTimeout(microPauseTimer);
         microPauseTimer = null;
-      }
-      if (silenceTimer !== null) {
-        window.clearTimeout(silenceTimer);
-        silenceTimer = null;
       }
       try {
         source?.disconnect();
@@ -815,7 +825,7 @@ export function startBrowserSpeechCapture(
             }
             finalize();
           }
-        }, options.autoSendPauseMs);
+        }, endPauseMs(latestTranscript, options.autoSendPauseMs));
       }
     }
 

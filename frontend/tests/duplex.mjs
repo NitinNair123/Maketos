@@ -1,0 +1,87 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Duplex, takesFloor } from "../src/lib/duplex.ts";
+
+function fixture(words, options = {}) {
+  const events = [];
+  const engine = new Duplex(16000, {
+    playback: () => "The minimum is thirty seats",
+    duck: active => events.push(active ? "duck" : "restore"),
+    interrupt: () => events.push("cut"),
+    recognize: async () => words.shift(),
+    pause: () => 900,
+    cutIn: () => false,
+    send: (...args) => events.push(args),
+    status: () => {},
+    error: () => events.push("error"),
+    ...options,
+  });
+  async function feed(ms, level = 0) {
+    for (let i = 0; i < ms; i += 20) {
+      engine.push(new Float32Array(320).fill(level));
+      await Promise.resolve();
+    }
+  }
+  return { engine, events, feed };
+}
+
+test("acknowledgments, echo and non-overlapping answers", () => {
+  for (const s of ["mm-hmm", "जी हाँ", "okay!", "சரி", "the minimum is thirty seats"]) {
+    assert.equal(takesFloor(s, "The minimum is thirty seats."), false);
+    assert.equal(takesFloor(s, null), true);
+  }
+  assert.ok(takesFloor("Okay, wait!", "How much?"));
+});
+
+test("ignore transient noise, resume after acknowledgment, interrupt once with final transcript", async () => {
+  const { feed, events } = fixture(["mm-hmm", "wait", "wait a minute"]);
+  await feed(80, .1);
+  await feed(500);
+  assert.deepEqual(events, []);
+  await feed(320, .1);
+  await feed(1200);
+  assert.deepEqual(events, ["duck", "restore"]);
+  await feed(1200, .1);
+  await feed(1200);
+  assert.deepEqual(events.slice(2), ["duck", "restore", "cut", "restore", ["wait a minute", true, false]]);
+});
+
+test("continuation replaces partial recognition without a duplicate turn", async () => {
+  const { feed, events } = fixture(["price and", "price and terms"], { playback: () => null });
+  await feed(400, .1);
+  await feed(500);
+  await feed(400, .1);
+  await feed(1200);
+  assert.deepEqual(events, ["restore", ["price and terms", false, false]]);
+});
+
+test("stop discards pending recognition", async () => {
+  let release;
+  const { feed, events, engine } = fixture([], { recognize: () => new Promise(resolve => { release = resolve; }) });
+  await feed(850, .1);
+  engine.close();
+  release("stop");
+  await feed(1200);
+  assert.deepEqual(events, ["duck", "restore"]);
+});
+
+test("provider failure restores playback without committing", async () => {
+  const { feed, events } = fixture([], { recognize: async () => { throw Error(); } });
+  await feed(300, .1);
+  await feed(1000);
+  assert.deepEqual(events, ["duck", "restore", "error"]);
+});
+
+test("speech arriving during a buyer cut-in is preserved", async () => {
+  let release;
+  let count = 0;
+  const { feed, events } = fixture([], {
+    playback: () => null,
+    recognize: () => ++count === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve("my next point"),
+    cutIn: (_, elapsed) => elapsed >= 8,
+  });
+  await feed(8600, .1);
+  release("my initial pitch");
+  await feed(1200);
+  assert.deepEqual(events.filter(Array.isArray), [["my initial pitch", false, true], ["my next point", false, false]]);
+});

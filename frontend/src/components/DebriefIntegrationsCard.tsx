@@ -240,18 +240,18 @@ export function DebriefIntegrationsCard({
         )}
       </section>
 
-      {/* Private Cowork — Send Follow-Up */}
+      {/* Private Cowork — Prepare Follow-Up */}
       <section className="surface-card animate-fade-up rounded-3xl border-cyan-400/25 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-white">
-              Cowork — Send Follow-Up{" "}
+              Cowork — Prepare Follow-Up{" "}
               <span className="ml-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-cyan-200">
                 Private Action Copilot
               </span>
             </h2>
             <p className="mt-1 text-xs text-slate-300">
-              Draft and dispatch post-call Email, WhatsApp, or Calendar follow-ups grounded in this call.
+              Prepare an unsent draft. For an agreed callback, select Calendar and enter “Schedule what we agreed”. Times use IST.
             </p>
           </div>
           <div className="surface-recessed inline-flex rounded-xl p-1 text-xs">
@@ -312,7 +312,7 @@ export function DebriefIntegrationsCard({
             disabled={coworkLoading || !coworkInstruction.trim()}
             className="rounded-xl border border-cyan-400/45 bg-cyan-500/20 px-3.5 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/30 disabled:opacity-40"
           >
-            {coworkLoading ? "Drafting..." : "Send via Cowork"}
+            {coworkLoading ? "Drafting..." : "Prepare draft"}
           </button>
         </form>
 

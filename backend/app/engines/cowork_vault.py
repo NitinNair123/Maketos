@@ -16,33 +16,6 @@ _WAKE_DETECT_RE = re.compile(
     r"^\s*(?:hey|hi|ok(?:ay)?|yo|hello|excuse me)?[,\s]*co[\s-]?work(?:er)?\b",
     re.I,
 )
-_STOPWORDS = {
-    "the", "and", "for", "with", "this", "that", "please", "share", "send", "give", "email",
-    "mail", "whatsapp", "docs", "doc", "document", "documents", "file", "files", "client",
-    "customer", "prospect", "call", "about", "our", "their", "them", "him", "her", "to", "me",
-    "on", "in", "of", "a", "an", "can", "you", "will", "just", "right", "now", "wala", "bhej",
-    "bhejo", "do", "ko", "ke", "ka", "ki", "ek", "ye", "yeh",
-}
-_SYNONYMS: dict[str, tuple[str, ...]] = {
-    "price": ("pricing", "cost", "fee", "fees", "emi", "bundle", "rate", "annual"),
-    "pricing": ("price", "cost", "fee", "fees", "emi", "bundle", "annual"),
-    "brochure": ("pricing", "overview", "plan", "features"),
-    "refund": ("guarantee", "exit", "policy", "cancel", "clause"),
-    "sla": ("uptime", "onboarding", "support", "warranty", "guarantee"),
-    "result": ("results", "percentile", "case", "study", "studies", "outcome", "dropper"),
-    "results": ("result", "percentile", "case", "study", "studies", "outcome"),
-    "case": ("study", "studies", "results", "dropper"),
-    "compare": ("comparison", "vs", "tally", "excel", "spreadsheet", "roi"),
-    "comparison": ("compare", "vs", "tally", "excel", "spreadsheet", "roi"),
-    "tally": ("comparison", "vs", "excel", "spreadsheet", "flowsync"),
-    "compliance": ("rbi", "pci", "security", "warranty"),
-    "rbi": ("compliance", "pci", "security", "settlement"),
-    "warranty": ("swap", "hardware", "support", "compliance"),
-    "settlement": ("instant", "weekend", "mdr", "shieldpay", "pos"),
-    "policy": ("refund", "sla", "exit", "written", "guarantee"),
-}
-
-
 def _safe_resolve_doc(filename: str) -> Path:
     raw = (filename or "").strip()
     if not raw or "/" in raw or "\\" in raw or ".." in raw:
@@ -121,61 +94,63 @@ def strip_cowork_wake_phrase(text: str) -> str:
     return cleaned or (text or "").strip()
 
 
-def _tokenize(text: str) -> set[str]:
-    raw_tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
-    return {t for t in raw_tokens if len(t) >= 2 and t not in _STOPWORDS}
+
+_STOP = re.compile(r"\b(?:don['’]?t|dont|do not|not|no|never|stop|cancel|avoid|mat|nahi|without|except|hold off)\b|(?<!\S)मत(?:\s|$)|नहीं|வேண்டாம்|వద్దు|വേണ്ട|না |નહીં|ಬೇಡ|नको|ਨਾ |ନାହିଁ", re.I)
+_SHARE = re.compile(r"\b(?:share|send|bhej\w*|forward)\b|भेज|शेयर|அனுப்பு|పంప|അയക്ക|পাঠা|મોકલ|ಕಳುಹಿ|पाठव|ਭੇਜ|ପଠା", re.I)
+_TOPICS = {
+    "pricing": r"\b(?:pricing|prices?|fees?|cost|emi|keemat|rates?)\b|कीमत|फीस|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
+    "brochure": r"\bbrochure\b",
+    "results": r"\b(?:results?|case stud(?:y|ies)|percentile|dropper)\b",
+    "comparison": r"\b(?:compare|comparison|tally|versus|vs)\b",
+    "compliance": r"\b(?:compliance|rbi|security|pci)\b",
+    "warranty": r"\bwarranty\b",
+    "settlement": r"\bsettlements?\b",
+    "refund": r"\b(?:refunds?|return policy|exit policy)\b",
+    "sla": r"\bsla\b",
+}
+
+
+def command_kind(text: str) -> str:
+    """Only affirmative, explicit sharing requests can mutate the simulated call."""
+    if _STOP.search(text) or re.search(r"\b(?:isn|wouldn|shouldn|can|won|didn)[’']t\b|\b(?:cannot|refrain|hold back)\b", text, re.I):
+        return "blocked"
+    if re.search(r"\b(?:schedule|calendar|invite|book|reschedule|callback|demo tomorrow|call tomorrow)\b", text, re.I):
+        return "calendar"
+    if re.search(r"\b(?:e-?mail|whatsapp|sms|draft|compose|write)\b", text, re.I):
+        return "draft"
+    if re.search(r"\b(?:find|show|preview|look up|what|which|summari[sz]e|recap|remind)\b", text, re.I):
+        return "lookup"
+    if _SHARE.search(text) and not re.search(r"\b(?:if|unless|maybe|should|might|or|later|tomorrow|when|already|why|how|did|whether)\b", text, re.I):
+        return "share"
+    return "unknown"
 
 
 def match_vault_docs(query: str, product_name: str = "", top_k: int = 1) -> list[dict]:
-    """Match a natural-language voice request to the best document(s) in backend/shared_docs/."""
-    available = list_shared_vault_docs()
-    if not available:
+    """Require explicit topic evidence and resolve every requested topic or none."""
+    text = strip_cowork_wake_phrase(query).casefold()
+    if command_kind(text) in ("blocked", "calendar") or re.search(r"\b(?:or|instead|unless|if)\b", text):
         return []
-
-    clean_query = strip_cowork_wake_phrase(query)
-    q_tokens = _tokenize(clean_query)
-    expanded_q = set(q_tokens)
-    for tok in list(q_tokens):
-        expanded_q.update(_SYNONYMS.get(tok, ()))
-
-    prod_tokens = _tokenize(product_name)
-    scored: list[tuple[float, dict, str]] = []
-    for meta in available:
-        _, text = read_vault_doc_text(meta["filename"])
-        name_tokens = _tokenize(meta["filename"].replace("_", " "))
-        title_tokens = _tokenize(meta["title"])
-        body_tokens = _tokenize(text)
-
-        score = 0.0
-        for tok in expanded_q:
-            weight = 1.0 if tok in q_tokens else 0.55
-            if tok in name_tokens:
-                score += 4.5 * weight
-            if tok in title_tokens:
-                score += 3.0 * weight
-            if tok in body_tokens:
-                score += 1.0 * weight
-
-        # Boost documents belonging to the active call's product when query is ambiguous/generic
-        if prod_tokens and (prod_tokens & (name_tokens | title_tokens)):
-            score += 2.2
-        elif meta["category"] == "General Policy" and ({"refund", "policy", "sla", "exit", "written"} & expanded_q):
-            score += 2.0
-
-        scored.append((score, meta, text))
-
-    scored.sort(key=lambda item: (item[0], item[1]["filename"]), reverse=True)
-    results: list[dict] = []
-    for score, meta, text in scored[: max(1, top_k)]:
-        results.append(
-            {
-                "filename": meta["filename"],
-                "title": meta["title"],
-                "category": meta["category"],
-                "size_bytes": meta["size_bytes"],
-                "preview": meta["preview"],
-                "text": text,
-                "score": round(score, 2),
-            }
-        )
-    return results
+    products = ("shieldpay", "rankboost", "flowsync")
+    active = next((p for p in products if p in product_name.casefold()), None)
+    named = [p for p in products if p in text]
+    if len(named) > 1 or (named and active and active != named[0]):
+        return []
+    if not active and product_name and named:
+        return []
+    active = active or (named[0] if named else None)
+    topics = [k for k, pattern in _TOPICS.items() if re.search(pattern, text)]
+    docs = list_shared_vault_docs()
+    selected = {}
+    for topic in topics:
+        candidates = [d for d in docs if topic in d["filename"] and
+                      (d["category"] == "General Policy" or (active and active in d["filename"]))]
+        if topic == "sla" and len(candidates) > 1:
+            candidates = [d for d in candidates if (d["category"] == "General Policy") == ("refund" in topics)]
+        if len(candidates) != 1:
+            return []
+        doc = candidates[0]
+        selected[doc["filename"]] = doc
+    if len(selected) > top_k:
+        return []
+    return [{**doc, "text": read_vault_doc_text(name)[1], "score": 100.0}
+            for name, doc in selected.items()]
