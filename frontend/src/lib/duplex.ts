@@ -203,13 +203,15 @@ export class Duplex {
         this.h.duck(false);
       }
     }
+    if (this.streaming && this.playback !== null && !this.interrupted && this.h.stream?.partial &&
+        takesFloor(this.h.stream.partial, this.playback) &&
+        (/^(wait|stop|hold on|listen|no)\b/i.test(this.h.stream.partial) ||
+          this.h.stream.partial.split(/\s+/).length >= 3)) {
+      this.interrupted = true;
+      this.h.interrupt();
+    }
     if (this.streaming && !this.pending && this.age < 30000) {
       const partial = this.h.stream?.partial || "";
-      if (this.playback !== null && !this.interrupted && takesFloor(partial, this.playback) &&
-          (/^(wait|stop|hold on|listen|no)\b/i.test(partial) || partial.split(/\s+/).length >= 3)) {
-        this.interrupted = true;
-        this.h.interrupt();
-      }
       const cut = !this.interrupted && this.quiet < 150 && partial && this.h.cutIn(partial, this.age / 1000);
       const brief = this.age - this.quiet < 800;
       // A delayed "Wait" partial should not stall endpointing after a longer

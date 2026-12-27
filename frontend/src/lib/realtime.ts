@@ -39,6 +39,7 @@ export class LiveVoice {
       ws.onmessage = ({ data }) => {
         if (this.closed || ws !== this.ws) return;
         const event = JSON.parse(data);
+        if (event.capture !== undefined && event.capture !== this.capture) return;
         if (event.type === "ready") {
           this.capture = 0;
           this.channel = event.channel;
@@ -60,6 +61,14 @@ export class LiveVoice {
       };
     };
     connect();
+  }
+
+  // The HTTP trainee event can beat the websocket final on a congested link.
+  // It contains the same server-confirmed words. Release only that capture.
+  confirm(id: number, text: string) {
+    if (this.capture !== id || !this.waiting) return;
+    this.waiting(text);
+    this.capturing = false;
   }
 
   start(frames: Float32Array[]) {

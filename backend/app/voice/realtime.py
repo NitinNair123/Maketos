@@ -174,7 +174,7 @@ async def listen(browser, language, channel, authorize, completed):
                 if final:
                     active, ending = None, False
                     future.set_result(text)
-                await browser.send_json(dict(type="final" if final else "partial", text=text))
+                await browser.send_json(dict(type="final" if final else "partial", text=text, capture=channel.capture_id))
                 # At most one provisional LLM draft, and only after an explicit
                 # end marker. The exact final is still required for playback.
                 if not final and ending and not warmed and len(text.split()) >= 4:

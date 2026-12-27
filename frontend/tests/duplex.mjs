@@ -218,3 +218,21 @@ test("price corrections can finish quickly but a request to speak is held", () =
   assert.ok(streamPause("Wait, let me clarify.", true) >= 800);
   assert.ok(streamPause("Wait, that's not the", true) > 250);
 });
+
+test("a late interruption cue stops the buyer even after endpointing", async () => {
+  let resolve;
+  const stream = {
+    start: () => true, write: () => {}, partial: "",
+    finish: () => new Promise(r => { resolve = r; }),
+  };
+  const { events, feed } = fixture([], { stream });
+  await feed(1400, .1);
+  await feed(220);
+  stream.partial = "Wait";
+  await feed(50);
+  assert.deepEqual(events, ["duck", "cut"]);
+  resolve("Wait, is that right?");
+  await feed(1100);
+  assert.equal(events.filter(x => x === "cut").length, 1);
+  assert.deepEqual(events.filter(Array.isArray), [["Wait, is that right?", true, false]]);
+});

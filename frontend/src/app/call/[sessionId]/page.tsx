@@ -749,6 +749,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           form.append("voice_channel", link.channel);
           form.append("voice_turn", voiceTurn);
           form.append("inline_voice", "true");
+          form.append("fast_start", "true");
         }
         if (opts.transcript) form.append("transcript", opts.transcript);
         if (capture) form.append("voice_capture", String(capture));
@@ -923,6 +924,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
 
           if (eventName === "trainee_turn") {
+            if (link && opts.capture && typeof payload.transcript === "string") {
+              link.confirm(opts.capture, payload.transcript);
+            }
             const idx = Number(payload.turn_index ?? 0);
             reconciledTraineeTurnIndex = idx;
             const reconciled: TurnItem = {

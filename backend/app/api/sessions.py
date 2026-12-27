@@ -1007,6 +1007,7 @@ async def process_conversation_turn_stream(
     voice_turn: str | None = Form(default=None, max_length=64),
     voice_capture: int | None = Form(default=None, ge=1),
     inline_voice: bool = Form(default=False),
+    fast_start: bool = Form(default=False),
     utterance_id: str | None = Form(default=None),
     interrupted_customer: bool = Form(default=False),
     customer_interrupted_trainee: bool = Form(default=False),
@@ -1215,14 +1216,21 @@ async def process_conversation_turn_stream(
         if first_frame:
             first_frame = False
             channel = realtime.channels.get((user_id_str, session_id, voice_channel))
-            head = {**frame, "audio": frame["audio"][:3200], "first": True}
+            # Keep the full first block for jitter tolerance. The rest can
+            # flow independently without delaying the transcript commit.
+            head = {**frame, "first": True}
             await events.put(_sse_event("voice_frame", head))
             if channel:
                 try:
                     await channel.browser.send_json(head)
                 except (RuntimeError, WebSocketDisconnect):
                     pass
-            frame = {**frame, "audio": frame["audio"][3200:]}
+            return
+        if fast_start is True:
+            channel = realtime.channels.get((user_id_str, session_id, voice_channel))
+            if channel:
+                await channel.browser.send_json(frame)
+                return
         if frame["audio"]:
             await events.put(_sse_event("voice_frame", frame))
 
