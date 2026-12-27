@@ -3,7 +3,7 @@ type Hooks = {
   duck: (active: boolean) => void;
   interrupt: () => void;
   hold?: () => void;
-  recognize: (frames: Float32Array[], prewarm: boolean) => Promise<string>;
+  recognize: (frames: Float32Array[], prewarm: boolean, signal: AbortSignal) => Promise<string>;
   pause: (text: string) => number;
   cutIn: (text: string, seconds: number) => boolean;
   send: (text: string, interrupted: boolean, cut: boolean) => void;
@@ -36,7 +36,10 @@ export class Duplex {
   private playback: string | null = null;
   private interrupted = false;
   private version = 0;
-  private pending = false;
+  private pending?: AbortController;
+  private sentVersion = 0;
+  private shortReleased = false;
+  private held = false;
   private checked = -1;
   private text = "";
   private lastCheck = -5000;
@@ -58,7 +61,9 @@ export class Duplex {
     this.pre = [];
     this.audio = [];
     this.age = this.quiet = this.onset = this.version = 0;
-    this.pending = this.interrupted = false;
+    this.pending?.abort();
+    this.pending = undefined;
+    this.interrupted = this.shortReleased = this.held = false;
     this.checked = -1;
     this.lastCheck = -5000;
     this.playback = null;
@@ -76,11 +81,12 @@ export class Duplex {
   private async check(limit = false) {
     const boundary = this.audio.length;
     const { epoch, version } = this;
-    this.pending = true;
+    const request = this.pending = new AbortController();
+    this.sentVersion = version;
     this.lastCheck = this.age;
     try {
-      const result = await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360);
-      if (epoch !== this.epoch) return;
+      const result = await this.h.recognize(this.audio.slice(), this.playback === null && this.quiet >= 360, request.signal);
+      if (epoch !== this.epoch || request.signal.aborted) return;
       this.checked = version;
       this.text = result.trim();
       if (takesFloor(result, this.playback)) {
@@ -96,10 +102,10 @@ export class Duplex {
         this.reset();
         return;
       }
-      this.pending = false;
+      this.pending = undefined;
       if (limit) this.split(boundary, false);
     } catch {
-      if (epoch === this.epoch) {
+      if (epoch === this.epoch && !request.signal.aborted) {
         this.reset();
         this.h.error();
       }
@@ -139,15 +145,35 @@ export class Duplex {
     this.quiet = voiced ? 0 : this.quiet + ms;
     if (voiced) this.version++;
     // Pause sustained overlap reversibly, even if recognition is still in flight.
-    if (this.playback !== null && !this.interrupted && this.version === Math.ceil(460 / ms) && voiced) {
-      this.h.hold?.();
+    if (this.playback !== null && !this.interrupted) {
+      if (this.shortReleased && voiced) {
+        this.shortReleased = false;
+        this.h.duck(true);
+      }
+      if (!this.held && this.version * ms >= 360) {
+        this.held = true;
+        this.h.hold?.();
+      }
+      // Never leave a short acknowledgment holding the queue during a network stall.
+      if (!this.held && !this.shortReleased && this.quiet >= 520) {
+        this.shortReleased = true;
+        this.h.duck(false);
+      }
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
       void this.check(true);
       return;
     }
     if (this.age > 45000) { this.reset(); this.h.error(); return; }
-    if (this.pending) return;
+    if (this.pending) {
+      // A newer snapshot includes the old speech. Discard the stale result even
+      // when the transport cannot cancel a transcription already in progress.
+      if (this.age >= 30000 || this.version === this.sentVersion ||
+          this.age - this.lastCheck < 1000 || this.quiet < 460) return;
+      this.pending.abort();
+      void this.check();
+      return;
+    }
     if (this.checked === this.version) {
       if (this.quiet >= this.h.pause(this.text)) this.finish();
       return;
@@ -155,7 +181,7 @@ export class Duplex {
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;
     const longPitch = this.age >= 8000 && this.age - this.lastCheck >= 5000;
     const overlap = this.playback !== null && !this.interrupted;
-    const pause = overlap ? 220 : 380;
+    const pause = overlap ? 220 : 460;
     if (probe || longPitch || (this.quiet >= pause && this.age - this.lastCheck >= 500)) void this.check();
   }
 }

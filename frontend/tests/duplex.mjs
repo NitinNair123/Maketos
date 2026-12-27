@@ -112,3 +112,23 @@ test("short mid-sentence pause avoids an extra transcription", async () => {
   await feed(1200);
   assert.deepEqual(probes, [true]);
 });
+
+test("stalled recognition releases a short cue and cannot overwrite the newer turn", async () => {
+  let release, signal;
+  const { feed, events } = fixture([], {
+    recognize: (_, __, request) => {
+      if (signal) return Promise.resolve("okay wait, what about delivery?");
+      signal = request;
+      return new Promise(resolve => { release = resolve; });
+    },
+  });
+  await feed(300, .1);
+  await feed(800);
+  assert.deepEqual(events, ["duck", "restore"]);
+  await feed(800, .1);
+  await feed(600);
+  assert.ok(signal.aborted);
+  release("okay");
+  await feed(800);
+  assert.deepEqual(events.filter(Array.isArray), [["okay wait, what about delivery?", true, false]]);
+});

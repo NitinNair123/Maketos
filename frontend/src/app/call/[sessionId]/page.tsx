@@ -1710,11 +1710,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           stopVoicePlayback();
         },
         hold: () => player.holdOverlap(),
-        recognize: async (frames, prewarm) => {
+        recognize: async (frames, prewarm, requestSignal) => {
           const response = await speculateTurn(sessionId, {
             utterance_id: crypto.randomUUID(), is_micro_pause: prewarm && !processingTurnRef.current, replace_rolling: true,
             audio_file: encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)),
-            signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+            signal: AbortSignal.any([signal, requestSignal, AbortSignal.timeout(12000)]),
           });
           if (!response) throw new Error("Transcription unavailable");
           return response.rolling_transcript;
