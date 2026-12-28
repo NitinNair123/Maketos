@@ -741,6 +741,7 @@ export async function endSession(sessionId: string, wav?: string): Promise<void>
     let res = await apiFetch(url, wav === undefined ? { method: "POST" } : {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ consent: true, wav }),
+      signal: AbortSignal.timeout(90000),
     });
     if (wav !== undefined && [413, 422].includes(res.status)) res = await apiFetch(url, { method: "POST" });
     if (!res.ok) await throwApiError(res, "Failed to end session");

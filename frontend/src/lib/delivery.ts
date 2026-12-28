@@ -1,26 +1,52 @@
 import { encodeWav16BitMono } from "./audio-recorder";
+import { fitTurns, REVIEW_FRAMES } from "./delivery-selection";
 
-// Keep the first and two most recent submitted turns in this tab only.
+// Retain submitted mic turns only. Thin very long calls evenly before
+// decoding so a busy tab cannot accumulate unlimited recording data.
+export function keepTurn(samples: Blob[], blob: Blob) {
+  samples.push(blob);
+  if (samples.length > 240 || samples.reduce((n, b) => n + b.size, 0) > 24 * 1024 * 1024) {
+    return samples.filter((_, i) => i % 2 === 0 || i === samples.length - 1);
+  }
+  return samples;
+}
+
 export async function deliveryWav(samples: Blob[]) {
   if (!samples.length) return "";
   const decoder = new OfflineAudioContext(1, 1, 16000);
-  const pcm = new Float32Array(18 * 16000);
-  let offset = 0;
+  let turns: Float32Array[] = [];
+  let total = 0;
   for (const sample of samples) {
     try {
       const decoded = await decoder.decodeAudioData(await sample.arrayBuffer());
       const frames = decoded.getChannelData(0);
       const start = frames.findIndex(value => Math.abs(value) > .01);
       if (start < 0) continue;
-      const first = Math.max(0, start - 1600);
-      const length = Math.min(frames.length - first, Math.floor(pcm.length / samples.length), pcm.length - offset);
-      pcm.set(frames.subarray(first, first + length), offset);
-      offset += length;
-    } catch { /* Skip unsupported recordings, preserving the regular debrief. */ }
+      let end = frames.length - 1;
+      while (end > start && Math.abs(frames[end]) <= .01) end--;
+      // Remove edge silence only. Pauses within the turn are useful evidence.
+      const speech = frames.slice(Math.max(0, start - 1600), end + 3201);
+      turns.push(speech);
+      total += speech.length;
+      if (total > REVIEW_FRAMES * 1.25) {
+        turns = fitTurns(turns);
+        total = turns.reduce((n, t) => n + t.length, 0);
+      }
+    } catch { /* Preserve the debrief if a browser cannot decode a turn. */ }
   }
-  if (!offset) return "";
-  const bytes = new Uint8Array(await encodeWav16BitMono(pcm.subarray(0, offset)).arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+  if (!total) return "";
+  const selected = fitTurns(turns);
+  const pcm = new Float32Array(selected.reduce((n, t) => n + t.length, 0));
+  let offset = 0;
+  for (const turn of selected) {
+    pcm.set(turn, offset);
+    offset += turn.length;
+  }
+  // FileReader avoids creating a large intermediate binary string in JS.
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(encodeWav16BitMono(pcm));
+  });
 }

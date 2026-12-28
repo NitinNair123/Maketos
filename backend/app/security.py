@@ -159,6 +159,7 @@ class RequestBodySizeLimitMiddleware:
             or "/documents" in path
             or path.endswith("/document/parse")
             or "/turn" in path
+            or (path.startswith("/api/sessions/") and path.endswith("/end"))
             or path.endswith("/debrief/dictate")
         ):
             return cls.LARGE_MAX_BYTES

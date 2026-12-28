@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from app.auth import get_current_user
 from app.database import Base, get_db
-from app.engines.delivery import DeliverySample, review_delivery
+from app.engines.delivery import DeliverySample, review_delivery, validated_sample
 from app.engines.conversation_engine import prepare_fast_speaking_turn
 from app.engines.languages import LANGUAGE_KEYS, pickup
 from app.main import app
@@ -38,6 +38,22 @@ def test_cold_pickup_withholds_budget_and_competitor_prices():
     assert "₹" not in cold.budget_instruction + cold.competitor_claim_instruction + cold.persona_summary
     state.psych.call_type = "warm_inbound"
     assert "₹" in compile_disclosure_policy(state).budget_instruction
+
+
+def test_four_minute_voice_upload_limit():
+    from app.security import RequestBodySizeLimitMiddleware as Limits
+    def encode(seconds):
+        with io.BytesIO() as f:
+            with wave.open(f, "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes(bytes([0, 5]) * (16000 * seconds))
+            return base64.b64encode(f.getvalue()).decode()
+    sample = DeliverySample(consent=True, wav=encode(240))
+    assert validated_sample(sample.wav)[1] == 240
+    assert len(sample.model_dump_json()) < Limits._max_bytes_for_path("/api/sessions/example/end")
+    assert Limits._max_bytes_for_path("/api/team") == Limits.DEFAULT_MAX_BYTES
+    with pytest.raises(ValueError):
+        validated_sample(encode(241))
 
 
 @pytest.mark.asyncio

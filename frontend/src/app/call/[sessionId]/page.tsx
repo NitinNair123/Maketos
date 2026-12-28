@@ -5,7 +5,7 @@ import Link from "next/link";
 import { LiveVoice } from "@/lib/realtime";
 import { Duplex } from "@/lib/duplex";
 import { connectInput, prepareInput } from "@/lib/voice-input";
-import { deliveryWav } from "@/lib/delivery";
+import { deliveryWav, keepTurn } from "@/lib/delivery";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
 import { useRouter } from "next/navigation";
@@ -738,8 +738,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       const saveSample = () => {
         const blob = opts.reviewBlob ?? opts.audioBlob;
         if (!reviewEnabled.current || !blob || blob.size > 4000000) return;
-        if (samples.current.length === 3) samples.current.splice(1, 1);
-        samples.current.push(blob);
+        samples.current = keepTurn(samples.current, blob);
       };
       const optimisticId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const streamingId = `stream-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
