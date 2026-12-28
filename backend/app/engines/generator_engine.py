@@ -526,6 +526,8 @@ def generate_customer_world_state(
             pool_keys = ["bargain_hunter", "quality_skeptic", "burned_past_buyer", "busy_impatient_pro"]
             if rng.random() < 0.18:
                 pool_keys.append("unconvertible_already_enrolled")
+        if call_type == "warm_inbound":
+            pool_keys = [k for k in pool_keys if k != "hostile_cold_call"]
         arch_key = rng.choice(pool_keys)
 
     arch = ARCHETYPES[arch_key]
@@ -675,7 +677,7 @@ def generate_customer_world_state(
         initial_trust = max(20, arch["trust"] - 10)
         initial_patience = max(45, max(25, min(95, arch["patience"] + diff_patience_mod)) - 10)
     else:
-        lead_source_value = rng.choice(lead_sources)
+        lead_source_value = rng.choice(lead_sources) + " · Requested more information"
         background_summary_value = f"{persona['profession']} based in {persona['city']} evaluating {product_name}."
         known_requirement_value = f"Inquired about {product_name} pricing and outcome track record."
         initial_trust = arch["trust"]

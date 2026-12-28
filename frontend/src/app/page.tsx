@@ -1,5 +1,7 @@
 "use client";
 
+import { CoachingInbox } from "@/components/Team";
+
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -91,6 +93,7 @@ export default function HomePage() {
   const [voiceStrategy, setVoiceStrategy] = useState<string>("silent_dev");
   const [ttsMode, setTtsMode] = useState<"quality" | "fast">("fast");
   const [recommendedArchetype, setRecommendedArchetype] = useState<string | null>(null);
+  const [reviewVoice, setReviewVoice] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [showCalcDrawer, setShowCalcDrawer] = useState(false);
   const [showUsagePopover, setShowUsagePopover] = useState(false);
@@ -337,7 +340,7 @@ export default function HomePage() {
       try {
         sessionStorage.setItem(
           `session_boot_${data.session_id}`,
-          JSON.stringify({ ...data, call_type: data.call_type ?? callType })
+          JSON.stringify({ ...data, call_type: data.call_type ?? callType, reviewVoice })
         );
       } catch {
         // Ignore storage quota errors; call page cleanly hydrates from GET /api/sessions/{id}
@@ -895,6 +898,11 @@ export default function HomePage() {
                 <a href="#pitches"><span>Pitch</span><strong>{selectedProduct?.name || "Choose a pitch"}</strong></a>
                 <a href="#setup">Call setup <span aria-hidden="true">↓</span></a>
               </div>
+              <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-300">
+                <input type="checkbox" className="mt-1 shrink-0 accent-teal-300" checked={reviewVoice}
+                  onChange={e => setReviewVoice(e.target.checked)} />
+                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 18 seconds of my mic turns to Google Gemini at hang-up for confidence and modulation feedback. PitchCraft saves the assessment only. Use server audio.</span>
+              </label>
               <div className="hero-actions flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
@@ -947,6 +955,7 @@ export default function HomePage() {
           </div>
         </section>
 
+        {status && <CoachingInbox />}
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
         {status?.skill_summary && (
           <section className="mastery glass-panel animate-fade-up stagger-1 mb-7 rounded-3xl p-5">

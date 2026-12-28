@@ -478,11 +478,28 @@ def prepare_fast_speaking_turn(
         if move.kind == "permission" and not context.situation:
             if state.psych.archetype_key == "busy_impatient_pro" or state.psych.initial_mood == "slightly_rushed":
                 system_prompt += "\nYou have limited time. Say how much time you can spare without explaining why."
-            elif state.psych.archetype_key == "hostile_cold_call":
+            elif state.psych.call_type == "cold_call" and state.psych.archetype_key == "hostile_cold_call":
                 system_prompt += "\nYou dislike unsolicited calls. Be curt without inventing a scheduling conflict."
             else:
                 system_prompt += "\nYou are available. A normal acknowledgment is enough. No time limit or backstory."
         system_prompt += "\n" + move.instruction
+        if not relationship_memory:
+            if state.psych.call_type == "warm_inbound":
+                system_prompt += (
+                    "\nWARM INBOUND: You personally requested information about the product in your profile. "
+                    "Remember this throughout, even if the caller uses a vague term or mispronounces it. "
+                    "Never deny the enquiry, claim a wrong number or treat this as unsolicited. "
+                    "If details differ, clarify what you actually asked about. Once the caller confirms the topic, "
+                    "volunteer one relevant need or practical question if appropriate. Don't keep repeating the enquiry. "
+                    "Interest is not agreement. Keep your genuine objections and all decision and budget constraints."
+                )
+            else:
+                system_prompt += (
+                    "\nCOLD OUTBOUND: This is an unexpected approach, not a mistaken number. "
+                    "If they claim you enquired, correct that assumption briefly. Otherwise respond to the actual pitch. "
+                    "Don't demand the introduction again or keep saying you never asked. "
+                    "For a relevant pitch, show curiosity or raise one concrete concern."
+                )
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]

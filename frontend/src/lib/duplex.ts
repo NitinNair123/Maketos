@@ -14,7 +14,7 @@ type Hooks = {
   recognize: (frames: Float32Array[], prewarm: boolean, signal: AbortSignal) => Promise<string>;
   pause: (text: string) => number;
   cutIn: (text: string, seconds: number) => boolean;
-  send: (text: string, interrupted: boolean, cut: boolean) => void;
+  send: (text: string, interrupted: boolean, cut: boolean, frames: Float32Array[]) => void;
   status: (message: string) => void;
   error: () => void;
 };
@@ -102,9 +102,9 @@ export class Duplex {
   }
 
   private finish(cut = false) {
-    const { text, interrupted, playback } = this;
+    const { text, interrupted, playback, audio } = this;
     this.reset();
-    if (takesFloor(text, playback)) this.h.send(text, interrupted, cut);
+    if (takesFloor(text, playback)) this.h.send(text, interrupted, cut, audio);
   }
 
   private async check(limit = false) {

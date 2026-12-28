@@ -257,37 +257,22 @@ def get_opening_greeting(
             return "ହ୍ୟାଲୋ? କିଏ କହୁଛନ୍ତି?"
         return "Hello? Who's this?"
 
-    if lang == "hinglish":
-        return (
-            f"Hello? Haan, {first_name} bol raha hoon—kis silsile mein call kiya?"
-            if is_male
-            else f"Hello? Haan, {first_name} bol rahi hoon—kahan se call kar rahe hain?"
-        )
-    if lang == "hindi":
-        return (
-            f"हैलो? हाँ, मैं {first_name} बोल रहा हूँ—बताइए किस बारे में कॉल किया?"
-            if is_male
-            else f"हैलो? हाँ, मैं {first_name} बोल रही हूँ—बताइए कहाँ से कॉल कर रहे हैं?"
-        )
-    if lang == "tamil":
-        return f"ஹலோ? சொல்லுங்க, {first_name} பேசுறேன்—எந்த விஷயமா கால் பண்ணீங்க?"
-    if lang == "telugu":
-        return f"హలో? చెప్పండి, {first_name} మాట్లాడుతున్నాను—ఏ విషయం గురించి కాల్ చేశారు?"
-    if lang == "kannada":
-        return f"ಹಲೋ? ಹೇಳಿ, {first_name} ಮಾತಾಡ್ತಿದ್ದೀನಿ—ಯಾವ ವಿಷಯಕ್ಕೆ ಕಾಲ್ ಮಾಡಿದ್ರಿ?"
-    if lang == "bengali":
-        return f"হ্যালো? হ্যাঁ, {first_name} বলছি—কোন বিষয়ে কল করেছেন বলুন?"
-    if lang == "marathi":
-        return f"हॅलो? हो, {first_name} बोलतोय—कोणत्या कामासाठी कॉल केला?" if is_male else f"हॅलो? हो, {first_name} बोलतेय—कोणत्या कामासाठी कॉल केला?"
-    if lang == "gujarati":
-        return f"હેલો? હા, {first_name} બોલું છું—કયા કામ માટે કૉલ કર્યો?"
-    if lang == "malayalam":
-        return f"ഹലോ? പറയൂ, {first_name} ആണ് സംസാരിക്കുന്നത്—എന്ത് കാര്യത്തിനാണ് വിളിച്ചത്?"
-    if lang == "punjabi":
-        return f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਿਹਾ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?" if is_male else f"ਹੈਲੋ? ਹਾਂਜੀ, {first_name} ਬੋਲ ਰਹੀ ਹਾਂ—ਦੱਸੋ ਕਿਸ ਬਾਰੇ ਕਾਲ ਕੀਤੀ?"
-    if lang == "odia":
-        return f"ହ୍ୟାଲୋ? ହଁ, {first_name} କହୁଛି—କେଉଁ ବିଷୟରେ କଲ୍ କରିଥିଲେ କୁହନ୍ତୁ?"
-    return f"Hello, {first_name} speaking. Who's calling?"
+    # The caller may be unknown, but the enquiry is real.
+    warm = {
+        "english": f"Hi, {first_name} here. Is this about my enquiry?",
+        "hinglish": f"Haan ji, {first_name} here. Maine details maangi thi, usi ke liye call hai?",
+        "hindi": f"नमस्ते, मैं {first_name}। मैंने जानकारी माँगी थी, उसी बारे में कॉल है?",
+        "tamil": f"ஹலோ, {first_name} பேசுறேன். நான் விவரம் கேட்டிருந்தேனே, அதுக்காகவா?",
+        "telugu": f"హలో, నేను {first_name}. నేను వివరాలు అడిగాను కదా, దాని గురించేనా?",
+        "kannada": f"ಹಲೋ, ನಾನು {first_name}. ನಾನು ವಿವರ ಕೇಳಿದ್ದೆ, ಅದರ ಬಗ್ಗೇನಾ?",
+        "bengali": f"হ্যালো, {first_name} বলছি। আমি যে তথ্য চেয়েছিলাম, সেই ব্যাপারে?",
+        "marathi": f"हॅलो, मी {first_name}. मी माहिती विचारली होती, त्यासाठी फोन केलाय का?",
+        "gujarati": f"હેલો, હું {first_name}. મેં માહિતી માંગી હતી, એના માટે ફોન કર્યો છે?",
+        "malayalam": f"ഹലോ, {first_name} ആണ്. ഞാൻ വിവരങ്ങൾ ചോദിച്ചിരുന്നു, അതിനെക്കുറിച്ചാണോ?",
+        "punjabi": f"ਹੈਲੋ, ਮੈਂ {first_name}। ਮੈਂ ਜਾਣਕਾਰੀ ਮੰਗੀ ਸੀ, ਉਸੇ ਬਾਰੇ ਫ਼ੋਨ ਹੈ?",
+        "odia": f"ହେଲୋ, ମୁଁ {first_name}। ମୁଁ ତଥ୍ୟ ମାଗିଥିଲି, ସେ ବିଷୟରେ ଫୋନ୍ କରିଛନ୍ତି କି?",
+    }
+    return warm.get(lang, warm["english"])
 
 
 def list_supported_languages_public() -> list[dict]:
@@ -343,5 +328,5 @@ def pickup(psych, first_name: str, gender: str, *, days: int | None = None,
         if lang == "english" and psych.verbosity == "talkative":
             return "Hello, who's calling, please?"
     elif lang == "english" and psych.verbosity == "blunt_short":
-        return f"Yes, {first_name} here."
+        return f"Hi, {first_name} here. Calling about the pricing?"
     return get_opening_greeting(lang, first_name, gender, call_type=psych.call_type)

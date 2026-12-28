@@ -43,6 +43,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, get_db
 from app.security import session_create_limiter, speculate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
+from app.engines.delivery import DeliverySample, review_delivery
 from app.engines.followup import agreement
 from app.engines.cowork_vault import is_cowork_wake_command
 from app.engines.dictate_engine import dictate_post_call_note  # noqa: F401 (re-exported for test patches)
@@ -1622,6 +1623,7 @@ async def end_session_and_build_debrief(
     session_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    delivery: DeliverySample | None = None,
 ) -> dict:
     await _get_owned_session(db, session_id, current_user)
     # Await any in-flight background rubric tasks cleanly before building debrief (no 50ms guesswork!)
@@ -1671,11 +1673,16 @@ async def end_session_and_build_debrief(
                 ).where(CreditUsageLedger.session_id == session_id)
             )
         ).all()
+        review_allowed = (
+            delivery is not None and delivery.consent and current_user.voice_recording_consent
+            and sim_session.recording_consent_granted and sim_session.user_id == current_user.id
+            and any(t.speaker == "trainee" for t in turns)
+        )
         world_state_snapshot = world_state.model_copy(deep=True)
 
     # Phase B: Generate coaching debrief OUTSIDE session lock so slow LLM calls never block other ops
     debrief_providers: list[str] = []
-    report = await generate_coaching_debrief(
+    coaching = generate_coaching_debrief(
         world_state_snapshot,
         turns,
         provider_out=debrief_providers,
@@ -1683,6 +1690,17 @@ async def end_session_and_build_debrief(
         session_doc_providers=list(doc_rows),
         ledger_unit_providers=[(r[0], r[1], int(r[2] or 0)) for r in ledger_rows],
     )
+
+    if review_allowed:
+        report, rating = await asyncio.gather(coaching, review_delivery(delivery))
+        report["delivery"] = rating
+        method = report.get("methodology_scorecard", {}).get("overall_score")
+        if rating["status"] == "rated" and isinstance(method, (int, float)):
+            report["combined_score"] = round(.8 * method + .2 * rating["score"])
+    else:
+        report = await coaching
+        if delivery and delivery.consent:
+            report["delivery"] = {"status": "no_sample"}
 
     # Phase C: Persist idempotently under session lock (re-check if another concurrent request finished first)
     async with _get_session_lock(session_id):

@@ -732,12 +732,17 @@ export async function fetchSessionState(sessionId: string): Promise<SessionState
   return promise;
 }
 
-export async function endSession(sessionId: string): Promise<void> {
+export async function endSession(sessionId: string, wav?: string): Promise<void> {
   const existing = inFlightEndRequests.get(sessionId);
   if (existing) return existing;
 
   const promise = (async () => {
-    const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/end`, { method: "POST" });
+    const url = API_BASE + "/api/sessions/" + sessionId + "/end";
+    let res = await apiFetch(url, wav === undefined ? { method: "POST" } : {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ consent: true, wav }),
+    });
+    if (wav !== undefined && [413, 422].includes(res.status)) res = await apiFetch(url, { method: "POST" });
     if (!res.ok) await throwApiError(res, "Failed to end session");
   })().finally(() => {
     inFlightEndRequests.delete(sessionId);

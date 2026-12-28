@@ -11,7 +11,10 @@ function fixture(words, options = {}) {
     recognize: async () => words.shift(),
     pause: () => 900,
     cutIn: () => false,
-    send: (...args) => events.push(args),
+    send: (text, interrupted, cut, audio) => {
+      assert.ok(audio.length && audio[0] instanceof Float32Array);
+      events.push([text, interrupted, cut]);
+    },
     status: () => {},
     error: () => events.push("error"),
     ...options,

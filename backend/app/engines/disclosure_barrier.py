@@ -61,7 +61,7 @@ def compile_disclosure_policy(
         enquiry_clause = "This began as an unsolicited call. You did not enquire. Remember what the caller has since explained. "
     else:
         enquiry_clause = (
-            f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)} "
+            f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)}. Source: {_safe_prompt_text(identity.lead_source, 140)} "
             f"(public list price: ₹{list_price_int:,}). "
         )
     persona_summary = (

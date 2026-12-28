@@ -58,6 +58,11 @@ interface TrajectoryPoint {
 }
 
 interface DebriefData {
+  combined_score?: number;
+  delivery?: {
+    status:string; score?:number; confidence?:number; modulation?:number;
+    seconds?:number; evidence?:string; exercise?:string;
+  };
   outcome: string;
   coaching_flags: string[];
   what_went_well: { turn_index: number; quote: string; insight: string }[];
@@ -969,6 +974,19 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             )}
           </div>
         </header>
+        {report.delivery && <section className="glass-panel animate-fade-up rounded-3xl p-5 sm:p-6">
+          <h2 className="text-xl font-semibold">Voice delivery</h2>
+          {report.delivery.status === "rated" ? <>
+            <p className="my-3 text-sm text-slate-300">Gemini reviewed {report.delivery.seconds} seconds of sampled speech. Confidence describes how steady the delivery sounded.</p>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[["Combined",report.combined_score],["Delivery",report.delivery.score],["Vocal confidence",report.delivery.confidence],["Modulation",report.delivery.modulation]].map(([label,score])=>
+                <div key={label} className="surface-recessed rounded-xl p-3"><div className="text-xs text-slate-300">{label}</div><strong className="text-2xl text-teal-200">{score??"—"}</strong> / 100</div>)}
+            </div>
+            <p className="mt-3 text-xs text-slate-400">Combined score uses 80% sales technique and 20% delivery. The original methodology score stays separate.</p>
+            <p className="mt-4 text-sm">{report.delivery.evidence}</p>
+            <p className="mt-2 text-sm text-teal-200"><strong>Try next time</strong> · {report.delivery.exercise}</p>
+          </> : <p className="mt-2 text-sm text-slate-300">{report.delivery.status==="unavailable"?"Voice review was unavailable.":"No usable speech sample. Use server audio and speak for a few seconds."} Your sales score is unaffected.</p>}
+        </section>}
 
         {/* Achievements */}
         {report.earned_achievements.length > 0 && (

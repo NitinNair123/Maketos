@@ -1,5 +1,7 @@
 "use client";
 
+import { Assignments } from "@/components/Team";
+
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -169,6 +171,7 @@ export default function AdminPage() {
           </div>
           <Hero3DOrb size={72} active tone="emerald" />
         </section>
+        <Assignments version={users.map(u=>u.id+u.is_active).join(",")}/>
 
         {errorMsg && (
           <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">

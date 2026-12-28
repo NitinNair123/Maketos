@@ -5,6 +5,7 @@ import Link from "next/link";
 import { LiveVoice } from "@/lib/realtime";
 import { Duplex } from "@/lib/duplex";
 import { connectInput, prepareInput } from "@/lib/voice-input";
+import { deliveryWav } from "@/lib/delivery";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
 import { useRouter } from "next/navigation";
@@ -167,6 +168,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const pttReleasedEarlyRef = useRef<boolean>(false);
   const processingTurnRef = useRef<boolean>(false);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const samples = useRef<Blob[]>([]);
+  const reviewEnabled = useRef(false);
+  const [reviewActive, setReviewActive] = useState(false);
   const endingCallRef = useRef<boolean>(false);
   const utteranceIdRef = useRef<string | null>(null);
   const autoListenActiveRef = useRef<boolean>(false);
@@ -534,6 +538,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     };
 
     const boot = getCachedBoot();
+    samples.current = [];
+    reviewEnabled.current = Boolean((boot as {reviewVoice?: boolean} | null)?.reviewVoice);
+    setReviewActive(reviewEnabled.current);
     if (boot) {
       setLeadCard(boot.lead_card);
       setPinnedVoice(boot.pinned_voice);
@@ -703,6 +710,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       customerInterruptedTrainee?: boolean;
       utteranceId?: string | null;
       capture?: number;
+      reviewBlob?: Blob;
     }): Promise<boolean> => {
       if (endingCallRef.current || processingTurnRef.current || callEnded) return false;
 
@@ -727,6 +735,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setErrorBanner(null);
 
       // Render trainee bubble immediately (0ms perceived latency) before network round-trip
+      const saveSample = () => {
+        const blob = opts.reviewBlob ?? opts.audioBlob;
+        if (!reviewEnabled.current || !blob || blob.size > 4000000) return;
+        if (samples.current.length === 3) samples.current.splice(1, 1);
+        samples.current.push(blob);
+      };
       const optimisticId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const streamingId = `stream-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const optimisticText = opts.transcript?.trim() || (opts.audioBlob ? "Sending voice message..." : "");
@@ -865,6 +879,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setStreamingReplyActive(false);
         setLiveDraft("");
 
+        saveSample();
         if (!suppressOutput.current) void playVoice({
           text: data.customer_turn.transcript,
           audioBase64: data.customer_turn.audio_base64,
@@ -1025,6 +1040,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               setTurns((prev) => prev.filter((item) => item.optimistic_id !== optimisticId));
               return;
             }
+            saveSample();
             const ct = (payload.customer_turn || {}) as Record<string, unknown>;
             const turnProvider =
               typeof payload.llm_provider === "string"
@@ -1552,6 +1568,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         if (canReuseSpeculatedTranscript) {
           void submitTurnToBackend({
             transcript: lastSpeculatedText.trim(),
+            reviewBlob: blob,
             utteranceId: uttId,
             interrupted: !customerInterruptedThisTurnRef.current && interruptedThisTurnRef.current,
             customerInterruptedTrainee: customerInterruptedThisTurnRef.current,
@@ -1783,7 +1800,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             turnsSinceCustomerInterruptRef.current >= 2 &&
             shouldCutIn(text, elapsed, getCustomerInterruptThresholdSec(actions.liveMood), true);
         },
-        send: (transcript, interrupted, customerInterruptedTrainee) => {
+        send: (transcript, interrupted, customerInterruptedTrainee, frames) => {
           queue = queue.then(async () => {
             while (!signal.aborted && processingTurnRef.current) {
               await new Promise(resolve => setTimeout(resolve, 50));
@@ -1794,7 +1811,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               setCustomerCutInBanner(true);
             } else turnsSinceCustomerInterruptRef.current++;
             setInterruptedBanner(interrupted && !COWORK_WAKE_RE.test(transcript));
-            await duplexActions.current.submitTurnToBackend({ transcript, interrupted, customerInterruptedTrainee });
+            const reviewBlob = reviewEnabled.current ? encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)) : undefined;
+            await duplexActions.current.submitTurnToBackend({ transcript, interrupted, customerInterruptedTrainee, reviewBlob });
           }).catch(failed);
         },
         status: setDuplexStatus,
@@ -1913,7 +1931,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       while (processingTurnRef.current && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      await endSession(sessionId);
+      const wav = reviewEnabled.current ? await deliveryWav(samples.current).catch(() => "") : undefined;
+      await endSession(sessionId, wav);
+      samples.current = [];
       router.push(`/debrief/${sessionId}`);
     } catch (err) {
       setErrorBanner(
@@ -2376,6 +2396,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
             </div>
             <div className="audio-tools flex items-center gap-2">
+              {reviewActive && <button className="rounded-lg border border-teal-200/30 px-2 py-1 text-[11px] text-teal-200"
+                title="Discard voice samples and turn off Gemini review" disabled={endingCall}
+                onClick={() => { reviewEnabled.current = false; samples.current = []; setReviewActive(false); }}>
+                Voice review · Cancel
+              </button>}
               <button
                 type="button"
                 aria-pressed={lineAudioEnabled}
