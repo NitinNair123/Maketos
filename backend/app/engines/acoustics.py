@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def acoustic_profile(pcm: bytes) -> list[dict]:
+def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[int, ...] = ()) -> list[dict]:
     # 40 ms windows, 20 ms hop at 16 kHz. Bound FFT memory on long calls.
     x = np.frombuffer(pcm, dtype="<i2")
     frames = np.lib.stride_tricks.sliding_window_view(x, 640)[::320]
@@ -26,6 +26,10 @@ def acoustic_profile(pcm: bytes) -> list[dict]:
     rms = np.concatenate(levels)
     pitch = np.concatenate(pitches)
     active = rms > max(40, np.percentile(rms, 90) * .075)
+    centers = np.arange(len(rms))*320 + 320
+    turns = np.searchsorted(joins, centers, side="right")
+    if speech is not None:
+        active = speech[centers]
     sections = np.array_split(np.arange(len(rms)), 3 if len(rms) >= 900 else 1)
     profile = []
     for idx in sections:
@@ -39,8 +43,17 @@ def acoustic_profile(pcm: bytes) -> list[dict]:
             profile.append({"limited_voicing": True})
             continue
         low, high = np.percentile(voiced, [10, 90])
-        gaps = np.diff(np.flatnonzero(active[idx])) - 1
+        points = idx[active[idx]]
+        gaps = (np.diff(points) - 1)[np.diff(turns[points]) == 0]
+        db = 20 * np.log10(np.maximum(1, rms[points]))
+        # Only internal gaps count toward pause time.
+        extra = {}
+        if speech is not None:
+            extra = {"speech_seconds": round(len(points)*.02, 2),
+                     "level_span_db": round(float(np.percentile(db,90)-np.percentile(db,10)),1),
+                     "pause_seconds": round(float(gaps[gaps >= 15].sum()*.02),2)}
         profile.append({
+            **extra,
             "pitch_span_semitones": round(float(12 * np.log2(high / low)), 1),
             "pause_fraction_percent": round(float(100 * gaps[gaps >= 15].sum() / len(idx)), 1),
             "pauses_over_300ms": int((gaps >= 15).sum()),

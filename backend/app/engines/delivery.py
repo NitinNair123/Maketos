@@ -1,5 +1,6 @@
 """Optional end-of-call acoustic coaching. Never persist or log the submitted WAV."""
 import asyncio
+import logging
 import json
 import base64
 import io
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.engines.acoustics import acoustic_profile
+from app.engines.silero import speech_mask
 
 
 MAX_FRAMES = 240 * 16000
@@ -17,8 +19,15 @@ MAX_ENCODED = 4 * ((MAX_FRAMES * 2 + 44 + 2) // 3)
 
 
 class DeliverySample(BaseModel):
+    joins: list[int] = Field(default_factory=list, max_length=240)
     consent: bool = False
     wav: str = Field(default="", max_length=MAX_ENCODED)
+
+
+class Section(BaseModel):
+    confidence: int = Field(ge=0, le=100)
+    modulation: int = Field(ge=0, le=100)
+    tip: str = Field(min_length=3, max_length=180)
 
 
 class Assessment(BaseModel):
@@ -27,6 +36,10 @@ class Assessment(BaseModel):
     modulation: int = Field(ge=0, le=100)
     evidence: str = Field(min_length=3, max_length=350)
     exercise: str = Field(min_length=3, max_length=280)
+
+
+class HybridAssessment(Assessment):
+    sections: list[Section]
 
 
 TASK = """Coach only the audible delivery in these chronological mic turns from one sales trainee.
@@ -93,7 +106,36 @@ gaps frequently break the flow or endings trail off. When the speech stays
 clear and even, acknowledge that even if the pitch is flat.
 Score the whole performance, not just the closing section. Avoid invented
 details and do not recite the measurements.
+Return exactly one sections entry per measurement in order, with independent
+confidence and modulation scores plus one short practical tip specific to that
+interval. Use the sample timestamps (seconds), not the original call clock.
+For limited_voicing or unassessable intervals use placeholder scores of 0.
+Keep confidence unchanged when only pitch variety improves. Judge steadiness
+from phrase continuity and endings first. Compare speech time, pauses and
+level span (middle 80% in dB) with what you hear. Never infer confidence
+from absolute volume or assume a wide level range is good. Ignore turn joins.
 """ + json.dumps(profile)
+
+
+_cpu = asyncio.Semaphore(2)
+
+
+def measure(pcm: bytes, joins: list[int]):
+    frames = len(pcm)//2
+    if joins != sorted(set(joins)) or any(j <= 0 or j >= frames for j in joins):
+        raise ValueError("Invalid turn offsets")
+    try:
+        mask = speech_mask(pcm, joins)
+    except Exception:
+        logging.getLogger(__name__).warning("Silero unavailable, using energy-based pauses")
+        mask = None
+    if mask is not None and mask.sum() < 16000:
+        return [], "silero-v6.3"
+    profile = acoustic_profile(pcm, mask, tuple(joins))
+    for i, part in enumerate(profile):
+        part.update(start_s=round(i*frames/16000/len(profile),1),
+                    end_s=round((i+1)*frames/16000/len(profile),1))
+    return profile, "silero-v6.3" if mask is not None else "energy"
 
 
 async def review_delivery(sample: DeliverySample) -> dict:
@@ -106,17 +148,23 @@ async def review_delivery(sample: DeliverySample) -> dict:
     if not settings.gemini_api_key:
         return {"status": "unavailable"}
     # Compute relative prosody only, never compare the speaker to a population.
-    profile = await asyncio.to_thread(acoustic_profile, base64.b64decode(audio)[44:])
+    try:
+        async with _cpu:
+            profile, detector = await asyncio.to_thread(measure, base64.b64decode(audio)[44:], sample.joins)
+    except ValueError:
+        return {"status": "insufficient"}
+    if not any(not p.get("limited_voicing") for p in profile):
+        return {"status": "insufficient"}
     task = delivery_prompt(profile)
     body = {
         "contents": [{"parts": [{"text": task}, {"inlineData": {"mimeType": "audio/wav", "data": audio}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json",
-                             "responseJsonSchema": Assessment.model_json_schema()},
+                             "responseJsonSchema": HybridAssessment.model_json_schema()},
     }
     try:
         async with asyncio.timeout(60), httpx.AsyncClient(timeout=40) as client:
             for attempt in range(4):
-                model = settings.gemini_model
+                model = settings.gemini_delivery_model
                 response = await client.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                     headers={"x-goog-api-key": settings.gemini_api_key}, json=body,
@@ -126,11 +174,15 @@ async def review_delivery(sample: DeliverySample) -> dict:
                 await asyncio.sleep(2 ** attempt)
             response.raise_for_status()
             parts = response.json()["candidates"][0]["content"]["parts"]
-            result = Assessment.model_validate_json(parts[-1]["text"])
+            result = HybridAssessment.model_validate_json(parts[-1]["text"])
     except (TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
         return {"status": "unavailable"}
     if not result.assessable:
         return {"status": "insufficient"}
-    return {"status": "rated", "seconds": seconds, "model": model, "sections": profile,
+    if len(result.sections) == len(profile):
+        for part, rating in zip(profile, result.sections):
+            if not part.get("limited_voicing"):
+                part.update(rating.model_dump())
+    return {"detector": detector, "status": "rated", "seconds": seconds, "model": model, "sections": profile,
             "score": round((result.confidence + result.modulation) / 2),
-            **result.model_dump(exclude={"assessable"})}
+            **result.model_dump(exclude={"assessable", "sections"})}

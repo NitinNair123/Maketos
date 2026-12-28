@@ -60,7 +60,8 @@ interface TrajectoryPoint {
 interface DebriefData {
   combined_score?: number;
   delivery?: {
-    sections?: {pitch_span_semitones?:number; pause_fraction_percent?:number}[];
+    detector?:string;
+    sections?: {confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
     status:string; score?:number; confidence?:number; modulation?:number;
     seconds?:number; evidence?:string; exercise?:string;
   };
@@ -978,26 +979,29 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         {report.delivery && <section className="glass-panel animate-fade-up rounded-3xl p-5 sm:p-6">
           <h2 className="text-xl font-semibold">Voice delivery</h2>
           {report.delivery.status === "rated" ? <>
-            <p className="my-3 text-sm text-slate-300">Gemini reviewed {report.delivery.seconds} seconds of sampled speech. Confidence describes how steady the delivery sounded.</p>
+            <p className="my-3 text-sm text-slate-300">{"silero-v6.3" === report.delivery.detector ? "Silero measured speech and Gemini reviewed" : "Gemini reviewed"} {report.delivery.seconds} seconds of sampled speech. Confidence describes how steady the delivery sounded.</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[["Combined",report.combined_score],["Delivery",report.delivery.score],["Vocal confidence",report.delivery.confidence],["Modulation",report.delivery.modulation]].map(([label,score])=>
                 <div key={label} className="surface-recessed rounded-xl p-3"><div className="text-xs text-slate-300">{label}</div><strong className="text-2xl text-teal-200">{score??"—"}</strong> / 100</div>)}
             </div>
             <p className="mt-3 text-xs text-slate-400">Combined score uses 80% sales technique and 20% delivery. The original methodology score stays separate.</p>
-            {report.delivery.sections?.length === 3 && <div className="mt-4">
+            {!!report.delivery.sections?.length && <div className="mt-4">
               <h3 className="text-sm font-semibold">How your delivery changed</h3>
               <div className="my-2 grid gap-2 sm:grid-cols-3">
                 {report.delivery.sections.map((part, index) => (
                   <div key={index} className="surface-recessed rounded-xl p-3 text-sm">
-                    <strong className="text-teal-200">{["Opening", "Middle", "Close"][index]}</strong>
+                    <strong className="text-teal-200">{report.delivery?.sections?.length === 1 ? "Sample" : ["Opening", "Middle", "Close"][index]}{part.start_s != null && ` · ${part.start_s}–${part.end_s}s`}</strong>
                     {part.pitch_span_semitones == null ? <p>Too little voiced audio</p> : <>
+                      {part.confidence != null && <p className="my-2 font-medium">Confidence {part.confidence} · Modulation {part.modulation}</p>}
                       <p>Pitch span · {part.pitch_span_semitones} semitones</p>
                       <p>Time in pauses · {part.pause_fraction_percent}%</p>
+                      {part.level_span_db != null && <p>Volume range · {part.level_span_db} dB</p>}
+                      {part.tip && <p className="mt-2 text-teal-100">{part.tip}</p>}
                     </>}
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-slate-400">Measured across thirds of the submitted audio. Pitch span covers the middle 80% of voiced pitch. Pauses count gaps of at least 0.3 seconds and can include joins between clips. Longer pauses can be deliberate.</p>
+              <p className="text-xs text-slate-400">Times refer to sampled mic audio, excluding buyer turns. Pitch span covers the middle 80% of voiced pitch. Pauses count gaps of at least 0.3 seconds. Longer pauses can be deliberate.</p>
             </div>}
             <p className="mt-4 text-sm">{report.delivery.evidence}</p>
             <p className="mt-2 text-sm text-teal-200"><strong>Try next time</strong> · {report.delivery.exercise}</p>

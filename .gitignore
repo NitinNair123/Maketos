@@ -29,3 +29,5 @@ out/
 dist/
 next-env.d.ts
 *.tsbuildinfo
+
+/backend/models/silero-v6.3.onnx

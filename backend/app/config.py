@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     sarvam_token_factory_model: str = "glm5.3-flash"
     sarvam_prism_model: str = "sarvam-prism"
     gemini_api_key: str = ""
+    gemini_delivery_model: str = "gemini-3.1-flash-lite"
     gemini_model: str = "gemini-2.5-flash"
     gemini_rubric_model: str = ""  # Optional lighter/faster model for async rubric judge; defaults to gemini_model
     groq_api_key: str = ""

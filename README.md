@@ -365,3 +365,14 @@ npm run typecheck
 ## Roadmap & License
 - Shipped & upcoming milestones (Auth, In-call RAG, Methodology Scorecard, Multi-Playbook Library, RAG Citation Audit, Dictate & Samvaad shipped): see [docs/ROADMAP.md](docs/ROADMAP.md).
 - Licensed under the [MIT License](LICENSE).
+
+### Optional hybrid voice review
+
+Install the backend lockfile and run `python -m scripts.install_silero` from
+`backend/` at deployment. The installer verifies the [Silero VAD v6.3](https://github.com/snakers4/silero-vad/tree/v6.3)
+ONNX model before use. If unavailable, the service falls back to energy-based
+pause measurements. Set `GEMINI_DELIVERY_MODEL` to override the voice-only
+default `gemini-3.1-flash-lite`. Consenting users send up to 240 seconds of
+sampled mic audio for analysis. Times are relative to that sample. The
+debrief stores measurements and coaching, never the WAV. Confidence describes
+audible steadiness. Pitch range alone should not determine it.

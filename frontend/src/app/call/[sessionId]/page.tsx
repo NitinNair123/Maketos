@@ -1933,8 +1933,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       while (processingTurnRef.current && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      const wav = reviewEnabled.current ? await deliveryWav(samples.current).catch(() => "") : undefined;
-      await endSession(sessionId, wav);
+      const joins: number[] = [];
+      const wav = reviewEnabled.current ? await deliveryWav(samples.current, joins).catch(() => "") : undefined;
+      await endSession(sessionId, wav, joins);
       samples.current = [];
       router.push(`/debrief/${sessionId}`);
     } catch (err) {

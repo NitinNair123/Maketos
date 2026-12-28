@@ -30,12 +30,13 @@ def test_sections_separate_pitch_and_silence():
 
 @pytest.mark.asyncio
 async def test_review_retries_temporary_capacity_error(monkeypatch):
+    monkeypatch.setattr("app.engines.delivery.speech_mask", lambda pcm, joins: np.repeat(np.abs(np.frombuffer(pcm,"<i2").reshape(-1,320)).max(axis=1)>0,320))
     attempts = []
     async def post(self, url, *, headers, json):
         attempts.append(url)
         assert "pitch_span_semitones" in json["contents"][0]["parts"][0]["text"]
         assert json["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "audio/wav"
-        result = '{"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
+        result = '{"sections":[],"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
         return httpx.Response(503 if len(attempts)==1 else 200, request=httpx.Request("POST", url),
                               json={"candidates":[{"content":{"parts":[{"text":result}]}}]})
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
@@ -46,6 +47,31 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
         w.writeframes(signal())
     d = await review_delivery(DeliverySample(consent=True,wav=base64.b64encode(buf.getvalue()).decode()))
     assert len(attempts)==2 and attempts[0]==attempts[1]
+    assert d["detector"] == "silero-v6.3" and "gemini-3.1-flash-lite" in attempts[0]
     assert len(d["sections"]) == 3
     assert d["sections"][0]["pause_fraction_percent"] > d["sections"][1]["pause_fraction_percent"]
     assert d["status"]=="rated" and "wav" not in d
+
+
+def test_no_cross_turn_pause_and_offsets(monkeypatch):
+    from app.engines.delivery import measure
+    audio = signal()
+    speech = np.ones(len(audio)//2, dtype=bool)
+    speech[32000:48000] = False
+    monkeypatch.setattr("app.engines.delivery.speech_mask", lambda *args: speech)
+    sections, detector = measure(audio, [40000])
+    assert detector == "silero-v6.3"
+    assert sections[0]["pause_seconds"] == 0
+    assert measure(audio, [])[0][0]["pause_seconds"] == 1
+    assert sections[2]["start_s"] == 16 and sections[2]["end_s"] == 24
+    with pytest.raises(ValueError):
+        measure(audio, [40000, 100])
+
+
+def test_missing_model_keeps_acoustic_review(monkeypatch):
+    from app.engines.delivery import measure
+    def missing(*args):
+        raise FileNotFoundError()
+    monkeypatch.setattr("app.engines.delivery.speech_mask", missing)
+    sections, detector = measure(signal(), [])
+    assert detector == "energy" and len(sections) == 3

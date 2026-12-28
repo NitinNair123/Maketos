@@ -11,7 +11,7 @@ export function keepTurn(samples: Blob[], blob: Blob) {
   return samples;
 }
 
-export async function deliveryWav(samples: Blob[]) {
+export async function deliveryWav(samples: Blob[], joins: number[]) {
   if (!samples.length) return "";
   const decoder = new OfflineAudioContext(1, 1, 16000);
   let turns: Float32Array[] = [];
@@ -39,6 +39,7 @@ export async function deliveryWav(samples: Blob[]) {
   const pcm = new Float32Array(selected.reduce((n, t) => n + t.length, 0));
   let offset = 0;
   for (const turn of selected) {
+    if (offset) joins.push(offset);
     pcm.set(turn, offset);
     offset += turn.length;
   }

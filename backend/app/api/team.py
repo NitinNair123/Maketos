@@ -103,6 +103,7 @@ async def progress(trainee_id: str, user: User = Depends(get_current_user), db: 
         calls.append({"date": date.date().isoformat(), "outcome": outcome,
                       "kind": world.get("psych", {}).get("call_type"), "method": card.get("overall_score"),
                       "skills": {s["label"]: s["score"] for s in card.get("stages", []) if "label" in s and "score" in s},
+                      "sections": voice.get("sections", []),
                       "confidence": voice.get("confidence"), "modulation": voice.get("modulation")})
     return {"trainee": person(trainee), "calls": calls, "notes": await notes(db, trainee.id, user.id)}
 
