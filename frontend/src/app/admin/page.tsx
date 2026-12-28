@@ -130,7 +130,7 @@ export default function AdminPage() {
   return (
     <div className="min-h-screen text-slate-100">
       <nav className="sticky top-0 z-20 border-b border-sky-200/15 bg-[#060d1a]/82 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3.5">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
           <div className="flex items-center gap-3">
             <Link href="/" className="text-sm font-bold tracking-tight text-white hover:text-sky-200">
               PitchCraft
@@ -160,7 +160,7 @@ export default function AdminPage() {
       </nav>
 
       <main className="mx-auto max-w-6xl space-y-6 px-5 py-8">
-        <section className="glass-panel animate-fade-up flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
+        <section className="workspace-intro glass-panel animate-fade-up flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">Accounts &amp; API Access</h1>
             <p className="mt-1 text-sm text-sky-100/75">

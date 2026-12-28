@@ -103,7 +103,7 @@ export default function LoginPage() {
         <div className="space-y-4 lg:col-span-6">
           <form
             onSubmit={handleSubmit}
-            className="glass-panel animate-fade-up stagger-1 rounded-3xl p-6 sm:p-7"
+            className="workspace-intro glass-panel animate-fade-up stagger-1 rounded-3xl p-6 sm:p-7"
           >
           {checkingSession ? (
             <p className="py-6 text-center text-sm text-slate-300">Checking session…</p>

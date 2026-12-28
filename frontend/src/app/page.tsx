@@ -692,7 +692,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="relative min-h-screen">
+    <div className="dashboard relative min-h-screen">
       {/* Top Studio Navbar */}
       <nav className="sticky top-0 z-20 border-b border-sky-200/15 bg-[#060d1a]/82 shadow-[inset_0_-1px_0_rgba(255,255,255,0.06)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3.5">
@@ -876,22 +876,26 @@ export default function HomePage() {
 
       <main className="relative z-10 mx-auto max-w-6xl px-5 py-8 sm:py-10">
         {/* Cinematic 3D Split Hero */}
-        <section className="glass-panel animate-fade-up mb-8 rounded-3xl p-6 sm:p-8">
+        <section className="practice-hero glass-panel animate-fade-up mb-8 rounded-3xl p-6 sm:p-8">
           <div className="grid items-center gap-6 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-7">
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 font-semibold text-white">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
-                  Powered by Sarvam AI · 12 Voice Modes
+                  Sarvam AI · 12 voice modes
                 </span>
               </div>
               <h1 className="text-3xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl">
                 Practice closing <span className="text-gradient-animated">before the real call.</span>
               </h1>
               <p className="max-w-xl text-sm leading-relaxed text-sky-100/80 sm:text-[15px]">
-                Rehearse real-world sales calls with autonomous AI buyers, hidden budgets, live RAG document checks, and hands-free <strong className="text-white">&ldquo;Hey Cowork&rdquo;</strong> assistance.
+                Handle objections, defend your price and get feedback after the call.
               </p>
-              <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="pitch-shortcuts">
+                <a href="#pitches"><span>Pitch</span><strong>{selectedProduct?.name || "Choose a pitch"}</strong></a>
+                <a href="#setup">Call setup <span aria-hidden="true">↓</span></a>
+              </div>
+              <div className="hero-actions flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
                   disabled={launching || !selectedProductId}
@@ -914,36 +918,38 @@ export default function HomePage() {
                     <path d="M19 10v2a7 7 0 01-14 0v-2" />
                     <line x1="12" y1="19" x2="12" y2="22" />
                   </svg>
-                  {coachBriefingLoading ? "Preparing Briefing..." : "Voice Coach Briefing"}
+                  {coachBriefingLoading ? "Preparing..." : "Hear briefing"}
                 </button>
                 {status?.providers_configured.voice_widget && (
                   <a href="/voice-coach.html" className="btn-glass rounded-full px-5 py-3 text-sm font-semibold text-sky-200">
-                    Talk to the coach
+                    Talk to coach
                   </a>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-col items-center justify-center lg:col-span-5">
-              <Hero3DOrb size={216} active={launching || coachBriefingLoading} tone="sky" />
-              {status?.skill_summary && (
-                <div className="glass-dock mt-2 px-4 py-1.5 text-center">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200/90">
-                    {status.skill_summary.level_title}
-                  </span>
-                  <span className="mx-1.5 text-white/30">·</span>
-                  <span className="font-mono text-xs font-bold text-white tabular-nums">
-                    {status.skill_summary.overall_mastery}/100 Mastery
-                  </span>
-                </div>
-              )}
+            <div className="hero-art hidden items-center justify-center lg:col-span-5 lg:flex" aria-hidden="true">
+              <svg viewBox="0 0 440 240" fill="none" className="absolute w-full">
+                <defs>
+                  <linearGradient id="signal">
+                    <stop stopColor="#54f7d9" />
+                    <stop offset="1" stopColor="#9eafff" />
+                  </linearGradient>
+                </defs>
+                <g stroke="url(#signal)" strokeOpacity=".32">
+                  {Array.from({length: 15}, (_, i) => (
+                    <path key={i} d={`M0 120 Q58 ${22 + i * 11} 115 120 T225 120 T335 120 Q390 ${215 - i * 11} 440 120`} />
+                  ))}
+                </g>
+              </svg>
+              <Hero3DOrb size={248} active={launching || coachBriefingLoading} tone="cyan" />
             </div>
           </div>
         </section>
 
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
         {status?.skill_summary && (
-          <section className="glass-panel animate-fade-up stagger-1 mb-7 rounded-3xl p-5">
+          <section className="mastery glass-panel animate-fade-up stagger-1 mb-7 rounded-3xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <AnimatedScoreRing
@@ -975,14 +981,6 @@ export default function HomePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={coachBriefingLoading}
-                  onClick={() => void handlePlayCoachBriefing()}
-                  className="shrink-0 rounded-xl border border-cyan-300/40 bg-cyan-400/15 px-3 py-2 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-400/25 disabled:opacity-40"
-                >
-                  {coachBriefingLoading ? "Briefing..." : "Voice Coach Briefing"}
-                </button>
-                <button
-                  type="button"
                   disabled={launching || !selectedProductId}
                   onClick={() => {
                     const drill = status.skill_summary!.recommended_next_drill;
@@ -996,7 +994,7 @@ export default function HomePage() {
                   }}
                   className="shrink-0 rounded-xl border border-sky-300/40 bg-sky-400/15 px-3.5 py-2 text-xs font-semibold text-sky-100 transition hover:bg-sky-400/25 disabled:opacity-40"
                 >
-                  Practice Recommended Drill →
+                  Practice this drill →
                 </button>
               </div>
             </div>
@@ -1008,7 +1006,7 @@ export default function HomePage() {
                 {coachBriefingScript}
               </div>
             )}
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="skill-bars mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
               {status.skill_summary.skills.map((sk) => (
                 <div key={sk.key} className="surface-recessed rounded-xl p-3">
                   <div className="flex items-center justify-between gap-1 text-xs">
@@ -1056,7 +1054,7 @@ export default function HomePage() {
 
         <div className="grid items-start gap-7 lg:grid-cols-12">
           {/* Left: Product Playbooks */}
-          <section className="animate-fade-up space-y-4 lg:col-span-7">
+          <section id="pitches" className="min-w-0 animate-fade-up space-y-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/30 bg-sky-400/15 font-mono text-xs font-semibold text-sky-200">
@@ -1292,7 +1290,7 @@ export default function HomePage() {
           </section>
 
           {/* Right: Call Setup Studio Card */}
-          <section className="glass-panel animate-fade-up stagger-2 rounded-3xl p-6 lg:sticky lg:top-20 lg:col-span-5">
+          <section id="setup" className="min-w-0 glass-panel animate-fade-up stagger-2 rounded-3xl p-6 lg:sticky lg:top-20 lg:col-span-5">
             <div className="mb-5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full border border-sky-300/30 bg-sky-400/15 font-mono text-xs font-semibold text-sky-200">

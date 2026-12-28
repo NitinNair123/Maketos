@@ -225,8 +225,9 @@ export function Hero3DOrb({
       }
     };
 
+    let inView = false;
     const onVisibilityChange = () => {
-      if (document.hidden) {
+      if (document.hidden || !inView) {
         cancelAnimationFrame(rafId);
       } else if (!prefersReduced) {
         cancelAnimationFrame(rafId);
@@ -235,12 +236,14 @@ export function Hero3DOrb({
     };
 
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (prefersReduced) {
-      render(0);
-    } else {
-      rafId = requestAnimationFrame(render);
-    }
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      onVisibilityChange();
+    });
+    if (prefersReduced) render(0);
+    else observer.observe(canvas);
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(rafId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (canHover && !prefersReduced) {

@@ -840,7 +840,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
 
       <main className="mx-auto max-w-5xl space-y-7 px-5 pt-8">
         {/* Outcome Hero */}
-        <header className="surface-card animate-fade-up rounded-3xl p-6">
+        <header className="workspace-intro surface-card animate-fade-up rounded-3xl p-6">
           <div className="flex flex-wrap items-center gap-2.5">
             <span
               className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${outcomeBadgeClass(

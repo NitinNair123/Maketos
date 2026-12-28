@@ -557,3 +557,169 @@ dialog.drawer-dialog::backdrop {
     color: #cbd5e1;
   }
 }
+
+/* Shared interaction and surface treatments */
+:where(button:enabled, summary, [role="button"]) { cursor: pointer; }
+:where(h1,h2) { text-wrap: balance; }
+:where(.surface-card,.glass-panel,.surface-elevated) { overflow-wrap: anywhere; }
+.btn-primary, .btn-segment-active {
+  background: linear-gradient(115deg, #9bf5df, #6de4d4 65%, #80e0ef);
+  color: #052537;
+}
+.input-field:focus { border-color:#64decf; box-shadow:0 0 0 3px #64decf22; }
+.spotlight-card:has([aria-pressed="true"]) {
+  border-color:#72ecd4aa;
+  background:linear-gradient(120deg,#154047,#10263e);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.dashboard) { scroll-behavior:smooth; }
+  .skill-bars .h-full { transform-origin:left; animation:fill-skill .72s var(--pc-ease) .14s backwards; }
+  .hero-art svg { animation:drift 7s ease-in-out infinite alternate; }
+  .phone-card, .call-stage { animation:fadeUp .32s var(--pc-ease); }
+  .voice-controls button:active { transform:scale(.97); }
+}
+@keyframes fill-skill { from { transform:scaleX(0); } }
+@keyframes drift { from { transform:scaleY(.65); } to { transform:scaleY(1.15); } }
+
+/* Practice dashboard */
+.dashboard main { padding-top:clamp(16px,3vh,32px); }
+.practice-hero {
+  background:radial-gradient(ellipse 46% 130% at 83% 45%,#13607855,transparent),
+    linear-gradient(115deg,#142943,#0e1c33 70%,#151e40);
+  margin-bottom:20px;
+}
+.practice-hero h1 { letter-spacing:-.047em; }
+.hero-art { position:relative; isolation:isolate; }
+.hero-art svg { mask-image:linear-gradient(90deg, transparent, black 15% 85%,transparent); z-index:-1; }
+.pitch-shortcuts { display:flex; align-items:center; gap:16px; font-size:13px; }
+.pitch-shortcuts a { display:flex; min-width:0; gap:7px; align-items:center; color:#91eddc; }
+.pitch-shortcuts a:last-child { flex:none; }
+.pitch-shortcuts a:hover { text-decoration:underline; }
+.pitch-shortcuts strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#edf6ff; }
+.pitch-shortcuts a:first-child span { color:#accaeb; }
+.hero-actions > * { justify-content:center; text-align:center; }
+.dashboard :is(#pitches,#setup) { scroll-margin-top:90px; }
+.dashboard main h2 { font-size:17px; }
+.mastery > div:first-child > div:first-child { flex:1 1 430px; }
+.mastery p { line-height:1.6; color:#b7c9df; }
+.skill-bars > div { border-color:#93d9ff22; }
+@media (max-width: 639px) {
+  .dashboard nav > div, .dashboard main { padding-inline:14px; }
+  .dashboard nav > div { gap:8px; padding-block:9px; }
+  .dashboard nav > div > div:last-child { width:100%; justify-content:space-between; gap:4px; }
+  .dashboard nav :is(button,a) { padding-inline:clamp(6px,2.6vw,14px); }
+  .dashboard nav .absolute { max-width:calc(100vw - 28px); }
+  .dashboard :is(#pitches,#setup) { scroll-margin-top:122px; }
+  .practice-hero,.mastery,#setup { padding:16px; border-radius:20px; }
+  .practice-hero { margin-bottom:14px; }
+  .practice-hero h1 { font-size:clamp(26px,7.6vw,34px); }
+  .pitch-shortcuts { font-size:12px; gap:10px; }
+  .hero-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0; }
+  .hero-actions > * { padding:11px 4px; font-size:12px; }
+  .hero-actions > :first-child,.hero-actions > :last-child:nth-child(2) { grid-column:1/-1; font-size:14px; }
+  .mastery > div:first-child { gap:10px; }
+  .mastery > div:first-child > div:first-child { gap:12px; }
+  .skill-bars { gap:6px; }
+  .skill-bars > div { padding:9px; }
+  .skill-bars > div:last-child:nth-child(odd) { grid-column:1/-1; }
+  #setup > div:first-child > span { max-width:44%; }
+}
+
+/* Buyer conversation */
+.buyer-call { --signal:#65e9d2; background:radial-gradient(ellipse at 30% 0,#102541,transparent 66%),#070f1f; }
+.buyer-call[data-voice="recording"] { --signal:#ff96ae; }
+.buyer-call[data-voice="speaking"] { --signal:#80caff; }
+.buyer-call[data-voice="ringing"] { --signal:#fcd27c; }
+.buyer-call[data-voice="cowork"] { --signal:#69e7ff; }
+.buyer-call[data-voice="ended"] { --signal:#93a5bb; }
+.buyer-call header,.buyer-presence,.call-dock { border-inline:0; }
+.buyer-presence {
+  box-shadow:inset 3px 0 var(--signal);
+  background:linear-gradient(105deg,color-mix(in srgb,var(--signal) 10%,#0b192d),#0b182d 70%);
+  transition:box-shadow .35s ease;
+}
+.phone-stage { align-items:safe center; }
+.phone-card { background:radial-gradient(circle at 50% 26%,color-mix(in srgb,var(--signal) 14%,transparent),transparent 42%),#0d1b32; }
+.transcript { min-height:0; overscroll-behavior:contain; }
+.transcript .animate-message-in { max-width:880px; margin-inline:auto; }
+.chat-bubble { overflow-wrap:anywhere; box-shadow:0 6px 14px #02061730; }
+.chat-bubble.rounded-br-md { background:linear-gradient(115deg,#15607a,#244997); border:1px solid #77dbff52; }
+.chat-bubble.rounded-bl-md { background:#142541; border-color:#aecaff35; }
+.call-dock { background:linear-gradient(165deg,#11233b,#0b1528); padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+.voice-controls > button:first-of-type:is(.bg-sky-500,.bg-sky-600) {
+  background:linear-gradient(110deg,#85f3db,#6ad8ed); color:#062437;
+  box-shadow:0 5px 20px #59e3cc21;
+}
+.quick-moves { overflow-x:auto; white-space:nowrap; scrollbar-width:thin; padding:3px; }
+.quick-moves button { min-height:32px; border-radius:20px; padding-inline:12px; }
+.call-dock form input { min-width:0; font-size:14px; }
+.call-dock form button:enabled { background:#8cebd9; color:#062437; }
+@media (max-width: 639px), (max-height: 690px) {
+  .buyer-call header { gap:5px; padding:6px 10px; }
+  .buyer-call header > div:last-child { flex-shrink:1; }
+  .buyer-presence { gap:6px; padding:6px 12px; }
+  .audio-tools { flex-wrap:wrap; gap:5px; }
+  .transcript { padding:12px; }
+  .chat-bubble { padding:9px 13px; max-width:90%; }
+  .call-dock { padding:9px 10px max(9px,env(safe-area-inset-bottom)); }
+  .call-dock > div > * { margin-block:0 6px; }
+  .call-dock > div > :last-child { margin-bottom:0; }
+  .call-dock form input { font-size:16px; }
+  .voice-controls { gap:5px; flex-wrap:wrap; }
+  .voice-controls > button { min-height:44px; padding:8px; gap:4px; }
+  .voice-controls > button:first-of-type { min-width:84px; }
+  .quick-moves > span { display:none; }
+  .phone-stage { padding:8px; }
+  .phone-card { padding:14px; border-radius:24px; }
+  .phone-card > * { margin-top:10px; }
+}
+.practice-hero > div > div:first-child { min-width:0; }
+.pitch-shortcuts a:first-child span { flex:none; }
+.pitch-shortcuts a:first-child { overflow-wrap:normal; }
+@media(max-width:359px) {
+  .dashboard nav > div > div:first-child p { display:none; }
+  .voice-controls [role="group"] button { padding-inline:5px; }
+  .voice-controls > button:last-child { font-size:11px; padding-inline:5px; }
+  .voice-controls > button:last-child svg { display:none; }
+}
+@media(max-width:639px) {
+  .buyer-call header > div:last-child { width:100%; justify-content:space-between; }
+  .buyer-call header > div:last-child > button { flex:auto; justify-content:center; }
+  .audio-tools button { min-height:30px; }
+  .phone-card button.bg-sky-500 { background:#7ce9d7; color:#052537; }
+}
+@media(max-height:550px) {
+  .buyer-call header { max-height:30dvh; overflow-y:auto; }
+  .call-stage { overflow-y:auto; }
+  .transcript { flex:1 0 150px; }
+}
+
+.workspace-intro {
+  background:radial-gradient(ellipse at top right,#15546475,transparent 68%),linear-gradient(135deg,#142943,#0b182e);
+  border-color:#88e3e239;
+}
+.workspace-intro h1 { letter-spacing:-.04em; }
+@media(max-width:639px) {
+  .workspace-intro { padding:18px; border-radius:20px; }
+  .workspace-intro input { font-size:16px; }
+}
+
+@media (min-width:640px) and (max-height:550px) {
+  .call-stage { display:grid; grid-template-columns:minmax(0,1fr) minmax(340px,46%); grid-template-rows:auto 1fr; }
+  .call-stage > * { grid-column:1; min-width:0; }
+  .call-stage .call-dock { grid-column:2; grid-row:1 / span 10; overflow-y:auto; border-left:1px solid var(--pc-border-card); }
+  .call-dock .voice-controls { gap:4px; }
+  .voice-controls button { padding-inline:6px; font-size:11px; }
+  .voice-controls kbd, .call-dock .cowork-tip, .quick-moves > span { display:none; }
+  .call-stage .transcript { min-height:100px; }
+  .call-dock > div > * { margin-bottom:4px; }
+}
+
+.buyer-call header > div:first-child { overflow:hidden; }
+.buyer-call header > div:first-child span { white-space:nowrap; flex-shrink:0; }
+.buyer-call header > div:first-child span.truncate { flex-shrink:1; }
+@media (min-width:640px) and (max-width:1023px) {
+  .buyer-call header { height:auto; flex-wrap:wrap; padding:6px 12px; gap:6px; }
+  .buyer-call header > div:last-child { flex-shrink:0; gap:5px; }
+  .buyer-call header > div:last-child button { padding-inline:7px; }
+}

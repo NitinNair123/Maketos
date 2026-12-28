@@ -1931,7 +1931,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const canInterruptNow = (isAiSpeaking || streamingReplyActive) && !isRecording && !callEnded;
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-[#060d1a]">
+    <div data-voice={callEnded ? "ended" : isRinging ? "ringing" : coworkListening ? "cowork" : isRecording ? "recording" : isAiSpeaking ? "speaking" : "ready"} className="buyer-call flex h-[100dvh] flex-col overflow-hidden bg-[#060d1a]">
       {/* Slim Top Call Bar */}
       <header className="surface-elevated flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-x-0 border-t-0 border-b border-sky-200/15 bg-[#060d1a]/88 px-3 py-2 sm:h-14 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0">
         <div className="flex min-w-0 items-center gap-3">
@@ -2053,8 +2053,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Center Call Stage */}
         {viewMode === "phone" ? (
-          <section className="flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.12),transparent_55%)] px-4 py-6">
-            <div className="surface-elevated flex w-full max-w-sm flex-col items-center rounded-[2.5rem] px-6 py-7">
+          <section className="phone-stage flex min-w-0 flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.12),transparent_55%)] px-4 py-6">
+            <div className="phone-card surface-elevated flex w-full max-w-sm flex-col items-center rounded-[2.5rem] px-6 py-7">
               {/* Top Phone Status */}
               <div className="flex w-full items-center justify-between text-[11px] text-zinc-400">
                 <span className="inline-flex items-center gap-1.5 font-medium">
@@ -2268,9 +2268,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </div>
           </section>
         ) : (
-        <section className="flex min-w-0 flex-1 flex-col">
+        <section className="call-stage flex min-w-0 flex-1 flex-col">
           {/* Prospect Live Presence Strip */}
-          <div className="surface-recessed flex shrink-0 flex-wrap items-center justify-between gap-3 border-x-0 border-t-0 border-b border-sky-200/15 bg-[#081224]/75 px-4 py-3 sm:px-5">
+          <div className="buyer-presence surface-recessed flex shrink-0 flex-wrap items-center justify-between gap-3 border-x-0 border-t-0 border-b border-sky-200/15 bg-[#081224]/75 px-4 py-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-3.5">
               <VoiceAuraOrb
                 initials={getInitials(leadCard?.full_name)}
@@ -2335,7 +2335,47 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="pointer-events-none hidden xl:flex">
+              <div className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0b231d]/95 px-3 py-1.5 text-[11px] font-medium text-emerald-100 shadow-lg backdrop-blur">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    callEnded
+                      ? "bg-zinc-400"
+                      : isRinging
+                      ? "animate-ping bg-amber-300"
+                      : coworkListening || coworkSending
+                      ? "animate-pulse bg-cyan-300"
+                      : isRecording
+                      ? "animate-pulse bg-rose-400"
+                      : processingTurn || speculatingDraft
+                      ? "animate-pulse bg-emerald-300"
+                      : isAiSpeaking
+                      ? "animate-pulse bg-sky-200"
+                      : "bg-emerald-400"
+                  }`}
+                />
+                <span>
+                  {callEnded
+                    ? `Call ended · ${callOutcome.replace(/_/g, " ")}`
+                    : isRinging
+                    ? `Ringing ${leadCard?.full_name?.split(" ")[0] || "prospect"}...`
+                    : coworkListening
+                    ? "Cowork listening..."
+                    : coworkSending
+                    ? "Cowork sharing doc..."
+                    : isRecording
+                    ? "Listening to you..."
+                    : speculatingDraft
+                    ? "Preparing reply..."
+                    : processingTurn
+                    ? "Buyer thinking..."
+                    : isAiSpeaking
+                    ? "Buyer speaking..."
+                    : "Line open · Ready"}
+                </span>
+              </div>
+            </div>
+            <div className="audio-tools flex items-center gap-2">
               <button
                 type="button"
                 aria-pressed={lineAudioEnabled}
@@ -2490,7 +2530,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           )}
 
           {/* Transcript Feed */}
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5">
+          <div className="transcript flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-5">
             {loadingSession ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
                 <span className="h-6 w-6 animate-spin rounded-full border-2 border-sky-300/30 border-t-sky-300" />
@@ -2505,7 +2545,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     className={`animate-message-in flex flex-col ${isRep ? "items-end" : "items-start"}`}
                   >
                     <div
-                      className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
+                      className={`chat-bubble max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
                         isRep
                           ? t.optimistic_id
                             ? "rounded-br-md bg-gradient-to-br from-sky-500/85 to-blue-600/85 text-white/95 shadow-md shadow-sky-950/30"
@@ -2613,7 +2653,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </div>
 
           {/* Ergonomic Voice & Input Dock */}
-          <div className="surface-elevated shrink-0 border-x-0 border-b-0 border-t border-sky-200/15 bg-[#081224]/92 px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="call-dock surface-elevated shrink-0 border-x-0 border-b-0 border-t border-sky-200/15 bg-[#081224]/92 px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3">
               {coachWhisperEnabled && coachWhisper && !callEnded && (
                 <div
@@ -2627,7 +2667,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </div>
               )}
               {/* Primary Voice Controls Row */}
-              <div className="flex items-center justify-center gap-2 sm:gap-3">
+              <div className="voice-controls flex items-center justify-center gap-2 sm:gap-3">
                 {/* Mode Toggle Pill (visible on mobile + desktop: Hold | Tap | Auto) */}
                 <div
                   role="group"
@@ -2866,7 +2906,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </div>
               )}
 
-              <p className="text-center text-[10px] text-slate-400">
+              <p className="cowork-tip hidden text-center text-[11px] text-slate-400 sm:block">
                 Tip: Just say <span className="font-semibold text-cyan-300/90">&ldquo;Hey Cowork, share the pricing doc&rdquo;</span> anytime while speaking — no button needed.
               </p>
 
@@ -2919,23 +2959,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 const testDiscountPrice = Math.round((productInfo?.selling_price || 25000) * 0.6);
                 const quickMoves = [
                   {
-                    label: "Discovery Question",
+                    label: "Discovery",
                     prompt:
                       "Before we get into pricing, what is the biggest challenge or outcome you are hoping to solve right now?",
                   },
                   {
-                    label: "Proof & Refund Guarantee",
+                    label: "Proof & refund",
                     prompt:
                       "We back this with verified onboarding SLAs and a written refund guarantee so there is zero risk on your side.",
                   },
                   {
-                    label: "Test Discount Gate (40% Off)",
+                    label: "Offer 40% off",
                     prompt: `If I approve a special 40% discount today at ₹${testDiscountPrice.toLocaleString(
                       "en-IN"
                     )}, would you sign up right now?`,
                   },
                   {
-                    label: "Polite Disqualify",
+                    label: "Disqualify",
                     prompt:
                       "Based on what you shared, our solution may not be the right fit right now — I would rather be honest than waste your budget.",
                   },
@@ -2944,7 +2984,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   <div
                     role="group"
                     aria-label="Quick Sales Moves"
-                    className="flex flex-wrap items-center gap-1.5"
+                    className="quick-moves flex items-center gap-1.5"
                   >
                     <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Quick Moves:
@@ -2952,6 +2992,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     {quickMoves.map((move) => (
                       <button
                         key={move.label}
+                        title={move.prompt}
                         type="button"
                         disabled={processingTurn || callEnded || loadingSession}
                         onClick={() => void handleQuickMove(move.prompt)}
@@ -2971,7 +3012,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   disabled={processingTurn || callEnded || loadingSession}
                   onChange={(e) => setTextInput(e.target.value)}
                   aria-label="Type your reply"
-                  placeholder="Or type your reply in English / Hinglish and press Enter..."
+                  placeholder="Type a reply…"
                   className="input-field w-full rounded-xl py-2.5 pl-4 pr-20 text-xs disabled:opacity-40"
                 />
                 <button
@@ -3387,48 +3428,6 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             </label>
           </div>
         </aside>
-      </div>
-
-      {/* Tactile Live Status Pill (Red-Pen inspired) */}
-      <div className="pointer-events-none fixed bottom-4 left-4 z-30 hidden sm:flex">
-        <div className="flex items-center gap-2 rounded-full border border-emerald-500/30 bg-[#0b231d]/95 px-3 py-1.5 text-[11px] font-medium text-emerald-100 shadow-lg backdrop-blur">
-          <span
-            className={`h-2 w-2 rounded-full ${
-              callEnded
-                ? "bg-zinc-400"
-                : isRinging
-                ? "animate-ping bg-amber-300"
-                : coworkListening || coworkSending
-                ? "animate-pulse bg-cyan-300"
-                : isRecording
-                ? "animate-pulse bg-rose-400"
-                : processingTurn || speculatingDraft
-                ? "animate-pulse bg-emerald-300"
-                : isAiSpeaking
-                ? "animate-pulse bg-sky-200"
-                : "bg-emerald-400"
-            }`}
-          />
-          <span>
-            {callEnded
-              ? `Call ended · ${callOutcome.replace(/_/g, " ")}`
-              : isRinging
-              ? `Ringing ${leadCard?.full_name?.split(" ")[0] || "prospect"}...`
-              : coworkListening
-              ? "Cowork listening..."
-              : coworkSending
-              ? "Cowork sharing doc..."
-              : isRecording
-              ? "Listening to you..."
-              : speculatingDraft
-              ? "Pre-warming reply..."
-              : processingTurn
-              ? "Buyer thinking..."
-              : isAiSpeaking
-              ? "Buyer speaking..."
-              : "Line open · Ready"}
-          </span>
-        </div>
       </div>
 
       <DealCalculatorDrawer

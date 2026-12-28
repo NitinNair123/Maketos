@@ -81,11 +81,11 @@ export default function VoiceCheck() {
     } catch { fail(); }
   }
 
-  return <main className="mx-auto max-w-xl px-6 py-24">
+  return <main className="workspace-intro glass-panel animate-fade-up mx-auto mt-12 w-[92%] max-w-xl rounded-3xl p-8">
     <p className="text-sm font-semibold text-sky-300">PitchCraft / Auto voice</p>
     <h1 className="mt-4 text-3xl font-semibold">Full duplex audio check</h1>
     <p className="mt-4 text-sky-100/80">Check whether this browser can listen while the buyer speaks. This silent test uses generated audio and scripted transcripts. It uses no microphone, network transcription or call credits.</p>
-    <button className="mt-8 rounded-xl bg-sky-300 px-5 py-3 font-semibold text-sky-950 disabled:opacity-50" disabled={running} onClick={run}>Run audio check</button>
+    <button className="btn-primary btn-shimmer mt-8 rounded-xl px-5 py-3 font-semibold text-sky-950 disabled:opacity-50" disabled={running} onClick={run}>Run audio check</button>
     <p role="status" className="mt-5">{status}</p>
   </main>;
 }
