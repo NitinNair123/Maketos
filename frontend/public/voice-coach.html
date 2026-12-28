@@ -7,24 +7,76 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net blob: data:; worker-src blob:; connect-src 'self' wss://*.sarvam.ai; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <title>Practice coach · PitchCraft</title>
   <style>
-    *{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui;color:#edf6ff;background:radial-gradient(ellipse at 65% 15%,#113056,transparent 66%),#080e1c;min-height:100svh}
-    main{width:min(92%,610px);margin:auto;padding:5vh 0}a{color:#92deff;text-decoration:none;font-weight:600}article{margin:6vh 0 1rem;padding:clamp(18px,5vw,38px);border-radius:28px;border:1px solid #344965;background:#101d33}
-    small{color:#6fe6d7;text-transform:uppercase;letter-spacing:.12em;font-weight:700}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;line-height:1.07;margin:16px 0}p{color:#b5c6df}blockquote{margin:20px 0;border-left:3px solid #4fd4d2;padding-left:16px}
-    #widget>div>div:last-child{position:relative!important;inset:auto!important;width:100%}#widget{margin:24px 0 4px}#widget button{cursor:pointer}#status{font-size:14px;color:#aae0f5}footer{font-size:13px;color:#a4bad7}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(ellipse at 50% 20%,#112e48,transparent 68%),#080f1e;color:#f4f8ff;font:16px/1.5 system-ui;min-height:100svh}
+    main{width:min(92%,610px);margin:auto;padding:clamp(16px,4vh,52px) 0}
+    header,.prompt{display:flex;align-items:center;justify-content:space-between;gap:14px}
+    header{font-size:14px;color:#adc0da}
+    a{color:#edf6ff;text-decoration:none;font-weight:650}
+    a:hover{color:#7de9dc}
+    article{text-align:center;margin:22px 0 16px;padding:clamp(18px,4vw,36px);background:linear-gradient(155deg,#142943,#0e1a30 67%);border:1px solid #304763;border-radius:28px;box-shadow:0 25px 70px #0003;animation:enter .45s ease-out}
+    small{color:#84ecda;text-transform:uppercase;letter-spacing:.15em;font-size:11px;font-weight:750}
+    h1,p,footer{text-wrap:balance}
+    h1{font-size:clamp(27px,5vw,40px);letter-spacing:-.045em;line-height:1.12;margin:9px 0}
+    p{margin:0;color:#bccde4;font-size:15px}
+    .sound{height:clamp(105px,19svh,164px);display:grid;place-items:center;position:relative;margin:0 clamp(-36px,-4vw,-18px);overflow:hidden}
+    .waves{position:absolute;width:100%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 24% 76%,transparent)}
+    .mic{display:grid;place-items:center;width:76px;aspect-ratio:1;border-radius:50%;background:linear-gradient(145deg,#275474,#142846);border:1px solid #7fdeda99;color:#affff1;box-shadow:0 0 0 9px #76e8ff0c,0 0 48px #44d8e54a;position:relative;transition:.35s}
+    [data-state=live] .mic{background:#83f0da;color:#06283a;box-shadow:0 0 42px #4ae4d777}
+    [data-state=live] .mic:after,[data-state=waiting] .mic:after{content:"";position:absolute;inset:-6px;border:1px solid #81f6db;border-radius:50%;animation:ring 1.8s ease-out infinite}
+    .prompt{text-align:left;background:#09172bb3;border:1px solid #293e5b;padding:14px 16px;border-radius:16px}
+    .prompt small{font-size:10px;color:#a1bcdf}
+    blockquote{margin:4px 0 0;font-size:16px;line-height:1.45;min-height:2.9em}
+    #next{display:grid;place-items:center;width:42px;height:42px;flex:none;background:#1c304b;color:#cce0f6;border-radius:50%;border:1px solid #38516c}
+    #next:hover{background:#294461}
+    button{cursor:pointer;transition:transform .2s,background .2s}
+    button:focus-visible,a:focus-visible{outline:3px solid #9ec9ff;outline-offset:4px}
+    #widget{margin:20px auto 0}
+    #widget>div{position:relative!important;inset:auto!important;z-index:auto!important}
+    #widget>div>div{max-width:none!important;min-width:0!important;background:transparent!important;padding:0!important;box-shadow:none!important;animation:none!important}
+    #widget>div>div>div{justify-content:center;margin:0!important}
+    #widget>div>div>div>div:first-child,#widget>div>div>div>div:last-child>div:first-child{display:none!important}
+    #widget>div>div>div>div:last-child>div+div{color:#a2f9e6!important;font:600 15px/2 system-ui!important;font-variant-numeric:tabular-nums!important;margin-bottom:8px}
+    #widget button:last-child{min-height:52px;background:#79ebd4!important;color:#072733!important;font:700 16px system-ui!important;box-shadow:0 5px 24px #37e7cd17}
+    [data-state=live] #widget button:last-child{background:#ffaaaa!important;color:#431521!important}
+    button:hover:enabled{transform:translateY(-2px);filter:brightness(1.06)}
+    button:active:enabled{transform:scale(.98)}
+    #status{font-size:14px;color:#aac5e3;margin-top:12px}
+    [data-state=error] #status{color:#ffc8b5}
+    footer{font-size:13px;color:#a6bad5;padding:0 8px;text-align:center}
+    #lines path{transform-origin:center;animation:wave 5s ease-in-out infinite alternate}
+    #lines path:nth-child(even){animation-direction:alternate-reverse}
+    [data-state=live] #lines path{animation-duration:1.2s}
+    @keyframes wave{from{transform:translateX(-14px) scaleY(.68)}to{transform:translateX(14px) scaleY(1.15)}}
+    @keyframes enter{from{opacity:0;transform:translateY(8px)}}
+    @keyframes ring{from{opacity:.65}to{opacity:0;transform:scale(1.4)}}
+    @media(max-width:480px){article{margin-top:14px}.prompt{padding:12px;gap:8px}blockquote{font-size:15px;min-height:4.35em}header{font-size:13px}.mic{width:64px}}
+    @media(max-height:720px){main{padding:12px 0}article{margin:10px 0;padding:16px}.sound{height:98px}#widget{margin-top:12px}}
+    @media(prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important}}
   </style>
   <script defer src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0/index.js" crossorigin="anonymous" integrity="sha384-P6Wo3WEJPwO7WIRFZ+ehF/nb+EOT82WdXnMGMhWwxDHSSCXjwqclh7tH/xp+YNDR"></script>
-  <script defer src="/voice-coach.js?v=2"></script>
+  <script defer src="/voice-coach.js?v=3"></script>
 </head>
 <body><main>
-  <a href="/">← PitchCraft</a>
+  <header><a href="/">&larr; PitchCraft</a><span>English &amp; Hindi</span></header>
   <article>
-    <small>Sarvam Voice Agents · English &amp; Hindi</small>
+    <small>Sarvam Voice Agents</small>
     <h1>Practice with your coach</h1>
-    <p>Describe a buyer objection or ask for a drill. Try saying</p>
-    <blockquote>“The buyer found a cheaper option. Can we practice defending the price?”</blockquote>
+    <p>Describe a buyer objection or ask for a drill.</p>
+    <div class="sound" aria-hidden="true">
+      <svg class="waves" viewBox="0 0 600 160" preserveAspectRatio="none">
+        <defs><linearGradient id="tint"><stop stop-color="#50efd2"/><stop offset=".5" stop-color="#66cbff"/><stop offset="1" stop-color="#a192ff"/></linearGradient></defs>
+        <g id="lines" fill="none" stroke="url(#tint)"></g>
+      </svg>
+      <div class="mic"><svg width="32" height="32" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></div>
+    </div>
+    <div class="prompt">
+      <div><small>Try saying</small><blockquote aria-live="polite">“The buyer found a cheaper option. Can we practice defending the price?”</blockquote></div>
+      <button id="next" aria-label="Next practice example" title="Next example"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6m-5 4a8 8 0 0 0 14 3l3-3m0 6v-6h-6"/></svg></button>
+    </div>
     <div id="widget"></div>
     <p role="status" id="status">Loading your coach…</p>
   </article>
-  <footer>Starting a session uses one turn and shares microphone audio with Sarvam. Leave out customer names and contact details. You can end the session at any time.</footer>
+  <footer>Each session uses one turn and shares mic audio with Sarvam.<br>Leave out customer names and contact details.</footer>
 </main></body>
 </html>

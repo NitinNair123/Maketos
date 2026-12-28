@@ -5,7 +5,39 @@
   const status = document.getElementById("status");
   const root = document.getElementById("widget");
   const request = window.fetch.bind(window);
-  const show = text => { status.textContent = text; };
+  const panel = document.querySelector("article");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const show = (text, state = "error") => {
+    panel.dataset.state = state;
+    status.textContent = text;
+  };
+  const quote = document.querySelector("blockquote");
+  const examples = [
+    quote.textContent,
+    "“The buyer wants to wait until next quarter. How do I keep the conversation going?”",
+    "“They already have a supplier. Can we practice asking what could work better?”"
+  ];
+  let index = 0;
+  document.getElementById("next").onclick = () => {
+    index = (index + 1) % examples.length;
+    quote.textContent = examples[index];
+    if (!motion.matches) quote.animate([{opacity:0, transform:"translateY(4px)"}, {opacity:1, transform:"none"}], 220);
+  };
+
+  // Decorative waves indicate session state, without tapping into mic audio.
+  const lines = document.getElementById("lines");
+  for (let i = 0; i < 16; i++) {
+    const path = document.createElementNS(lines.namespaceURI, "path");
+    let d = "";
+    for (let x = 0; x <= 600; x += 4) {
+      const amplitude = 9 + 39 * Math.sin(Math.PI * x / 300) ** 2;
+      const y = 80 + amplitude * Math.sin(x / 38 + i * .14) * Math.cos(x / 112 - i * .09);
+      d += (x ? "L" : "M") + x + " " + y.toFixed(1);
+    }
+    path.setAttribute("d", d);
+    path.setAttribute("opacity", i === 8 ? ".95" : ".4");
+    lines.append(path);
+  }
   try {
     const access = await request("/api/system/status", {cache: "no-store"});
     if (access.status === 401) return show("Sign in to PitchCraft to start a voice session.");
@@ -37,7 +69,7 @@
           url.pathname !== "/api/app-runtime/orgs/local/workspaces/local/apps/coach/url" ||
           options?.method !== "GET") throw Error("Unexpected widget request");
       failure = "";
-      show("Waiting for microphone access…");
+      show("Waiting for microphone access…", "waiting");
       try {
         mic = await openMic({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
         devices.getUserMedia = async constraints => {
@@ -51,7 +83,7 @@
         failure = "Microphone unavailable. Check your device and site permissions, then try again.";
         throw Error(failure);
       }
-      show("Connecting to your coach…");
+      show("Connecting to your coach…", "waiting");
       const res = await request("/api/voice-agents/widget/session", {method:"POST", cache:"no-store"});
       if (!res.ok) {
         failure = (await res.json().catch(() => ({}))).detail || "Could not open a session.";
@@ -64,11 +96,11 @@
       title:"PitchCraft coach", buttonText:"Start voice practice", buttonColor:"#095f70",
       onConnect: () => {
         clearTimeout(pending);
-        show("Connected. Speak naturally, then pause for the coach.");
+        show("Connected. Speak naturally, then pause for the coach.", "live");
       },
       onDisconnect: () => {
         release();
-        show("Session ended. You can start another drill.");
+        show("Session ended. You can start another drill.", "ready");
       },
       onError: () => {
         release();
@@ -81,7 +113,7 @@
       if (!button) return;
       if (root.querySelectorAll("button").length === 1) {
         button.click();
-        show("Ready. Allow microphone access when prompted.");
+        show("Ready. Allow microphone access when prompted.", "ready");
       } else {
         // The SDK's minimize button hides End Call while the mic stays live.
         button.style.display = "none";
