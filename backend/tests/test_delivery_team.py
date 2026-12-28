@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from app.auth import get_current_user
 from app.database import Base, get_db
-from app.engines.delivery import DeliverySample, review_delivery, validated_sample
+from app.engines.delivery import DeliverySample, review_delivery
 from app.engines.conversation_engine import prepare_fast_speaking_turn
 from app.engines.languages import LANGUAGE_KEYS, pickup
 from app.main import app
@@ -26,6 +26,18 @@ def test_warm_enquiry_and_cold_context(language):
         _, _, prompt, _ = prepare_fast_speaking_turn(state, [{"role": "assistant", "content": opening}], "Hello")
         assert ("WARM INBOUND:" in prompt) == (kind == "warm_inbound")
         assert ("COLD OUTBOUND:" in prompt) == (kind == "cold_call")
+
+
+def test_cold_pickup_withholds_budget_and_competitor_prices():
+    from app.engines.disclosure_barrier import compile_disclosure_policy
+
+    state = _build_state(call_type="cold_call")
+    state.price.budget_disclosure_style = "open"
+    cold = compile_disclosure_policy(state)
+    assert "Do NOT reveal" in cold.budget_instruction
+    assert "₹" not in cold.budget_instruction + cold.competitor_claim_instruction + cold.persona_summary
+    state.psych.call_type = "warm_inbound"
+    assert "₹" in compile_disclosure_policy(state).budget_instruction
 
 
 @pytest.mark.asyncio

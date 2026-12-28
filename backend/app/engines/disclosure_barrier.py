@@ -54,8 +54,7 @@ def compile_disclosure_policy(
         enquiry_clause = "You recognize this caller from a previous conversation. Use only remembered commitments. "
     elif is_cold_call_opening:
         enquiry_clause = (
-            f"What you enquired about: None — unsolicited cold call from an unknown number "
-            f"(public list price reference: ₹{list_price_int:,}). "
+            "What you enquired about: None — unsolicited cold call from an unknown number. "
         )
     elif psych.call_type == "cold_call":
         enquiry_clause = "This began as an unsolicited call. You did not enquire. Remember what the caller has since explained. "
@@ -192,6 +191,16 @@ def compile_disclosure_policy(
         competitor_inst = f"When comparing options, you are also looking at {comp_name} and want real differentiation."
     else:
         competitor_inst = "You are comparing market alternatives and skeptical of generic marketing claims."
+
+    # The first cold exchange has no basis for a personal price anchor.
+    # Preserve any commitment already made, including on follow-up calls.
+    if is_cold_call_opening and truth.claimed_budget is None:
+        budget_inst = (
+            "Do NOT reveal any budget number or estimate a price on this unsolicited opening. "
+            "If asked what you can spend, first ask what is included or why it is relevant. "
+            "If the caller already explained the offer, respond to that detail instead."
+        )
+        competitor_inst = "Do not volunteer competitor names or figures before understanding the offer."
 
     # 5. Active Objections & Authority Context
     active_objs = []
