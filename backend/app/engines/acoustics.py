@@ -1,0 +1,48 @@
+"""Relative acoustic observations. No voiceprints or absolute pitch retained."""
+import numpy as np
+
+
+def acoustic_profile(pcm: bytes) -> list[dict]:
+    # 40 ms windows, 20 ms hop at 16 kHz. Bound FFT memory on long calls.
+    x = np.frombuffer(pcm, dtype="<i2")
+    frames = np.lib.stride_tricks.sliding_window_view(x, 640)[::320]
+    levels, pitches = [], []
+    lags = np.arange(40, 247)  # 65–400 Hz
+    for offset in range(0, len(frames), 256):
+        block = frames[offset:offset + 256].astype(float)
+        block -= block.mean(axis=1, keepdims=True)
+        energy = np.cumsum(block ** 2, axis=1)
+        levels.append(np.sqrt(energy[:, -1] / 640))
+        spectrum = np.fft.rfft(block, n=1024)
+        corr = np.fft.irfft(np.abs(spectrum) ** 2, n=1024)[:, lags]
+        norm = np.sqrt(energy[:, 639-lags] * np.maximum(0, energy[:, -1:] - energy[:, lags-1]))
+        corr /= np.maximum(1, norm)
+        # Prefer the first strong peak over its octave multiples.
+        peaks = (corr[:, 1:-1] > corr[:, :-2]) & (corr[:, 1:-1] >= corr[:, 2:])
+        strength = np.where(peaks, corr[:, 1:-1], 0)
+        valid = strength >= np.maximum(.60, .90 * strength.max(axis=1, keepdims=True))
+        pitches.append(np.where(valid.any(axis=1), 16000 / lags[valid.argmax(axis=1)+1], 0))
+
+    rms = np.concatenate(levels)
+    pitch = np.concatenate(pitches)
+    active = rms > max(40, np.percentile(rms, 90) * .075)
+    sections = np.array_split(np.arange(len(rms)), 3 if len(rms) >= 900 else 1)
+    profile = []
+    for idx in sections:
+        voiced = pitch[idx][active[idx] & (pitch[idx] > 0)]
+        if len(voiced) < 25:
+            profile.append({"limited_voicing": True})
+            continue
+        median = np.median(voiced)
+        voiced = voiced[(voiced > median * .57) & (voiced < median * 1.8)]
+        if not len(voiced):
+            profile.append({"limited_voicing": True})
+            continue
+        low, high = np.percentile(voiced, [10, 90])
+        gaps = np.diff(np.flatnonzero(active[idx])) - 1
+        profile.append({
+            "pitch_span_semitones": round(float(12 * np.log2(high / low)), 1),
+            "pause_fraction_percent": round(float(100 * gaps[gaps >= 15].sum() / len(idx)), 1),
+            "pauses_over_300ms": int((gaps >= 15).sum()),
+        })
+    return profile

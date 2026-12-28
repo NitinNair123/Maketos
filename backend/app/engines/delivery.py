@@ -1,4 +1,6 @@
 """Optional end-of-call acoustic coaching. Never persist or log the submitted WAV."""
+import asyncio
+import json
 import base64
 import io
 import wave
@@ -7,6 +9,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.engines.acoustics import acoustic_profile
 
 
 MAX_FRAMES = 240 * 16000
@@ -79,24 +82,49 @@ async def review_delivery(sample: DeliverySample) -> dict:
         return {"status": "insufficient"}
     if not settings.gemini_api_key:
         return {"status": "unavailable"}
+    # Compute relative prosody only, never compare the speaker to a population.
+    profile = await asyncio.to_thread(acoustic_profile, base64.b64decode(audio)[44:])
+    task = TASK + """
+Measured evidence below is chronological (equal thirds for longer clips).
+Pitch span is the 10th to 90th percentile of voiced pitch in semitones.
+Below one semitone is nearly level. A larger span can support emphasis, but
+check that the changes align with meaning. Do not praise a flat take for rich
+pitch movement. Evaluate pace and stressed words separately from pitch.
+Pause fraction measures gaps over 300 ms. Listen for hesitations INSIDE phrases
+and weak endings versus deliberate pauses BETWEEN points. Do not assume a
+slow speaker lacks confidence or reward speed. A steady flat take may score
+well on steadiness but poorly on modulation. For longer clips explicitly
+describe the change from opening to close or say what remained consistent.
+For steadiness, listen to the spacing and continuity within each phrase before
+considering pitch. Do not lower confidence for narrow pitch alone. Check whether
+gaps frequently break the flow or endings trail off. When the speech stays
+clear and even, acknowledge that even if the pitch is flat.
+Score the whole performance, not just the closing section. Avoid invented
+details and do not recite the measurements.
+""" + json.dumps(profile)
+    body = {
+        "contents": [{"parts": [{"text": task}, {"inlineData": {"mimeType": "audio/wav", "data": audio}}]}],
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json",
+                             "responseJsonSchema": Assessment.model_json_schema()},
+    }
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
-            response = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent",
-                headers={"x-goog-api-key": settings.gemini_api_key},
-                json={
-                    "contents": [{"parts": [{"text": TASK}, {"inlineData": {"mimeType": "audio/wav", "data": audio}}]}],
-                    "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json",
-                                         "responseJsonSchema": Assessment.model_json_schema()},
-                },
-            )
+        async with asyncio.timeout(60), httpx.AsyncClient(timeout=40) as client:
+            for attempt in range(4):
+                model = settings.gemini_model
+                response = await client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": settings.gemini_api_key}, json=body,
+                )
+                if response.status_code not in (500, 502, 503, 504) or attempt == 3:
+                    break
+                await asyncio.sleep(2 ** attempt)
             response.raise_for_status()
             parts = response.json()["candidates"][0]["content"]["parts"]
             result = Assessment.model_validate_json(parts[-1]["text"])
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+    except (TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
         return {"status": "unavailable"}
     if not result.assessable:
         return {"status": "insufficient"}
-    return {"status": "rated", "seconds": seconds, "model": settings.gemini_model,
+    return {"status": "rated", "seconds": seconds, "model": model,
             "score": round((result.confidence + result.modulation) / 2),
             **result.model_dump(exclude={"assessable"})}

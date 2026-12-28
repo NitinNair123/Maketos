@@ -938,6 +938,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
 
           if (eventName === "trainee_turn") {
+            // Keep recognised mic delivery even when the buyer is interrupted.
+            saveSample();
             if (link && opts.capture && typeof payload.transcript === "string") {
               link.confirm(opts.capture, payload.transcript);
             }
@@ -1039,7 +1041,6 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               setTurns((prev) => prev.filter((item) => item.optimistic_id !== optimisticId));
               return;
             }
-            saveSample();
             const ct = (payload.customer_turn || {}) as Record<string, unknown>;
             const turnProvider =
               typeof payload.llm_provider === "string"
@@ -1209,6 +1210,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           (abortController.signal.aborted ||
             (err instanceof DOMException && err.name === "AbortError"));
         if (isAbort) {
+          setTurns(prev => prev.filter(item => item.optimistic_id !== optimisticId));
           // Preserve partial streamed customer text in transcript as an interrupted utterance
           setTurns((prev) =>
             prev.map((item) => {
@@ -1421,7 +1423,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   const startMicCapture = useCallback(async () => {
     if (autoListenActiveRef.current && sttCaptureMode === "server_audio") return;
-    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    const canInterrupt = playerRef.current.isPlaying() || streamingReplyActive;
     if (isRecordingRef.current || callEnded || loadingSession) return;
     if (processingTurnRef.current && !canInterrupt) return;
     setErrorBanner(null);
@@ -1672,6 +1674,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     stopMicCapture,
     stopVoicePlayback,
     sttCaptureMode,
+    streamingReplyActive,
     submitTurnToBackend,
   ]);
 
@@ -1889,7 +1892,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, [micMode, showSidebarMobile, startMicCapture, stopMicCapture]);
 
   async function handleQuickMove(promptText: string) {
-    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    const canInterrupt = playerRef.current.isPlaying() || streamingReplyActive;
     if (!promptText.trim() || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
     interruptCustomerNow();
     setInterruptedBanner(false);
@@ -1900,7 +1903,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   async function handleTextSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = textInput.trim();
-    const canInterrupt = playerRef.current.isPlaying() || streamAbortRef.current !== null;
+    const canInterrupt = playerRef.current.isPlaying() || streamingReplyActive;
     if (!trimmed || (processingTurnRef.current && !canInterrupt) || callEnded) return;
     interruptCustomerNow();
     setInterruptedBanner(false);
