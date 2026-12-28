@@ -105,6 +105,7 @@ class DynamicPsychologicalState(BaseModel):
     patience_score: int = Field(default=68, ge=0, le=100)
     perceived_value_score: int = Field(default=40, ge=0, le=100)
     interruption_count: int = 0
+    conversational_friction: int = Field(default=0, ge=0, le=3)
     can_purchase_gate: bool = False
     should_hangup_gate: bool = False
     conviction_flags: ConvictionFlags = Field(default_factory=ConvictionFlags)

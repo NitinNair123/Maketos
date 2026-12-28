@@ -1,40 +1,64 @@
-"""Pitch-independent coaching proxy for audible steadiness, not a mental state."""
+"""Measure speech continuity on one timeline. Frame centres are 20 ms apart."""
 import numpy as np
 
 
-def continuity(points, turns, rms):
-    # 20 ms hops. Count only gaps with speech on both sides in the same turn.
-    same = np.diff(turns[points]) == 0
+def phrase_events(points, turns, rms):
+    """Keep speech runs intact across display boundaries, never across mic joins."""
     gaps = np.diff(points) - 1
-    internal = (gaps >= 15) & same
-    # Cap each gap at one second: one reflective pause shouldn't dominate.
-    gap_frames = int(np.minimum(gaps[internal], 50).sum())
-    burden = gap_frames / (len(points) + gap_frames)
-    # Compare the last 300ms to the preceding 700ms of the same speech run.
-    # Use an upper percentile so a single quiet consonant has little effect.
-    drops = []
-    splits = np.flatnonzero(internal | ~same) + 1
-    for end, start in zip(splits, [0, *splits]):
-        if not internal[end-1]:
-            continue  # cuts at turn joins are not natural endings
+    same = np.diff(turns[points]) == 0
+    breaks = (gaps >= 15) & same
+    events = []
+    start = 0
+    for end in np.flatnonzero(breaks | ~same) + 1:
         run = points[start:end]
-        if run[-1] - run[0] < 49:
+        start = end
+        if not breaks[end-1]:
             continue
         tail = run[run > run[-1]-15]
         body = run[(run > run[-1]-50) & (run <= run[-1]-15)]
-        if len(body) < 20 or len(tail) < 8:
-            continue
-        before, after = [max(1., np.percentile(rms[x], 75)) for x in (body, tail)]
-        drops.append(20*np.log10(before/after))
-    # Coaching anchors, not population norms. Allow natural breathing and
-    # sentence-final decay. Require repeated evidence for either deduction.
-    count = int(internal.sum())
+        drop = None
+        if run[-1]-run[0] >= 49 and len(body) >= 20 and len(tail) >= 8:
+            before, after = [max(1., np.percentile(rms[x], 75)) for x in (body, tail)]
+            drop = round(float(20*np.log10(before/after)), 1)
+        events.append((int(run[-1])+1, int(points[end]), drop))
+    return events
+
+
+def evaluate_runs(points, events):
+    # One long thinking pause should not determine a score. Use only repeated
+    # evidence, and limit how much a single gap can contribute.
+    count = len(events)
+    frames = sum(min(end-start, 50) for start, end, _ in events)
+    burden = frames / max(1, len(points)+frames)
+    drops = [drop for _, _, drop in events if drop is not None]
     drop = round(float(np.median(drops)), 1) if len(drops) >= 3 else None
     repeated = min(1, max(0, count-1)/3)
-    # Gentle slope for ordinary pauses, steeper for repeated long breaks.
     pause_cost = min(52, 60*burden + 120*max(0, burden-.12)) * repeated
     fade_cost = min(20, max(0, (drop or 0)-6)*2)
-    # Shrink short sections toward a neutral score rather than rewarding silence.
-    weight = min(1, len(points)/250)
-    score = round(60 + weight*(35 - pause_cost - fade_cost))
-    return {"confidence": score, "ending_drop_db": drop, "endings_measured": len(drops)}
+    # Shrink short speech toward neutral. Do not reward added pauses simply
+    # because they create measurable endings. Pitch, language,
+    # absolute recording level and Gemini ratings are deliberately absent.
+    # Require 15 seconds of actual speech for full weight.
+    support = min(1, len(points)/750)
+    score = round(60 + support*(35 - pause_cost - fade_cost))
+    return {"confidence": score, "ending_drop_db": drop, "endings_measured": len(drops),
+            "coverage": "limited" if len(points) < 400 else
+                        "timing only" if drop is None else "timing and endings"}
+
+
+def continuity(points, turns, rms):
+    return evaluate_runs(points, phrase_events(points, turns, rms))
+
+
+def highlights(events):
+    # Bounded coaching evidence. Timestamps refer to the submitted sample.
+    result = []
+    if events:
+        a, b, _ = max(events, key=lambda e: e[1]-e[0])
+        result.append({"kind": "pause", "at": round(a*.02+.01, 2),
+                       "seconds": round((b-a)*.02, 2)})
+    fades = [e for e in events if e[2] is not None and e[2] > 6]
+    if len(fades) >= 2:
+        a, _, drop = max(fades, key=lambda e: e[2])
+        result.append({"kind": "fade", "at": round(a*.02+.01, 2), "db": drop})
+    return result

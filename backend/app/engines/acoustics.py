@@ -1,10 +1,11 @@
 """Relative acoustic observations. No voiceprints or absolute pitch retained."""
 import numpy as np
 
-from app.engines.steadiness import continuity
+from app.engines.steadiness import evaluate_runs, highlights, phrase_events
 
 
-def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[int, ...] = ()) -> list[dict]:
+def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[int, ...] = (),
+                     summary: dict | None = None) -> list[dict]:
     # 40 ms windows, 20 ms hop at 16 kHz. Bound FFT memory on long calls.
     x = np.frombuffer(pcm, dtype="<i2")
     frames = np.lib.stride_tricks.sliding_window_view(x, 640)[::320]
@@ -32,6 +33,14 @@ def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[
     turns = np.searchsorted(joins, centers, side="right")
     if speech is not None:
         active = speech[centers]
+    points = np.flatnonzero(active)
+    events = phrase_events(points, turns, rms)
+    # Use robust levels relative to this recording, never raw pitch or loudness.
+    reference = float(np.percentile(rms[points], 75)) if len(points) else 1.
+    if summary is not None:
+        summary.update(evaluate_runs(points, events))
+        summary["speech_seconds"] = round(len(points)*.02, 2)
+        summary["highlights"] = highlights(events)
     sections = np.array_split(np.arange(len(rms)), 3 if len(rms) >= 900 else 1)
     profile = []
     for idx in sections:
@@ -46,19 +55,23 @@ def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[
             continue
         low, high = np.percentile(voiced, [10, 90])
         points = idx[active[idx]]
-        gaps = (np.diff(points) - 1)[np.diff(turns[points]) == 0]
+        # Split pause duration at display boundaries, but count each onset once.
+        local = [e for e in events if idx[0] <= e[0] <= idx[-1]]
+        paused = sum(max(0, min(b, int(idx[-1])+1)-max(a, int(idx[0]))) for a,b,_ in events)
         db = 20 * np.log10(np.maximum(1, rms[points]))
         # Only internal gaps count toward pause time.
         extra = {}
         if speech is not None:
             extra = {"speech_seconds": round(len(points)*.02, 2),
                      "level_span_db": round(float(np.percentile(db,90)-np.percentile(db,10)),1),
-                     "pause_seconds": round(float(gaps[gaps >= 15].sum()*.02),2)}
+                     "pause_seconds": round(paused*.02,2)}
         profile.append({
             **extra,
-            **continuity(points, turns, rms),
+            **evaluate_runs(points, local),
+            "relative_level_db": round(float(np.percentile(db, 75)) -
+                                       20*float(np.log10(max(1., reference))), 1),
             "pitch_span_semitones": round(float(12 * np.log2(high / low)), 1),
-            "pause_fraction_percent": round(float(100 * gaps[gaps >= 15].sum() / len(idx)), 1),
-            "pauses_over_300ms": int((gaps >= 15).sum()),
+            "pause_fraction_percent": round(100 * paused / len(idx), 1),
+            "pauses_over_300ms": len(local),
         })
     return profile

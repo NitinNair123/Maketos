@@ -435,7 +435,9 @@ def prepare_fast_speaking_turn(
         callback=is_callback_offer(rep_transcript, state.psych.language_style),
         buyer_cut_in=customer_interrupted_trainee, shared=shared_document_context,
     )
+    sync_signals.buyer_move = move.kind
     sync_signals.ignored_buyer_question = move.ignored
+    prior_friction = state.psych.conversational_friction
     state = evaluate_pricing_and_gates(state, sync_signals)
     if move.kind == "exit" and sync_signals.final_farewell and not state.psych.should_hangup_gate:
         sync_signals.reply_scope = "farewell"
@@ -482,6 +484,11 @@ def prepare_fast_speaking_turn(
                 system_prompt += "\nYou dislike unsolicited calls. Be curt without inventing a scheduling conflict."
             else:
                 system_prompt += "\nYou are available. A normal acknowledgment is enough. No time limit or backstory."
+        if move.kind not in ("exit", "schedule", "permission"):
+            if prior_friction and move.kind == "absorb" and state.psych.conversational_friction < prior_friction:
+                system_prompt += "\nLet the tension ease. Acknowledge the specific answer briefly. Do not repeat the objection or instantly turn enthusiastic."
+            elif state.psych.conversational_friction and not interrupted_customer:
+                system_prompt += "\nThe previous exchange still matters. Keep your reply brief and reserved. Do not restart small talk or invent another objection."
         system_prompt += "\n" + move.instruction
         if not relationship_memory:
             if state.psych.call_type == "warm_inbound":
@@ -731,5 +738,5 @@ async def run_slow_rubric_update(
         prior_discovery_turns=prior_discovery_turns,
     )
     # Re-sync reservation price & purchase gate for future turns using updated trust/value
-    state = evaluate_pricing_and_gates(state, SyncTurnSignals())
+    state = evaluate_pricing_and_gates(state, SyncTurnSignals(), refresh=True)
     return state, delta.tags

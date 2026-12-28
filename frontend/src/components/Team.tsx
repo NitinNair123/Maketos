@@ -8,7 +8,7 @@ type Person = {id:string; name:string; username:string; admin?:boolean};
 type Note = {id:string; date:string; message:string; acknowledged:boolean};
 type Overview = {trainees:Person[]; coach:Person|null; notes:Note[]};
 type Roster = {people:Person[]; links:Record<string,string>};
-type Call = FluencyReport & {sections?: {start_s?:number; end_s?:number; confidence?:number; modulation?:number; tip?:string}[]; date:string; kind:string; outcome:string; method:number|null; confidence:number|null; modulation:number|null; skills:Record<string,number>};
+type Call = FluencyReport & {sections?: {tone?:string; tone_cue?:string; start_s?:number; end_s?:number; confidence?:number; modulation?:number; tip?:string}[]; date:string; kind:string; outcome:string; method:number|null; confidence:number|null; modulation:number|null; skills:Record<string,number>};
 type Progress = {trainee:Person; calls:Call[]; notes:Note[]};
 
 async function team<T>(path:string, method="GET", body?:object):Promise<T> {
@@ -145,7 +145,7 @@ export function SeniorDashboard() {
     {current && <>
       <section className={panel}>
         <h2 className="text-lg font-semibold">Progress · {calls.length} calls</h2>
-        <p className="my-3 text-sm text-slate-300">Latest rated score out of 100 and change from the previous rated call. Bars run oldest to newest. Voice scores reflect sampled delivery. New confidence ratings estimate vocal steadiness from timing and phrase endings. Earlier ratings used an AI estimate.</p>
+        <p className="my-3 text-sm text-slate-300">Latest rated score out of 100 and change from the previous rated call. Bars run oldest to newest. Voice scores reflect sampled delivery. New confidence ratings estimate vocal steadiness from timing and phrase endings. Scoring has changed over time. Use the personal baseline for comparable calls.</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Trend name="Sales technique" scores={calls.map(c=>c.method)}/>
           <Trend name="Vocal confidence" scores={calls.map(c=>c.confidence)}/>
@@ -159,7 +159,7 @@ export function SeniorDashboard() {
             <span>{c.date} · {c.kind?.replaceAll("_"," ")}</span><span>{c.outcome.replaceAll("_"," ")}</span>
             <span>Sales {c.method??"—"} · Confidence {c.confidence??"—"} · Modulation {c.modulation??"—"}</span>
             <Fluency report={c} />
-            {c.sections?.map((s,i)=>s.tip && <p key={i} className="col-span-full text-sm text-slate-300">Mic sample {s.start_s}–{s.end_s}s · Confidence {s.confidence} · Modulation {s.modulation} — {s.tip}</p>)}
+            {c.sections?.map((s,i)=>s.tip && <p key={i} className="col-span-full text-sm text-slate-300">Mic sample {s.start_s}–{s.end_s}s · Confidence {s.confidence} · Modulation {s.modulation} {s.tone && <span className="text-teal-200"> · {s.tone} · {s.tone_cue}</span>} — {s.tip}</p>)}
           </div>)}
         </details>
       </section>

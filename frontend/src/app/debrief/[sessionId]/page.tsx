@@ -61,8 +61,10 @@ interface TrajectoryPoint {
 interface DebriefData {
   combined_score?: number;
   delivery?: FluencyReport & {
-    detector?:string; confidence_method?:string;
-    sections?: {fillers?:number; repetitions?:number; restarts?:number; ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
+    detector?:string; confidence_method?:string; reason?:string;
+    observations?: {speech_seconds:number; coverage:string; endings_measured:number;
+      highlights: {kind:string; at:number; seconds?:number; db?:number}[]};
+    sections?: {relative_level_db?:number; tone?:string; tone_cue?:string; coverage?:string; fillers?:number; repetitions?:number; restarts?:number; ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
     status:string; score?:number; confidence?:number; modulation?:number;
     seconds?:number; evidence?:string; exercise?:string;
   };
@@ -979,13 +981,24 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
         </header>
         {report.delivery && <section className="glass-panel animate-fade-up rounded-3xl p-5 sm:p-6">
           <h2 className="text-xl font-semibold">Voice delivery</h2>
-          {report.delivery.status === "rated" ? <>
-            <p className="my-3 text-sm text-slate-300">{"silero-v6.3" === report.delivery.detector ? "Silero measured speech and Gemini reviewed" : "Gemini reviewed"} {report.delivery.seconds} seconds of sampled speech. {report.delivery.confidence_method === "continuity-v1" ? "Confidence estimates vocal steadiness from repeated pauses and fading phrase endings. Gemini rates modulation separately. Neither score measures how you felt." : "Confidence describes how steady the delivery sounded."}</p>
+          {report.delivery.status === "local_only" && report.delivery.observations ? <div className="mt-3 text-sm text-slate-300">
+            <p>Gemini review was unavailable. Your sales score is unchanged.</p>
+            <p className="mt-2">Local measurements · {report.delivery.observations.speech_seconds}s of speech · {report.delivery.observations.endings_measured} measurable endings.</p>
+            {report.delivery.observations.highlights.map(h=><p key={h.kind}>At {h.at}s · {h.kind === "pause" ? `${h.seconds}s pause` : `Ending softened by ${h.db} dB`}</p>)}
+          </div> : report.delivery.status === "rated" ? <>
+            <p className="my-3 text-sm text-slate-300">{"silero-v6.3" === report.delivery.detector ? "Silero measured speech and Gemini reviewed" : "Gemini reviewed"} {report.delivery.seconds} seconds of sampled speech. {report.delivery.confidence_method?.startsWith("continuity-") ? "Confidence estimates vocal steadiness from repeated pauses and fading phrase endings. Gemini rates modulation separately. Neither score measures how you felt." : "Confidence describes how steady the delivery sounded."}</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[["Combined",report.combined_score],["Delivery",report.delivery.score],["Vocal confidence",report.delivery.confidence],["Modulation",report.delivery.modulation]].map(([label,score])=>
                 <div key={label} className="surface-recessed rounded-xl p-3"><div className="text-xs text-slate-300">{label}</div><strong className="text-2xl text-teal-200">{score??"—"}</strong> / 100</div>)}
             </div>
             <p className="mt-3 text-xs text-slate-400">Combined score uses 80% sales technique and 20% delivery. The original methodology score stays separate.</p>
+            {report.delivery.observations && <div className="mt-4 rounded-2xl border border-teal-300/15 bg-teal-300/5 p-4 text-sm">
+              <h3 className="font-semibold text-teal-100">Steadiness evidence · {report.delivery.observations.coverage}</h3>
+              <p className="mt-1 text-slate-300">{report.delivery.observations.speech_seconds}s of detected speech · {report.delivery.observations.endings_measured} measurable phrase endings. The full sample is scored together.</p>
+              {report.delivery.observations.highlights.map(h=><p className="mt-2" key={h.kind}>
+                <strong className="text-teal-200">{h.at}s</strong> · {h.kind === "pause" ? `Longest internal pause (${h.seconds}s). Check whether it gave the listener time to think.` : `The ending dropped by ${h.db} dB. Practise keeping the last word audible.`}
+              </p>)}
+            </div>}
             {!!report.delivery.sections?.length && <div className="mt-4">
               <h3 className="text-sm font-semibold">How your delivery changed</h3>
               <div className="my-2 grid gap-2 sm:grid-cols-3">
@@ -994,8 +1007,14 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                     <strong className="text-teal-200">{report.delivery?.sections?.length === 1 ? "Sample" : ["Opening", "Middle", "Close"][index]}{part.start_s != null && ` · ${part.start_s}–${part.end_s}s`}</strong>
                     {part.pitch_span_semitones == null ? <p>Too little voiced audio</p> : <>
                       {part.confidence != null && <p className="my-2 font-medium">Confidence {part.confidence} · Modulation {part.modulation ?? "-"}</p>}
+                      {part.tone && <div className="my-3 border-l-2 border-teal-300/50 pl-3">
+                        <span className="text-xs uppercase tracking-wide text-teal-200">Perceived tone · {part.tone}</span>
+                        <p className="mt-1 text-slate-200">{part.tone_cue}</p>
+                      </div>}
+                      {part.coverage === "limited" && <p className="text-xs text-amber-200">Limited speech in this interval</p>}
                       <p>Pitch span · {part.pitch_span_semitones} semitones</p>
                       <p>Time in pauses · {part.pause_fraction_percent}%</p>
+                      {part.relative_level_db != null && <p>Level vs. this call · {part.relative_level_db > 0 ? "+" : ""}{part.relative_level_db} dB</p>}
                       {part.level_span_db != null && <p>Volume range · {part.level_span_db} dB</p>}
                       {part.ending_drop_db != null && <p>Median ending was {Math.abs(part.ending_drop_db)} dB {part.ending_drop_db >= 0 ? "softer" : "louder"} across {part.endings_measured} phrases.</p>}
                       {part.fillers != null && <p className="mt-2">Fillers {part.fillers} · Repeats {part.repetitions} · Restarts {part.restarts}</p>}
@@ -1009,7 +1028,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             <Fluency report={report.delivery} />
             <p className="mt-4 text-sm">{report.delivery.evidence}</p>
             <p className="mt-2 text-sm text-teal-200"><strong>Try next time</strong> · {report.delivery.exercise}</p>
-          </> : <p className="mt-2 text-sm text-slate-300">{report.delivery.status==="unavailable"?"Voice review was unavailable.":"No usable speech sample. Use server audio and speak for a few seconds."} Your sales score is unaffected.</p>}
+          </> : <p className="mt-2 text-sm text-slate-300">{report.delivery.status==="unavailable"?"Voice review was unavailable.":report.delivery.reason==="clipping"?"Mic audio was distorted. Lower your microphone gain and try again.":"No usable speech sample. Use server audio and speak for a few seconds."} Your sales score is unaffected.</p>}
         </section>}
 
         {/* Achievements */}

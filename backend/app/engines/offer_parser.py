@@ -27,6 +27,7 @@ class SyncTurnSignals:
     consecutive_repeat_count: int = 0
     prior_polite_exit_count: int = 0
     ignored_buyer_question: int = 0
+    buyer_move: str = ""
     reply_scope: str = ""
     final_farewell: bool = False
 

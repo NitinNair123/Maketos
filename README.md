@@ -398,3 +398,20 @@ No additional recording, voiceprint, transcript upload or database migration
 is required. Assigned coaches can see these estimates in call history.
 
 The local repeated-start check scans server-transcribed trainee turns only. It stores up to five turn indices separately from audio counts.
+
+### Delivery scoring v2
+
+New consented calls use a continuous timeline, with pauses counted inside mic
+turns and phrase endings measured before internal gaps. Timestamps refer to
+sampled trainee audio. Whole-call scores are computed independently of the
+three display intervals. Less than three seconds of speech or more than 2%
+near-full-scale speech samples suppress grading. Steadiness is a coaching
+heuristic. Perceived tone describes how a delivery might sound to a listener.
+It is excluded from scores, pricing, and buyer decisions. The new baseline
+uses comparable v2 reports only. Previous reports are unchanged.
+
+Buyer tension reflects in-conversation actions like an ignored question or an
+abrupt interruption. A direct answer can ease it. Background rubric refreshes
+update the decision state without counting as new conversational exchanges.
+
+If nearly copied tone cues and identical scores conflict with measured pitch ranges, the same Gemini provider may receive one additional review request within the original timeout. Persistent disagreement falls back to local observations only.

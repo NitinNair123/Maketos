@@ -39,6 +39,7 @@ def derive_emotion_from_psych(trust: int, patience: int, value: int, initial_moo
 def evaluate_pricing_and_gates(
     state: CustomerWorldState,
     signals: SyncTurnSignals,
+    *, refresh: bool = False,
 ) -> CustomerWorldState:
     price = state.price
     truth = state.truth
@@ -243,14 +244,35 @@ def evaluate_pricing_and_gates(
     psych.current_emotion = derive_emotion_from_psych(
         psych.trust_score, psych.patience_score, psych.perceived_value_score, psych.initial_mood
     )
+    # Only a real exchange changes short-term friction. The rubric refresh
+    # can adjust underlying trust, but never constitutes another conversation.
+    if not refresh and psych.deal_outcome == "in_progress":
+        friction = psych.conversational_friction
+        if signals.ignored_buyer_question or signals.buyer_move == "boundary":
+            friction += 2 if signals.ignored_buyer_question >= 2 else 1
+        elif signals.interrupted_customer and signals.interruption_style == "abrupt":
+            friction += 1
+        elif signals.buyer_move == "absorb":
+            friction -= 2
+        elif signals.buyer_move in ("repair", "answer", "evaluate", "review"):
+            friction -= 1
+        psych.conversational_friction = min(3, max(0, friction))
     # Limit sudden warming. Negative signals and terminal decisions remain immediate.
     warmth = ("suspicious_and_defensive", "skeptical_and_probing", "guarded_but_listening",
               "curious_and_warming_up", "interested_but_careful", "impressed_and_leaning_in",
               "convinced_and_engaged")
     if (psych.deal_outcome == "in_progress" and previous_emotion in warmth
             and psych.current_emotion in warmth and not psych.can_purchase_gate):
-        psych.current_emotion = warmth[min(warmth.index(previous_emotion) + 1,
+        psych.current_emotion = warmth[min(warmth.index(previous_emotion) + (0 if refresh else 1),
                                            warmth.index(psych.current_emotion))]
+    if (psych.deal_outcome == "in_progress" and not psych.can_purchase_gate
+            and psych.current_emotion in warmth):
+        if psych.conversational_friction >= 2:
+            psych.current_emotion = "mildly_annoyed"
+        elif psych.conversational_friction:
+            psych.current_emotion = warmth[min(2, warmth.index(psych.current_emotion))]
+        elif previous_emotion in ("mildly_annoyed", "irritated_and_impatient", "frustrated_ready_to_end"):
+            psych.current_emotion = previous_emotion if refresh else warmth[min(2, warmth.index(psych.current_emotion))]
     # A low initial trust score is not itself a new offense. Preserve a guarded
     # opening through a neutral first exchange, while retaining real penalties,
     # inherently hostile personas, and low-patience reactions.

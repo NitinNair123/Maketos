@@ -256,7 +256,7 @@ async def _background_rubric_job(
                     new_self_fact=delta.new_self_fact,
                     prior_discovery_turns=prior_discovery_turns,
                 )
-                fresh_state = evaluate_pricing_and_gates(fresh_state, SyncTurnSignals())
+                fresh_state = evaluate_pricing_and_gates(fresh_state, SyncTurnSignals(), refresh=True)
 
                 cust.world_state_json = fresh_state.model_dump()
                 rep_turn.rubric_tags_json = delta.tags
@@ -1815,6 +1815,7 @@ async def start_followup_session(
         world_state.psych.should_hangup_gate = False
         world_state.psych.deal_outcome = "in_progress"
         world_state.psych.interruption_count = 0
+        world_state.psych.conversational_friction = 0
         world_state.psych.current_emotion = derive_emotion_from_psych(
             world_state.psych.trust_score,
             world_state.psych.patience_score,
