@@ -94,7 +94,9 @@ Pause fraction measures gaps over 300 ms. Listen for hesitations INSIDE phrases
 and weak endings versus deliberate pauses BETWEEN points. Do not assume a
 slow speaker lacks confidence or reward speed. A steady flat take may score
 well on steadiness but poorly on modulation. For longer clips explicitly
-describe the change from opening to close or say what remained consistent.
+compare BOTH pause spacing and pitch from opening to close. If the gaps change
+substantially, describe that change even when the speed between gaps is stable.
+Do not interpret all pauses as hesitation.
 For steadiness, listen to the spacing and continuity within each phrase before
 considering pitch. Do not lower confidence for narrow pitch alone. Check whether
 gaps frequently break the flow or endings trail off. When the speech stays
@@ -125,6 +127,6 @@ details and do not recite the measurements.
         return {"status": "unavailable"}
     if not result.assessable:
         return {"status": "insufficient"}
-    return {"status": "rated", "seconds": seconds, "model": model,
+    return {"status": "rated", "seconds": seconds, "model": model, "sections": profile,
             "score": round((result.confidence + result.modulation) / 2),
             **result.model_dump(exclude={"assessable"})}

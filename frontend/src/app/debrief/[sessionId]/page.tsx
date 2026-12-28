@@ -60,6 +60,7 @@ interface TrajectoryPoint {
 interface DebriefData {
   combined_score?: number;
   delivery?: {
+    sections?: {pitch_span_semitones?:number; pause_fraction_percent?:number}[];
     status:string; score?:number; confidence?:number; modulation?:number;
     seconds?:number; evidence?:string; exercise?:string;
   };
@@ -983,6 +984,21 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                 <div key={label} className="surface-recessed rounded-xl p-3"><div className="text-xs text-slate-300">{label}</div><strong className="text-2xl text-teal-200">{score??"—"}</strong> / 100</div>)}
             </div>
             <p className="mt-3 text-xs text-slate-400">Combined score uses 80% sales technique and 20% delivery. The original methodology score stays separate.</p>
+            {report.delivery.sections?.length === 3 && <div className="mt-4">
+              <h3 className="text-sm font-semibold">How your delivery changed</h3>
+              <div className="my-2 grid gap-2 sm:grid-cols-3">
+                {report.delivery.sections.map((part, index) => (
+                  <div key={index} className="surface-recessed rounded-xl p-3 text-sm">
+                    <strong className="text-teal-200">{["Opening", "Middle", "Close"][index]}</strong>
+                    {part.pitch_span_semitones == null ? <p>Too little voiced audio</p> : <>
+                      <p>Pitch span · {part.pitch_span_semitones} semitones</p>
+                      <p>Time in pauses · {part.pause_fraction_percent}%</p>
+                    </>}
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-slate-400">Measured across thirds of the submitted audio. Pitch span covers the middle 80% of voiced pitch. Pauses count gaps of at least 0.3 seconds and can include joins between clips. Longer pauses can be deliberate.</p>
+            </div>}
             <p className="mt-4 text-sm">{report.delivery.evidence}</p>
             <p className="mt-2 text-sm text-teal-200"><strong>Try next time</strong> · {report.delivery.exercise}</p>
           </> : <p className="mt-2 text-sm text-slate-300">{report.delivery.status==="unavailable"?"Voice review was unavailable.":"No usable speech sample. Use server audio and speak for a few seconds."} Your sales score is unaffected.</p>}

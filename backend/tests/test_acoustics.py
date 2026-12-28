@@ -46,4 +46,6 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
         w.writeframes(signal())
     d = await review_delivery(DeliverySample(consent=True,wav=base64.b64encode(buf.getvalue()).decode()))
     assert len(attempts)==2 and attempts[0]==attempts[1]
+    assert len(d["sections"]) == 3
+    assert d["sections"][0]["pause_fraction_percent"] > d["sections"][1]["pause_fraction_percent"]
     assert d["status"]=="rated" and "wav" not in d
