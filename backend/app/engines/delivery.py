@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.engines.acoustics import acoustic_profile
+from app.engines.fluency import instructions, summarize
 from app.engines.silero import speech_mask
 
 
@@ -25,6 +26,9 @@ class DeliverySample(BaseModel):
 
 
 class Section(BaseModel):
+    fillers: int = Field(ge=0, le=240)
+    repetitions: int = Field(ge=0, le=240)
+    restarts: int = Field(ge=0, le=240)
     modulation: int = Field(ge=0, le=100)
     tip: str = Field(min_length=3, max_length=180)
 
@@ -140,7 +144,7 @@ def measure(pcm: bytes, joins: list[int]):
     return profile, "silero-v6.3" if mask is not None else "energy"
 
 
-async def review_delivery(sample: DeliverySample) -> dict:
+async def review_delivery(sample: DeliverySample, language: str = "english") -> dict:
     if not sample.consent or not sample.wav:
         return {"status": "no_sample"}
     try:
@@ -173,7 +177,7 @@ with its modulation rating and a short specific coaching tip. Use 0 for limited 
 In concise English give evidence comparing pitch and rhythm over time and a practice
 exercise. Describe any audible restarts or trailing endings separately. Never infer
 mental state, quote speech, include names or invent details. Times are sample seconds.
-""" + json.dumps(hints)
+""" + json.dumps(hints) + instructions(language, sample.joins)
     schema = HybridAssessment.model_json_schema()
     schema["properties"]["sections"].update(minItems=len(profile), maxItems=len(profile))
     body = {
@@ -205,7 +209,8 @@ mental state, quote speech, include names or invent details. Times are sample se
                 part.update(rating.model_dump())
     scores = [p["confidence"] for p in profile if "confidence" in p]
     confidence = round(sum(scores) / len(scores))
-    return {"confidence": confidence, "confidence_method": "continuity-v1", "detector": detector,
+    return {"fluency": summarize(profile, language),
+            "confidence": confidence, "confidence_method": "continuity-v1", "detector": detector,
             "status": "rated", "seconds": seconds, "model": model, "sections": profile,
             "score": round((confidence + result.modulation) / 2),
             **result.model_dump(exclude={"assessable", "sections"})}

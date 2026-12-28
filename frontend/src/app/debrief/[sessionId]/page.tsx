@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fluency, type FluencyReport } from "@/components/Fluency";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -59,9 +60,9 @@ interface TrajectoryPoint {
 
 interface DebriefData {
   combined_score?: number;
-  delivery?: {
+  delivery?: FluencyReport & {
     detector?:string; confidence_method?:string;
-    sections?: {ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
+    sections?: {fillers?:number; repetitions?:number; restarts?:number; ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
     status:string; score?:number; confidence?:number; modulation?:number;
     seconds?:number; evidence?:string; exercise?:string;
   };
@@ -997,6 +998,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
                       <p>Time in pauses · {part.pause_fraction_percent}%</p>
                       {part.level_span_db != null && <p>Volume range · {part.level_span_db} dB</p>}
                       {part.ending_drop_db != null && <p>Median ending was {Math.abs(part.ending_drop_db)} dB {part.ending_drop_db >= 0 ? "softer" : "louder"} across {part.endings_measured} phrases.</p>}
+                      {part.fillers != null && <p className="mt-2">Fillers {part.fillers} · Repeats {part.repetitions} · Restarts {part.restarts}</p>}
                       {part.tip && <p className="mt-2 text-teal-100">{part.tip}</p>}
                     </>}
                   </div>
@@ -1004,6 +1006,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               </div>
               <p className="text-xs text-slate-400">Times refer to sampled mic audio, excluding buyer turns. Pitch span covers the middle 80% of voiced pitch. Pauses count gaps of at least 0.3 seconds. Longer pauses can be deliberate.</p>
             </div>}
+            <Fluency report={report.delivery} />
             <p className="mt-4 text-sm">{report.delivery.evidence}</p>
             <p className="mt-2 text-sm text-teal-200"><strong>Try next time</strong> · {report.delivery.exercise}</p>
           </> : <p className="mt-2 text-sm text-slate-300">{report.delivery.status==="unavailable"?"Voice review was unavailable.":"No usable speech sample. Use server audio and speak for a few seconds."} Your sales score is unaffected.</p>}

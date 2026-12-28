@@ -901,7 +901,7 @@ export default function HomePage() {
               <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-300">
                 <input type="checkbox" className="mt-1 shrink-0 accent-teal-300" checked={reviewVoice}
                   onChange={e => setReviewVoice(e.target.checked)} />
-                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 4 minutes of my mic turns from across the call to Google Gemini at hang-up for confidence and modulation feedback. PitchCraft saves the assessment only. Use server audio.</span>
+                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 4 minutes of my mic turns from across the call to Google Gemini at hang-up for confidence, modulation and speech flow feedback. PitchCraft saves assessments for personal comparisons. Use server audio.</span>
               </label>
               <div className="hero-actions flex flex-wrap items-center gap-3 pt-2">
                 <button

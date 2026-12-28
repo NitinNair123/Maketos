@@ -39,7 +39,7 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
         assert "confidence" not in json["contents"][0]["parts"][0]["text"]
         assert "pitch_span_semitones" in json["contents"][0]["parts"][0]["text"]
         assert json["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "audio/wav"
-        result = '{"sections":[{"confidence":1,"modulation":25,"tip":"Pause"},{"confidence":5,"modulation":30,"tip":"Hold"},{"confidence":99,"modulation":90,"tip":"Good"}],"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
+        result = '{"sections":[{"fillers":1,"repetitions":0,"restarts":0,"confidence":1,"modulation":25,"tip":"Pause"},{"fillers":1,"repetitions":0,"restarts":0,"confidence":5,"modulation":30,"tip":"Hold"},{"fillers":1,"repetitions":0,"restarts":0,"confidence":99,"modulation":90,"tip":"Good"}],"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
         return httpx.Response(503 if len(attempts)==1 else 200, request=httpx.Request("POST", url),
                               json={"candidates":[{"content":{"parts":[{"text":result}]}}]})
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
@@ -53,6 +53,7 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
     assert d["detector"] == "silero-v6.3" and "gemini-3.1-flash-lite" in attempts[0]
     assert len(d["sections"]) == 3
     assert d["sections"][0]["pause_fraction_percent"] > d["sections"][1]["pause_fraction_percent"]
+    assert d["fluency"]["fillers"] == 3
     first, flat, varied = d["sections"]
     assert flat["confidence"] == varied["confidence"] > first["confidence"]
     assert flat["modulation"] < varied["modulation"]

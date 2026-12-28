@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Fluency, type FluencyReport } from "./Fluency";
 import { API_BASE, apiFetch } from "@/lib/api";
 
 type Person = {id:string; name:string; username:string; admin?:boolean};
 type Note = {id:string; date:string; message:string; acknowledged:boolean};
 type Overview = {trainees:Person[]; coach:Person|null; notes:Note[]};
 type Roster = {people:Person[]; links:Record<string,string>};
-type Call = {sections?: {start_s?:number; end_s?:number; confidence?:number; modulation?:number; tip?:string}[]; date:string; kind:string; outcome:string; method:number|null; confidence:number|null; modulation:number|null; skills:Record<string,number>};
+type Call = FluencyReport & {sections?: {start_s?:number; end_s?:number; confidence?:number; modulation?:number; tip?:string}[]; date:string; kind:string; outcome:string; method:number|null; confidence:number|null; modulation:number|null; skills:Record<string,number>};
 type Progress = {trainee:Person; calls:Call[]; notes:Note[]};
 
 async function team<T>(path:string, method="GET", body?:object):Promise<T> {
@@ -157,6 +158,7 @@ export function SeniorDashboard() {
           {calls.map((c,i)=><div key={i} className="flex flex-wrap justify-between gap-2 border-b border-white/10 py-3 text-sm">
             <span>{c.date} · {c.kind?.replaceAll("_"," ")}</span><span>{c.outcome.replaceAll("_"," ")}</span>
             <span>Sales {c.method??"—"} · Confidence {c.confidence??"—"} · Modulation {c.modulation??"—"}</span>
+            <Fluency report={c} />
             {c.sections?.map((s,i)=>s.tip && <p key={i} className="col-span-full text-sm text-slate-300">Mic sample {s.start_s}–{s.end_s}s · Confidence {s.confidence} · Modulation {s.modulation} — {s.tip}</p>)}
           </div>)}
         </details>

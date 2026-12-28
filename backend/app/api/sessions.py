@@ -44,6 +44,7 @@ from app.database import AsyncSessionLocal, get_db
 from app.security import session_create_limiter, speculate_limiter, turn_limiter
 from app.engines.coaching_engine import generate_coaching_debrief
 from app.engines.delivery import DeliverySample, review_delivery
+from app.engines.fluency import baseline, repeated_starts
 from app.engines.followup import agreement
 from app.engines.cowork_vault import is_cowork_wake_command
 from app.engines.dictate_engine import dictate_post_call_note  # noqa: F401 (re-exported for test patches)
@@ -1692,7 +1693,12 @@ async def end_session_and_build_debrief(
     )
 
     if review_allowed:
-        report, rating = await asyncio.gather(coaching, review_delivery(delivery))
+        report, rating = await asyncio.gather(
+            coaching, review_delivery(delivery, world_state_snapshot.psych.language_style)
+        )
+        if rating.get("fluency"):
+            rating["fluency"]["repeat_turns"] = repeated_starts(turns, rating["fluency"]["language"])
+            rating["baseline"] = await baseline(db, sim_session, rating)
         report["delivery"] = rating
         method = report.get("methodology_scorecard", {}).get("overall_score")
         if rating["status"] == "rated" and isinstance(method, (int, float)):

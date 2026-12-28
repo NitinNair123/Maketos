@@ -384,3 +384,17 @@ The score is a heuristic for audible steadiness, not a calibrated measure of
 self-confidence. Intentional pauses, background noise and automatic gain can
 affect it. Gemini independently rates modulation and provides coaching.
 Earlier reports retain their original ratings.
+
+### Speech flow and personal comparisons
+
+Opted-in reviews estimate fillers, unintentional repetitions and restarts in
+each sampled interval using the same Gemini audio request. Counts are advisory.
+Rates use assessed sample minutes, including internal pauses. Each report
+snapshots the median of up to ten earlier completed voice calls with consent,
+the same account, language mode, detector and rubric version, at least 30
+assessed seconds, and no practice branch. Comparisons start with three prior
+eligible calls. Historical reports without flow data do not count as zeros.
+No additional recording, voiceprint, transcript upload or database migration
+is required. Assigned coaches can see these estimates in call history.
+
+The local repeated-start check scans server-transcribed trainee turns only. It stores up to five turn indices separately from audio counts.
