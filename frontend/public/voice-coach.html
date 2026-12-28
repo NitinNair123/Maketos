@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net blob: data:; worker-src blob:; connect-src 'self' wss://*.sarvam.ai; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Practice coach · PitchCraft</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui;color:#edf6ff;background:radial-gradient(ellipse at 65% 15%,#113056,transparent 66%),#080e1c;min-height:100svh}
+    main{width:min(92%,610px);margin:auto;padding:5vh 0}a{color:#92deff;text-decoration:none;font-weight:600}article{margin:6vh 0 1rem;padding:clamp(18px,5vw,38px);border-radius:28px;border:1px solid #344965;background:#101d33}
+    small{color:#6fe6d7;text-transform:uppercase;letter-spacing:.12em;font-weight:700}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.04em;line-height:1.07;margin:16px 0}p{color:#b5c6df}blockquote{margin:20px 0;border-left:3px solid #4fd4d2;padding-left:16px}
+    #widget>div>div:last-child{position:relative!important;inset:auto!important;width:100%}#widget{margin:24px 0 4px}#widget button{cursor:pointer}#status{font-size:14px;color:#aae0f5}footer{font-size:13px;color:#a4bad7}
+  </style>
+  <script defer src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0/index.js" crossorigin="anonymous" integrity="sha384-P6Wo3WEJPwO7WIRFZ+ehF/nb+EOT82WdXnMGMhWwxDHSSCXjwqclh7tH/xp+YNDR"></script>
+  <script defer src="/voice-coach.js"></script>
+</head>
+<body><main>
+  <a href="/">← PitchCraft</a>
+  <article>
+    <small>Sarvam Voice Agents · English &amp; Hindi</small>
+    <h1>Practice with your coach</h1>
+    <p>Describe a buyer objection or ask for a drill. Try saying</p>
+    <blockquote>“The buyer found a cheaper option. Can we practice defending the price?”</blockquote>
+    <div id="widget"></div>
+    <p role="status" id="status">Loading your coach…</p>
+  </article>
+  <footer>Starting a session uses one turn and shares microphone audio with Sarvam. Leave out customer names and contact details. You can end the session at any time.</footer>
+</main></body>
+</html>

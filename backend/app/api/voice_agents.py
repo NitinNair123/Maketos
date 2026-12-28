@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import urlsplit
+import httpx
+from fastapi.responses import JSONResponse
+from app.http_pool import get_shared_http_client
+from app.security import SlidingWindowRateLimiter
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user, is_admin_user
+from app.auth import get_current_user, is_admin_user, coaching_granted, enforce_turn_quota
 from app.config import settings
 from app.database import get_db
 from app.engines.samvaad_agent import (
@@ -25,6 +30,42 @@ from app.models.entities import CoachingDebrief, Customer, Product, SimulationSe
 from app.voice.router import log_credit_usage, synthesize_pinned_customer_voice
 
 router = APIRouter(prefix="/api/voice-agents", tags=["voice-agents"])
+_widget_limit = SlidingWindowRateLimiter(max_events=3, window_seconds=60)
+
+
+@router.post("/widget/session")
+async def widget_session(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Sign one browser call for the configured agent only. No telephony permissions."""
+    if not coaching_granted(current_user) or (current_user.access_tier != "full" and not settings.limited_allow_voice_api):
+        raise HTTPException(403, "Private coaching access is required.")
+    key = settings.sarvam_widget_api_key.strip()
+    org = settings.sarvam_voice_agent_org_id
+    workspace = settings.sarvam_voice_agent_workspace_id
+    agent = settings.sarvam_voice_agent_id
+    version = settings.sarvam_widget_version
+    if not settings.widget_configured:
+        raise HTTPException(503, "Voice coaching is not configured yet.")
+    await enforce_turn_quota(db, current_user)
+    _widget_limit.hit_or_raise(current_user.id)
+    endpoint = (f"https://apps.sarvam.ai/api/app-runtime/orgs/{org}/workspaces/"
+                f"{workspace}/apps/{agent}/url")
+    try:
+        response = await get_shared_http_client().get(
+            endpoint, headers={"X-API-Key": key}, params={"version": version, "interaction_type": "call"},
+            timeout=12, follow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()
+        url = urlsplit(data["url"])
+        if (url.scheme != "wss" or not (url.hostname or "").endswith(".sarvam.ai")
+                or not isinstance(data["reference_id"], str) or not data["reference_id"]):
+            raise ValueError("Invalid voice session")
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        raise HTTPException(502, "Sarvam could not open a voice session. Please try again.") from None
+    await log_credit_usage(db, "sarvam", "turns", 1, user_id=current_user.id)
+    await db.commit()
+    return JSONResponse({"url": data["url"], "reference_id": data["reference_id"]},
+                        headers={"Cache-Control": "no-store, private"})
 
 
 class DispatchAgentRequest(BaseModel):

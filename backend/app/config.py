@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     sarvam_stt_model: str = "saaras:v4"
     sarvam_dictate_model: str = "dictate-v1"
     sarvam_voice_agent_token: str = ""
+    @property
+    def widget_configured(self) -> bool:
+        return self.sarvam_widget_version > 0 and all(v.strip() for v in (
+            self.sarvam_widget_api_key, self.sarvam_voice_agent_id,
+            self.sarvam_voice_agent_workspace_id, self.sarvam_voice_agent_org_id,
+        ))
+
+    sarvam_widget_api_key: str = ""
+    sarvam_widget_version: int = 0
     sarvam_voice_agent_org_id: str = ""
     sarvam_voice_agent_workspace_id: str = ""
     sarvam_voice_agent_connection_id: str = ""

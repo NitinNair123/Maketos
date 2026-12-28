@@ -293,6 +293,7 @@ export interface SystemStatus {
   account?: AuthUser;
   providers_configured: {
     sarvam_voice: boolean;
+    voice_widget?: boolean;
     sarvam_llm?: boolean;
     elevenlabs_voice: boolean;
     gemini_llm: boolean;

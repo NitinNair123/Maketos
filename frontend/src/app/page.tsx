@@ -916,6 +916,11 @@ export default function HomePage() {
                   </svg>
                   {coachBriefingLoading ? "Preparing Briefing..." : "Voice Coach Briefing"}
                 </button>
+                {status?.providers_configured.voice_widget && (
+                  <a href="/voice-coach.html" className="btn-glass rounded-full px-5 py-3 text-sm font-semibold text-sky-200">
+                    Talk to the coach
+                  </a>
+                )}
               </div>
             </div>
 

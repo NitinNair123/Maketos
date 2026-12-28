@@ -129,6 +129,8 @@ async def get_system_and_credit_status(
         },
         "account": profile,
         "providers_configured": {
+            "voice_widget": settings.widget_configured and profile["permissions"]["private_coaching"]
+                            and profile["permissions"]["can_use_voice_api"],
             "sarvam_voice": bool(settings.sarvam_api_key.strip()) and profile["permissions"]["can_use_voice_api"],
             "sarvam_llm": bool(settings.sarvam_api_key.strip()),
             "elevenlabs_voice": bool(settings.elevenlabs_api_key.strip()) and profile["permissions"]["can_use_elevenlabs"],

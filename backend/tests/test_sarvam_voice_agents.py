@@ -15,6 +15,40 @@ from app.main import app
 from tests.auth_helpers import login_as_admin
 
 
+@pytest.mark.asyncio
+async def test_widget_signs_only_the_configured_agent(monkeypatch):
+    from app.api import voice_agents as va
+    monkeypatch.setattr(va, "_widget_limit", va.SlidingWindowRateLimiter(max_events=3, window_seconds=60))
+    endpoint = "/api/voice-agents/widget/session"
+    upstream = AsyncMock()
+    monkeypatch.setattr(va, "get_shared_http_client", lambda: upstream)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(endpoint)).status_code == 401
+        await login_as_admin(client)
+        monkeypatch.setattr(va, "coaching_granted", lambda user: False)
+        assert (await client.post(endpoint)).status_code == 403
+        monkeypatch.setattr(va, "coaching_granted", lambda user: True)
+        monkeypatch.setattr(settings, "sarvam_widget_api_key", "")
+        assert (await client.post(endpoint)).status_code == 503
+        upstream.get.assert_not_called()
+        monkeypatch.setattr(settings, "sarvam_widget_api_key", "test-only-secret")
+        monkeypatch.setattr(settings, "sarvam_widget_version", 3)
+        monkeypatch.setattr(settings, "sarvam_voice_agent_id", "coach")
+        monkeypatch.setattr(settings, "sarvam_voice_agent_org_id", "org")
+        monkeypatch.setattr(settings, "sarvam_voice_agent_workspace_id", "workspace")
+        req = httpx.Request("GET", "https://apps.sarvam.ai/")
+        body = {"reference_id":"turn", "url":"wss://apps.sarvam.ai/test", "extra":"test-only-secret"}
+        upstream.get.return_value = httpx.Response(200, json=body, request=req)
+        r = await client.post(endpoint, json={"agent_id":"other","version":17})
+        assert r.status_code == 200 and "no-store" in r.headers["cache-control"]
+        assert set(r.json()) == {"url", "reference_id"} and "test-only-secret" not in r.text
+        assert upstream.get.call_args.args[0].endswith("/apps/coach/url")
+        assert upstream.get.call_args.kwargs["params"] == {"version":3,"interaction_type":"call"}
+        upstream.get.return_value = httpx.Response(200, json={**body,"url":"wss://example.invalid"}, request=req)
+        assert (await client.post(endpoint)).status_code == 502
+
+
+
 def test_samvaad_hmac_signature_verification():
     body = b'{"tool":"get_recommended_drill"}'
     with patch.object(settings, "sarvam_voice_agent_webhook_secret", "top-secret-hmac"):
