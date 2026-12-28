@@ -144,7 +144,7 @@ export function SeniorDashboard() {
     {current && <>
       <section className={panel}>
         <h2 className="text-lg font-semibold">Progress · {calls.length} calls</h2>
-        <p className="my-3 text-sm text-slate-300">Latest rated score out of 100 and change from the previous rated call. Bars run oldest to newest. Voice scores reflect sampled delivery.</p>
+        <p className="my-3 text-sm text-slate-300">Latest rated score out of 100 and change from the previous rated call. Bars run oldest to newest. Voice scores reflect sampled delivery. New confidence ratings estimate vocal steadiness from timing and phrase endings. Earlier ratings used an AI estimate.</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Trend name="Sales technique" scores={calls.map(c=>c.method)}/>
           <Trend name="Vocal confidence" scores={calls.map(c=>c.confidence)}/>

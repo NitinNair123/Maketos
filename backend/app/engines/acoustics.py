@@ -1,6 +1,8 @@
 """Relative acoustic observations. No voiceprints or absolute pitch retained."""
 import numpy as np
 
+from app.engines.steadiness import continuity
+
 
 def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[int, ...] = ()) -> list[dict]:
     # 40 ms windows, 20 ms hop at 16 kHz. Bound FFT memory on long calls.
@@ -54,6 +56,7 @@ def acoustic_profile(pcm: bytes, speech: np.ndarray | None = None, joins: tuple[
                      "pause_seconds": round(float(gaps[gaps >= 15].sum()*.02),2)}
         profile.append({
             **extra,
+            **continuity(points, turns, rms),
             "pitch_span_semitones": round(float(12 * np.log2(high / low)), 1),
             "pause_fraction_percent": round(float(100 * gaps[gaps >= 15].sum() / len(idx)), 1),
             "pauses_over_300ms": int((gaps >= 15).sum()),

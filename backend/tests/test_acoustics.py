@@ -34,9 +34,12 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
     attempts = []
     async def post(self, url, *, headers, json):
         attempts.append(url)
+        schema = json["generationConfig"]["responseJsonSchema"]
+        assert "confidence" not in str(schema)
+        assert "confidence" not in json["contents"][0]["parts"][0]["text"]
         assert "pitch_span_semitones" in json["contents"][0]["parts"][0]["text"]
         assert json["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "audio/wav"
-        result = '{"sections":[],"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
+        result = '{"sections":[{"confidence":1,"modulation":25,"tip":"Pause"},{"confidence":5,"modulation":30,"tip":"Hold"},{"confidence":99,"modulation":90,"tip":"Good"}],"assessable":true,"confidence":68,"modulation":55,"evidence":"Varies","exercise":"Pause"}'
         return httpx.Response(503 if len(attempts)==1 else 200, request=httpx.Request("POST", url),
                               json={"candidates":[{"content":{"parts":[{"text":result}]}}]})
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
@@ -50,6 +53,10 @@ async def test_review_retries_temporary_capacity_error(monkeypatch):
     assert d["detector"] == "silero-v6.3" and "gemini-3.1-flash-lite" in attempts[0]
     assert len(d["sections"]) == 3
     assert d["sections"][0]["pause_fraction_percent"] > d["sections"][1]["pause_fraction_percent"]
+    first, flat, varied = d["sections"]
+    assert flat["confidence"] == varied["confidence"] > first["confidence"]
+    assert flat["modulation"] < varied["modulation"]
+    assert d["confidence"] == round(sum(p["confidence"] for p in d["sections"])/3)
     assert d["status"]=="rated" and "wav" not in d
 
 
@@ -75,3 +82,20 @@ def test_missing_model_keeps_acoustic_review(monkeypatch):
     monkeypatch.setattr("app.engines.delivery.speech_mask", missing)
     sections, detector = measure(signal(), [])
     assert detector == "energy" and len(sections) == 3
+
+
+def test_repeated_fades_and_microphone_gain():
+    from app.engines.steadiness import continuity
+    points = np.flatnonzero(np.arange(500) % 100 < 80)
+    turns = np.zeros(500)
+    levels = np.ones(500)*500
+    steady = continuity(points, turns, levels)
+    levels[np.arange(500) % 100 >= 65] *= .2
+    fading = continuity(points, turns, levels)
+    assert fading["endings_measured"] == 4
+    assert fading["ending_drop_db"] > 10
+    assert fading["confidence"] < steady["confidence"]
+    assert continuity(points, turns, levels*2) == fading
+    joined = continuity(points, np.arange(500)//100, levels)
+    assert joined["ending_drop_db"] is None
+    assert joined["confidence"] > fading["confidence"]

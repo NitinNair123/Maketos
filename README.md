@@ -376,3 +376,11 @@ default `gemini-3.1-flash-lite`. Consenting users send up to 240 seconds of
 sampled mic audio for analysis. Times are relative to that sample. The
 debrief stores measurements and coaching, never the WAV. Confidence describes
 audible steadiness. Pitch range alone should not determine it.
+
+The continuity-v1 coaching rubric uses repeated within-turn gaps of at least
+300 ms (each capped at one second) and the median level drop before at least
+three internal gaps. It compares the final 300 ms to the preceding 700 ms.
+The score is a heuristic for audible steadiness, not a calibrated measure of
+self-confidence. Intentional pauses, background noise and automatic gain can
+affect it. Gemini independently rates modulation and provides coaching.
+Earlier reports retain their original ratings.
