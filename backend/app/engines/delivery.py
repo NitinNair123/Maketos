@@ -73,18 +73,8 @@ def validated_sample(encoded: str) -> tuple[str, float]:
     return base64.b64encode(clean.getvalue()).decode(), round(count / 16000, 1)
 
 
-async def review_delivery(sample: DeliverySample) -> dict:
-    if not sample.consent or not sample.wav:
-        return {"status": "no_sample"}
-    try:
-        audio, seconds = validated_sample(sample.wav)
-    except (ValueError, wave.Error, EOFError):
-        return {"status": "insufficient"}
-    if not settings.gemini_api_key:
-        return {"status": "unavailable"}
-    # Compute relative prosody only, never compare the speaker to a population.
-    profile = await asyncio.to_thread(acoustic_profile, base64.b64decode(audio)[44:])
-    task = TASK + """
+def delivery_prompt(profile: list[dict]) -> str:
+    return TASK + """
 Measured evidence below is chronological (equal thirds for longer clips).
 Pitch span is the 10th to 90th percentile of voiced pitch in semitones.
 Below one semitone is nearly level. A larger span can support emphasis, but
@@ -104,6 +94,20 @@ clear and even, acknowledge that even if the pitch is flat.
 Score the whole performance, not just the closing section. Avoid invented
 details and do not recite the measurements.
 """ + json.dumps(profile)
+
+
+async def review_delivery(sample: DeliverySample) -> dict:
+    if not sample.consent or not sample.wav:
+        return {"status": "no_sample"}
+    try:
+        audio, seconds = validated_sample(sample.wav)
+    except (ValueError, wave.Error, EOFError):
+        return {"status": "insufficient"}
+    if not settings.gemini_api_key:
+        return {"status": "unavailable"}
+    # Compute relative prosody only, never compare the speaker to a population.
+    profile = await asyncio.to_thread(acoustic_profile, base64.b64decode(audio)[44:])
+    task = delivery_prompt(profile)
     body = {
         "contents": [{"parts": [{"text": task}, {"inlineData": {"mimeType": "audio/wav", "data": audio}}]}],
         "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json",
