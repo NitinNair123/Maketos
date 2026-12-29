@@ -4,6 +4,7 @@ Runs synchronously in <1ms before the customer speaks (using SyncTurnSignals fro
 AND re-evaluates after async rubric updates—eliminating 1-turn price-reaction lag.
 """
 
+from app.engines.cognitive_buyer import evaluate_cognitive_decision
 from app.engines.offer_parser import SyncTurnSignals
 from app.models.domain import CustomerWorldState
 
@@ -225,17 +226,17 @@ def evaluate_pricing_and_gates(
         risk_ok = (not risk_required) or flags.risk_addressed
         turns_ok = flags.trainee_turns_completed >= 2
 
-        psych.can_purchase_gate = (
-            not signals.ignored_buyer_question
-            and psych.trust_score >= required_trust
-            and psych.perceived_value_score >= required_value
-            and flags.need_discovered
-            and flags.value_proven
-            and flags.objections_resolved
-            and flags.price_accepted
-            and flags.authority_aligned
-            and risk_ok
-            and turns_ok
+        psych.can_purchase_gate = evaluate_cognitive_decision(
+            state,
+            signals,
+            effective_price,
+            required_trust=required_trust,
+            required_value=required_value,
+            risk_required=risk_required,
+            price_fits=price_fits,
+            authority_ok=authority_ok,
+            misconceptions_resolved=misconceptions_resolved,
+            turns_ok=turns_ok,
         )
 
         if psych.can_purchase_gate and signals.asked_to_close:

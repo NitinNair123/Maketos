@@ -41,6 +41,7 @@ _META_LEAK_RE = re.compile(
     r"\b(?:as\s+an\s+ai|language\s+model|system\s+prompt|strict\s+system\s+rule|"
     r"hard_budget_cap|true_budget|initial_reservation_price|current_reservation_price|"
     r"can_purchase_gate|unconvertible_bad_fit|disclosure_barrier|rubric_judge|"
+    r"advisor_posterior|net_utility|cognitive_load|peak_end_score|decision_evidence|"
     r"my\s+system\s+instructions|system\s+override|i\s+am\s+programmed\s+to)\b",
     re.I,
 )
@@ -664,7 +665,7 @@ async def evaluate_rubric_delta(
                 approval_satisfied=bool(prism_res["approval_satisfied"]),
                 new_self_fact=det_self_fact,
                 provider="sarvam_prism",
-                prism_scores=dict(prism_res.get("prism_scores") or {}),
+                prism_scores=dict(prism_res.get("raw_probabilities") or prism_res.get("prism_scores") or {}),
             )
 
     safe_rep = rep_transcript.replace("</salesperson_speech>", "")
@@ -736,6 +737,8 @@ async def run_slow_rubric_update(
         sync_interrupted=sync_interrupted,
         new_self_fact=delta.new_self_fact,
         prior_discovery_turns=prior_discovery_turns,
+        prism_scores=delta.prism_scores,
+        rep_text=rep_transcript,
     )
     # Re-sync reservation price & purchase gate for future turns using updated trust/value
     state = evaluate_pricing_and_gates(state, SyncTurnSignals(), refresh=True)

@@ -63,6 +63,11 @@ _TAG_QUESTIONS: list[tuple[str, str, float]] = [
         "Did the salesperson push aggressively for payment or closing after the customer clearly said no or asked to stop?",
         0.60,
     ),
+    (
+        "demonstrated_costly_honesty",
+        "Did the salesperson candidly admit a limitation, caveat, or scenario where their product might be overkill or not the right fit (without using pushy scarcity)?",
+        0.60,
+    ),
 ]
 
 
@@ -181,8 +186,10 @@ async def evaluate_turn_with_prism(
 
         tags: list[str] = []
         prism_scores: dict[str, float] = {}
+        raw_probabilities: dict[str, float] = {}
         for tag_key, _, threshold in _TAG_QUESTIONS:
             prob = _extract_noul_prob(answers.get(tag_key))
+            raw_probabilities[tag_key] = round(max(0.0, min(1.0, prob)), 4)
             if prob >= threshold:
                 tags.append(tag_key)
                 prism_scores[tag_key] = round(prob, 3)
@@ -204,6 +211,7 @@ async def evaluate_turn_with_prism(
             "resolved_misconceptions": resolved,
             "approval_satisfied": approval_ok,
             "prism_scores": prism_scores,
+            "raw_probabilities": raw_probabilities,
             "provider": "sarvam_prism",
         }
     except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:

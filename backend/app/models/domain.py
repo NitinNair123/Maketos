@@ -60,6 +60,48 @@ class DecisionAuthorityProfile(BaseModel):
     approval_addressed: bool = False
 
 
+class BeliefDimension(BaseModel):
+    """Continuous Bayesian belief state for a latent buyer dimension (mean belief + epistemic doubt)."""
+
+    mean: float = Field(default=0.30, ge=0.0, le=1.0)
+    uncertainty: float = Field(default=0.45, ge=0.05, le=0.95)
+
+
+class CognitiveBuyerState(BaseModel):
+    """Computational cognitive state: Bayesian POMDP beliefs, ToM intent, System-1/2 load, Prospect utility."""
+
+    # 1. Bayesian POMDP belief distributions over latent dimensions
+    need_alignment: BeliefDimension = Field(
+        default_factory=lambda: BeliefDimension(mean=0.25, uncertainty=0.50)
+    )
+    value_certainty: BeliefDimension = Field(
+        default_factory=lambda: BeliefDimension(mean=0.28, uncertainty=0.52)
+    )
+    risk_safety: BeliefDimension = Field(
+        default_factory=lambda: BeliefDimension(mean=0.35, uncertainty=0.48)
+    )
+    price_fairness: BeliefDimension = Field(
+        default_factory=lambda: BeliefDimension(mean=0.40, uncertainty=0.40)
+    )
+
+    # 2. Bayesian Theory of Mind (ToM) over salesperson intent: P(Trusted Advisor | utterances)
+    advisor_posterior: float = Field(default=0.38, ge=0.02, le=0.98)
+    costly_honesty_observed: int = 0
+
+    # 3. Dual-Process Cognitive Load (Kahneman System-1 vs. System-2 bandwidth)
+    cognitive_load: float = Field(default=0.25, ge=0.0, le=1.0)
+    system_mode: Literal["system1_overloaded", "system1_guarded", "system2_analytical"] = (
+        "system1_guarded"
+    )
+
+    # 4. Prospect Theory + Multi-Attribute Utility (MAUT) & Peak-End Memory
+    net_utility: float = 0.0
+    decision_evidence: float = 0.0
+    peak_utility: float = 0.0
+    trough_utility: float = 0.0
+    peak_end_score: float = 0.0
+
+
 class ConvictionFlags(BaseModel):
     """Explicit milestone flags that must flip True before a convertible buyer can agree to buy."""
 
@@ -109,6 +151,7 @@ class DynamicPsychologicalState(BaseModel):
     can_purchase_gate: bool = False
     should_hangup_gate: bool = False
     conviction_flags: ConvictionFlags = Field(default_factory=ConvictionFlags)
+    cognitive: CognitiveBuyerState = Field(default_factory=CognitiveBuyerState)
     deal_outcome: Literal["in_progress", "purchased", "hung_up", "deferred_followup", "disqualified_cleanly"] = (
         "in_progress"
     )

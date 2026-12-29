@@ -6,6 +6,7 @@ Hardened against prompt injection, empty-string misconception wipeouts, and dupl
 
 import re
 from app.engines.calibration import get_monologue_word_threshold
+from app.engines.cognitive_buyer import detect_costly_honesty_signal, update_cognitive_beliefs
 from app.models.domain import CustomerWorldState
 
 
@@ -15,6 +16,7 @@ RUBRIC_WEIGHTS: dict[str, tuple[int, int, int]] = {
     "acknowledged_emotion_with_empathy": (+7, +3, +6),
     "addressed_misconception_with_proof": (+10, +13, +5),
     "offered_risk_reversal_or_value_defense": (+6, +6, +3),
+    "demonstrated_costly_honesty": (+8, +4, +4),
     "sounded_condescending_or_argumentative": (-11, -5, -15),
     "pitched_features_without_listening": (-4, -3, -10),
     "interrupted_customer": (-5, 0, -12),
@@ -103,6 +105,11 @@ def apply_bounded_rubric_update(
     sync_interrupted: bool = False,
     new_self_fact: str | None = None,
     prior_discovery_turns: int = 0,
+    prism_scores: dict[str, float] | None = None,
+    rep_text: str = "",
+    rag_status: str | None = None,
+    situation: str | None = None,
+    vocal_hesitation: float = 0.0,
 ) -> CustomerWorldState:
     psych = state.psych
     truth = state.truth
@@ -194,6 +201,17 @@ def apply_bounded_rubric_update(
     if "made_unverified_exaggerated_guarantee" in valid_tags and "fake_guarantee_made" not in state.coaching_flags:
         state.coaching_flags.append("fake_guarantee_made")
 
+    # Update continuous Bayesian POMDP beliefs, ToM intent, System-1/2 load & unlatch contradictions
+    state = update_cognitive_beliefs(
+        state,
+        observed_tags=valid_tags,
+        prism_scores=prism_scores,
+        rep_text=rep_text,
+        rag_status=rag_status,
+        situation=situation,
+        vocal_hesitation=vocal_hesitation,
+    )
+
     return state
 
 
@@ -237,6 +255,9 @@ def heuristic_rubric_fallback(rep_text: str, state: CustomerWorldState) -> dict:
 
     if any(w in lower for w in ["100% guarantee", "guaranteed air", "guaranteed top 100", "pakka selection guarantee"]):
         tags.append("made_unverified_exaggerated_guarantee")
+
+    if detect_costly_honesty_signal(rep_text):
+        tags.append("demonstrated_costly_honesty")
 
     has_negated_proof = bool(
         re.search(r"\b(?:no|zero|without|not\s+offering)\s+(?:refund|proof|demo|trial|guarantee|mentor|sla|support)\b", lower)

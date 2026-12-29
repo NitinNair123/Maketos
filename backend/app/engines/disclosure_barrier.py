@@ -292,6 +292,19 @@ def compile_disclosure_policy(
                 "who got cut off (e.g., 'Wait, let me finish' or visible irritation if patience is low)."
             )
 
+    if psych.cognitive.system_mode == "system1_overloaded":
+        emotion_and_tone += (
+            ". Your attention is overloaded right now; dense feature dumps or long ROI lectures feel exhausting until they respect your time."
+        )
+    if psych.cognitive.advisor_posterior >= 0.68:
+        emotion_and_tone += (
+            ". The caller's candid honesty earned genuine credibility—treat them like a straight-talking advisor."
+        )
+    elif psych.cognitive.advisor_posterior <= 0.24:
+        emotion_and_tone += (
+            ". The caller's pushy or exaggerated claims feel manipulative—stay guarded and question their motives."
+        )
+
     return SanitizedSpeakerPromptState(
         persona_summary=persona_summary,
         self_memory_summary=self_memory_summary,
