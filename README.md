@@ -3,11 +3,12 @@
 ![Sarvam AI Stack](https://img.shields.io/badge/Sarvam_AI-11_Products_%7C_105B_%7C_Prism_%7C_Token_Factory_%7C_Saaras_%7C_Dictate_%7C_Bulbul_%7C_Mayura_%7C_Doc_AI_%7C_Samvaad_%7C_Content_Studio_%7C_Cowork_MCP-6366f1)
 ![Next.js 15.5](https://img.shields.io/badge/Next.js-15.5.31-000000?logo=nextdotjs)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-344%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration-22c55e)
+![Release](https://img.shields.io/badge/Release-v2.0.0-0ea5e9)
+![Tests](https://img.shields.io/badge/Tests-357%20pytest%20%7C%2020%20adversary%20%7C%204%20calibration%20%7C%2020%20node-22c55e)
 ![CI](https://github.com/NitinNair123/Maketos/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-> Practice real-world sales, objection handling, and negotiation across **10 official Indian languages + Hinglish & English (12 modes)** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, voice-dictated CRM notes, spoken AI coach briefings, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.4.0-rag-document-verification`.)*
+> Practice real-world sales, objection handling, and negotiation across **10 official Indian languages + Hinglish & English (12 modes)** against empirically calibrated, autonomous AI buyers — with emotion-driven voices, two-way interrupts, in-call RAG document verification, live coaching hints, voice-dictated CRM notes, spoken AI coach briefings, and native-language debriefs. *(Powered by the SalesSim AI engine, `v2.0.0`.)*
 
 ---
 
@@ -25,6 +26,14 @@
 ---
 
 ## Release History & Shipped Improvements
+
+### Dec 29, 2026 — `v2.0.0` Final Production Release
+See [`CHANGELOG.md`](CHANGELOG.md) for the complete release notes.
+- **Computational Cognitive Buyer Engine (`cognitive_buyer.py`):** Upgraded buyer psychology beyond static rules with Bayesian belief updates across multi-dimensional buyer beliefs, Prospect-Theory concession modeling, disclosure barrier integration, and empirical calibration across open sales/negotiation corpora.
+- **Behavioral Gaming & Retention Engine v2 (`/#rewards`):** Added 6 named ranked tiers (`Bronze Caller` → `Master Closer`), daily practice streaks with multipliers (`1.10×` → `1.50×`) and auto-consumed Streak Freeze Shields (`80` pts), 3 always-visible daily quests, High-Stakes `2×` Boost (`120` pts), 6 unlockable player cards, privacy-safe same-org Weekly/Lifetime leaderboard, and single-turn anti-farming guardrails.
+- **Upgraded Supervisor Coaching Tab (`/team`):** Added batched `roster_summary` comparison table, team and per-trainee KPIs, Call Type / Outcome / Language filters, recurring coaching flags, **Copy 1-on-1 Brief**, **Export CSV**, **Assign Next Practice Drill** (`PUT /api/team/drill/{trainee_id}`), quick coaching templates, and note status filtering/deletion — with zero raw transcripts or audio exposed.
+- **Full-Duplex WebSocket Voice & Vocal Delivery Coaching (`continuity-v2`):** Shipped real-time bidirectional voice streaming (`/api/sessions/{id}/voice`), Silero VAD v6.3 + Gemini 3.1 Flash-Lite 240s delivery analysis, and standalone **Web Voice Coach** (`/voice-coach.html`), plus dedicated DNS-only authenticated Cowork MCP ingress (`https://cowork.rezyona.cv/mcp`).
+- **Experimental / Feature-Flagged Research (Off by Default):** Optional CPU ONNX `speech-student-v1` weights remain bundled behind `ENABLE_SPEECH_STUDENT_MODEL=false` in production; `PitchCraft-v3-LargeScale-Hindi.ipynb` is included as an experimental Colab training notebook (not deployed in live inference).
 
 ### Dec 26, 2026
 - **Interactive Coaching UI (Red-Pen Markup, Deal Calculator Drawer & Live Status Pill):** Added a slide-over **`Deal Calc`** drawer ([`DealCalculatorDrawer.tsx`](frontend/src/components/DealCalculatorDrawer.tsx)) on Studio & Live Call (Discount %, GST 18%, EMI, ROI Payback); a pulsing bottom-left **Live Status Pill** on active calls; and tactile Debrief interactions — **tilted rubber-stamp badges** (`CLOSED` / `SOLID PITCH` / `NEEDS DRILL` / `CLEAN EXIT` / `HUNG UP`), numbered **red-pen margin badges** linking Mistakes/Rewrites directly to spotlighted transcript turns, **Mark Practiced** crimson strikethrough + **Hear It** playback, a **sticky bottom coaching progress bar** with projected score lift, and an expandable **Who Checked This** provenance card.

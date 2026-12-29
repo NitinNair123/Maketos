@@ -49,7 +49,7 @@ async def lifespan(_: FastAPI):
 disable_docs = settings.resolved_disable_api_docs
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
+    version="2.0.0",
     lifespan=lifespan,
     docs_url=None if disable_docs else "/docs",
     redoc_url=None if disable_docs else "/redoc",
