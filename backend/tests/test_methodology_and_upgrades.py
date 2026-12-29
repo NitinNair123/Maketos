@@ -538,8 +538,16 @@ async def test_debrief_methodology_scorecard_followup_stack_rag_audit_and_legacy
             assert t2.status_code == 200
             assert t2.json()["doc_verification_status"] == "mismatch"
 
+            before = (await client.get("/api/rewards")).json()
             report = (await client.post(f"/api/sessions/{sid}/end")).json()
             scorecard = report["methodology_scorecard"]
+            receipt = report["reward"]
+            assert receipt["breakdown"]["performance"] == scorecard["overall_score"]
+            assert (await client.post(f"/api/sessions/{sid}/end")).json()["reward"] == receipt
+            assert (await client.get(f"/api/sessions/{sid}/debrief")).json()["reward"] == receipt
+            after = (await client.get("/api/rewards")).json()
+            assert after["calls"] == before["calls"] + 1
+            assert after["balance"] == before["balance"] + receipt["points"]
             assert 0 <= scorecard["overall_score"] <= 100
             assert scorecard["grade"] in {"S", "A", "B", "C", "D"}
             assert len(scorecard["stages"]) == 6

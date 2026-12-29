@@ -435,3 +435,16 @@ Measured results from the Google Colab NVIDIA L4 run (`PitchCraft-trained.zip`, 
 | **Hindi Speaking Pace (WPM)** (`pace.pt` vs ridge) | Google FLEURS `hi_in` (2,047 train / 234 dev / 399 test, prompt-disjoint) | Simple energy-envelope ridge (**19.42 WPM** MAE, `r = 0.390`) beat a small unpretrained CNN (**21.29 WPM** MAE, `r = 0.120`) | **Not deployed** — live pace continues using Silero VAD + Saaras STT |
 
 Attributions: SUBESCO (Sultana et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Google FLEURS (Conneau et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), SpeechOcean762 (Zhang et al., [OpenSLR 101](https://www.openslr.org/101/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Meta XLS-R 300M ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)).
+
+### Practice Points, Levels & Skill Challenges
+
+PitchCraft includes an account-local, nonmonetary gaming and progression system (`backend/app/api/rewards.py`, `frontend/src/components/Rewards.tsx`) tied to completed, non-branch calls:
+
+- **Scoring & Idempotency:** Each completed call awards points equal to its server-computed `methodology_scorecard.overall_score`, plus **+15** for scoring `80+` and **+10** for beating your personal best. Receipts are persisted inside the session's unique debrief under the session lock, so reloading or rescoring a call never awards points twice.
+- **Anti-Farming Rule:** Calls with fewer than **two distinct trainee turns** (`distinct_turns()`) earn **10%** of their methodology score and cannot trigger `80+` bonuses, personal bests, or challenge wins. Practice retry branches earn `0` points.
+- **Levels & Unlockable Player Cards:** Trainees level up every **250 lifetime points** (spending points never lowers your level) and can unlock/equip 4 player cards (`GET /api/rewards`, `POST /api/rewards/cards/{key}` with serialized DB write locks):
+  - **Rising star** (`0` pts, default) — Discovery `48+` (3 wins → **+20** pts)
+  - **Proof builder** (`60` pts) — Value `60+` (3 wins → **+30** pts)
+  - **Deal maker** (`150` pts) — Margin `80+` (3 wins → **+50** pts)
+  - **Orbit legend** (`350` pts) — Objections `80+` (3 wins → **+80** pts)
+- **Live & Debrief Integration:** Equipped challenges display as a subtle coaching tip during live calls (`challenge_tip`, hidden on practice branches) and show full points breakdowns, level-ups, and win progress on the debrief and studio dashboard.

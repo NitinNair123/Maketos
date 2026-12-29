@@ -75,6 +75,7 @@ interface BootPayload {
   live_mood_indicator?: string;
   call_type?: "cold_call" | "warm_inbound";
   is_practice_branch?: boolean;
+  challenge_tip?: string | null;
   parent_session_id?: string | null;
   branch_from_turn_index?: number | null;
   call_number?: number;
@@ -201,6 +202,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [elapsedSec, setElapsedSec] = useState<number>(0);
 
   // Phase 2 metadata: Follow-up memory, Practice branch, Persona self-memory
+  const [challengeTip, setChallengeTip] = useState<string | null>(null);
   const [isPracticeBranch, setIsPracticeBranch] = useState<boolean>(false);
   const [parentSessionId, setParentSessionId] = useState<string | null>(null);
   const [branchFromTurnIndex, setBranchFromTurnIndex] = useState<number | null>(null);
@@ -546,6 +548,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setPinnedVoice(boot.pinned_voice);
       setProductInfo(boot.product);
       setIsPracticeBranch(Boolean(boot.is_practice_branch));
+      setChallengeTip(boot.challenge_tip ?? null);
       setParentSessionId(boot.parent_session_id ?? null);
       setBranchFromTurnIndex(boot.branch_from_turn_index ?? null);
       setCallNumber(boot.call_number ?? 1);
@@ -653,6 +656,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         }
         setLiveMood(data.live_mood_indicator || "guarded");
         setIsPracticeBranch(Boolean(data.is_practice_branch));
+        setChallengeTip(data.challenge_tip ?? null);
         setParentSessionId(data.parent_session_id ?? null);
         setBranchFromTurnIndex(data.branch_from_turn_index ?? null);
         setCallNumber(data.call_number ?? 1);
@@ -2683,6 +2687,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           {/* Ergonomic Voice & Input Dock */}
           <div className="call-dock surface-elevated shrink-0 border-x-0 border-b-0 border-t border-sky-200/15 bg-[#081224]/92 px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="mx-auto max-w-2xl space-y-2.5 sm:space-y-3">
+              {coachWhisperEnabled && !isPracticeBranch && challengeTip && !callEnded && (
+                <p className="text-center text-xs font-medium leading-snug text-teal-200">{challengeTip}</p>
+              )}
               {coachWhisperEnabled && coachWhisper && !callEnded && (
                 <div
                   role="status"

@@ -1,5 +1,6 @@
 "use client";
 
+import { Rewards } from "@/components/Rewards";
 import { CoachingInbox } from "@/components/Team";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -955,6 +956,7 @@ export default function HomePage() {
           </div>
         </section>
 
+        {status && <Rewards key={status.learner.id} disabled={launching || !selectedProductId} onPlay={handleStartClick} />}
         {status && <CoachingInbox />}
         {/* Skill Mastery & Recommended Next Drill (Learn a New Skill Track) */}
         {status?.skill_summary && (

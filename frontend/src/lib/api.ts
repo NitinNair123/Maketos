@@ -427,6 +427,7 @@ export interface SessionDocumentItem {
 }
 
 export interface SessionStateResponse {
+  challenge_tip?: string | null;
   session_id: string;
   status: string;
   final_outcome: string;

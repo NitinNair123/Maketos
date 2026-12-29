@@ -12,8 +12,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 from app.voice import realtime
 from app.engines.languages import get_language_spec
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.api.rewards import award, challenge_tip, distinct_turns, lock_profile
 from app.auth import (
     enforce_session_quota,
     enforce_turn_quota,
@@ -417,6 +418,7 @@ async def start_simulation_session(
 
     payload = {
         "session_id": sim_session.id,
+        "challenge_tip": challenge_tip(current_user) if sim_session.user_id == current_user.id else None,
         "status": sim_session.status,
         "call_type": world_state.psych.call_type,
         "self_memory_active": bool(
@@ -470,6 +472,7 @@ async def get_session_state_for_client(
     days_elapsed = rel_memory[-1]["days_since_call"] if is_followup else None
     return {
         "session_id": sim_session.id,
+        "challenge_tip": challenge_tip(current_user) if sim_session.user_id == current_user.id else None,
         "status": sim_session.status,
         "call_type": world_state.psych.call_type,
         "final_outcome": sim_session.final_outcome,
@@ -1708,16 +1711,21 @@ async def end_session_and_build_debrief(
         if delivery and delivery.consent:
             report["delivery"] = {"status": "no_sample"}
 
+    turn_count = distinct_turns(turns)
     # Phase C: Persist idempotently under session lock (re-check if another concurrent request finished first)
     async with _get_session_lock(session_id):
         db.expire_all()
         await db.refresh(current_user)
+        await db.refresh(sim_session)
+        profile = await lock_profile(db, sim_session.user_id)
         existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
         existing = existing_res.scalar_one_or_none()
         if existing:
             return existing.report_json
         if debrief_providers and debrief_providers[0] != "local_rule_fallback":
             await log_credit_usage(db, debrief_providers[0], "debrief_turns", 1, session_id, user_id=current_user.id)
+        report["reward"] = award(profile, sim_session, turn_count, report)
+        await db.execute(update(User).where(User.id == sim_session.user_id).values(skill_profile_json=profile))
         debrief = CoachingDebrief(session_id=session_id, report_json=report)
         db.add(debrief)
         await db.commit()
@@ -1876,6 +1884,7 @@ async def start_followup_session(
         sanitized_mem = _sanitize_relationship_memory_for_client(updated_memory)
         return {
             "session_id": followup_session.id,
+            "challenge_tip": challenge_tip(current_user) if followup_session.user_id == current_user.id else None,
             "status": followup_session.status,
             "parent_session_id": parent_session.id,
             "is_practice_branch": False,

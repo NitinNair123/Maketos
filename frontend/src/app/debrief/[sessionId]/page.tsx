@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useCallback, useEffect, useId, useRef, useState } from "react";
+import { CallReward, type Receipt } from "@/components/Rewards";
 import { Fluency, type FluencyReport } from "@/components/Fluency";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -59,6 +60,7 @@ interface TrajectoryPoint {
 }
 
 interface DebriefData {
+  reward?: Receipt;
   combined_score?: number;
   delivery?: FluencyReport & {
     detector?:string; confidence_method?:string; reason?:string;
@@ -991,6 +993,7 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             )}
           </div>
         </header>
+        {report.reward && <CallReward receipt={report.reward} />}
         {report.delivery && <section className="glass-panel animate-fade-up rounded-3xl p-5 sm:p-6">
           <h2 className="text-xl font-semibold">Voice delivery</h2>
           {report.delivery.status === "local_only" && report.delivery.observations ? <div className="mt-3 text-sm text-slate-300">
