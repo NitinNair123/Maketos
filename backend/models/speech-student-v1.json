@@ -1,0 +1,283 @@
+{
+  "model_id": "speech-student-v1",
+  "filename": "speech-student-v1.onnx",
+  "bytes": 760344,
+  "sha256": "7aaede079d7a14fe78d645e2910e5be6c13bb55a9e98c5a0a171c5a8046f59d4",
+  "bundle_sha256": "b68ec09eb687041363d77bd5c2d92305878f91d25cc45f0805cf3eaecddbf91a",
+  "delivery_v2_bundle_sha256": "acdd7d7eec4a6a63430a440ecc075cd8606940004caccebe671eaab2a98c55b3",
+  "runtime": "onnxruntime-cpu",
+  "opset_version": 17,
+  "onnx_max_abs_error": 4.76837158203125e-06,
+  "input": {
+    "name": "logmel",
+    "shape": [
+      1,
+      64,
+      198
+    ],
+    "dtype": "float32",
+    "sample_rate_hz": 16000,
+    "window_seconds": 4.0
+  },
+  "output": {
+    "name": "logits",
+    "shape": [
+      1,
+      9
+    ],
+    "dtype": "float32",
+    "slots": {
+      "0_6": "acted_bengali_emotion_logits",
+      "7": "mid_phrase_gap_logit",
+      "8": "trailing_fade_logit"
+    }
+  },
+  "labels": [
+    "ANGRY",
+    "DISGUST",
+    "FEAR",
+    "HAPPY",
+    "NEUTRAL",
+    "SAD",
+    "SURPRISE"
+  ],
+  "attributions": {
+    "SUBESCO": {
+      "citation": "Sultana et al., SUST Bangla Emotional Speech Corpus (SUBESCO)",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://huggingface.co/datasets/sustcsenlp/bn_emotion_speech_corpus"
+    },
+    "FLEURS": {
+      "citation": "Conneau et al., Google FLEURS (10 Indian languages)",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://huggingface.co/datasets/google/fleurs"
+    },
+    "SpeechOcean762": {
+      "citation": "Zhang et al. 2021, SpeechOcean762 (Interspeech 2021)",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "source_url": "https://www.openslr.org/101/"
+    },
+    "XLS-R-300M": {
+      "citation": "Meta AI wav2vec2-xls-r-300m (distillation teacher only; no teacher weights distributed)",
+      "license": "Apache 2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "source_url": "https://huggingface.co/facebook/wav2vec2-xls-r-300m"
+    }
+  },
+  "benchmarks": {
+    "student_pilot_10_languages": {
+      "device": "NVIDIA L4",
+      "student_acted_bengali": {
+        "macro_f1": 0.4465,
+        "balanced_accuracy": 0.4339
+      },
+      "teacher_acted_bengali": {
+        "macro_f1": 0.6413,
+        "balanced_accuracy": 0.6571
+      },
+      "held_out_acted_clips": 560,
+      "tests": {
+        "SUBESCO": {
+          "originals": 560,
+          "gap_auc": 0.9757,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8742,
+          "fade_paired_win": 1.0
+        },
+        "hi_in": {
+          "originals": 30,
+          "gap_auc": 0.9989,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.91,
+          "fade_paired_win": 1.0
+        },
+        "bn_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.9389,
+          "fade_paired_win": 1.0
+        },
+        "ta_in": {
+          "originals": 30,
+          "gap_auc": 0.9956,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8511,
+          "fade_paired_win": 1.0
+        },
+        "te_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.9311,
+          "fade_paired_win": 1.0
+        },
+        "mr_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8867,
+          "fade_paired_win": 1.0
+        },
+        "gu_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.9378,
+          "fade_paired_win": 1.0
+        },
+        "kn_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8911,
+          "fade_paired_win": 1.0
+        },
+        "ml_in": {
+          "originals": 30,
+          "gap_auc": 0.9944,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8633,
+          "fade_paired_win": 1.0
+        },
+        "pa_in": {
+          "originals": 30,
+          "gap_auc": 0.9822,
+          "gap_paired_win": 0.9667,
+          "fade_auc": 0.9356,
+          "fade_paired_win": 1.0
+        },
+        "or_in": {
+          "originals": 30,
+          "gap_auc": 1.0,
+          "gap_paired_win": 1.0,
+          "fade_auc": 0.8844,
+          "fade_paired_win": 1.0
+        }
+      }
+    },
+    "speechocean762_human_rated_english": {
+      "gpu": "NVIDIA L4",
+      "train_speakers": 125,
+      "test_speakers": 125,
+      "train_clips": 2500,
+      "test_clips": 2500,
+      "results": {
+        "rhythm": {
+          "fluency": {
+            "alpha": 0.1,
+            "validation_mae": 0.8057390099732307,
+            "test_mae": 0.7871827231101409,
+            "r": 0.6594574089956898,
+            "within_speaker_r": 0.3792248099021792
+          },
+          "prosody": {
+            "alpha": 1.0,
+            "validation_mae": 0.8172582715172568,
+            "test_mae": 0.8253488026989194,
+            "r": 0.6308719676213272,
+            "within_speaker_r": 0.3358064826547851
+          }
+        },
+        "xlsr_rhythm": {
+          "fluency": {
+            "alpha": 1.0,
+            "validation_mae": 0.6155108502786295,
+            "test_mae": 0.6193324711826114,
+            "r": 0.7917516013513294,
+            "within_speaker_r": 0.4112548783646751
+          },
+          "prosody": {
+            "alpha": 1.0,
+            "validation_mae": 0.6181515030041556,
+            "test_mae": 0.6370890527700259,
+            "r": 0.7857796623981897,
+            "within_speaker_r": 0.35053041935918783
+          }
+        }
+      },
+      "scope": "Mandarin L1 English reading only. Never use to infer sales confidence, accent quality or employment suitability."
+    },
+    "subesco_full_7000_bengali": {
+      "device": "NVIDIA L4",
+      "minutes": 11.193996465206146,
+      "metrics": {
+        "two_takes": {
+          "n_train": 1960,
+          "validation_f1": 0.7563319457950851,
+          "alpha": 1.0,
+          "matched": {
+            "n": 560,
+            "macro_f1": 0.6331838916522988,
+            "balanced_accuracy": 0.6553571428571429,
+            "by_actor": {
+              "F09": 0.5857142857142857,
+              "F10": 0.5857142857142857,
+              "M09": 0.6785714285714286,
+              "M10": 0.7714285714285715
+            }
+          },
+          "full": {
+            "n": 1400,
+            "macro_f1": 0.6220424086322208,
+            "balanced_accuracy": 0.6478571428571429,
+            "by_actor": {
+              "F09": 0.5914285714285714,
+              "F10": 0.5971428571428572,
+              "M09": 0.6914285714285714,
+              "M10": 0.7114285714285714
+            }
+          }
+        },
+        "all_takes": {
+          "n_train": 4900,
+          "validation_f1": 0.7671897987743523,
+          "alpha": 1.0,
+          "matched": {
+            "n": 560,
+            "macro_f1": 0.6377278578506141,
+            "balanced_accuracy": 0.6589285714285714,
+            "by_actor": {
+              "F09": 0.5642857142857143,
+              "F10": 0.6142857142857143,
+              "M09": 0.7071428571428572,
+              "M10": 0.75
+            }
+          },
+          "full": {
+            "n": 1400,
+            "macro_f1": 0.6382507383781796,
+            "balanced_accuracy": 0.6607142857142856,
+            "by_actor": {
+              "F09": 0.6142857142857143,
+              "F10": 0.6028571428571429,
+              "M09": 0.7142857142857143,
+              "M10": 0.7114285714285714
+            }
+          }
+        }
+      }
+    },
+    "fleurs_hindi_wpm_pace": {
+      "gpu": "NVIDIA L4",
+      "sizes": [
+        2047,
+        234,
+        399
+      ],
+      "energy": {
+        "mae_wpm": 19.41934585571289,
+        "r": 0.38953088386670276
+      },
+      "cnn": {
+        "mae_wpm": 21.2876033782959,
+        "r": 0.11960007644700563
+      },
+      "scope": "Google FLEURS Hindi, Conneau et al., CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ Derived word rate over 2-20 second read clips, official partitions excluding repeated prompt IDs across splits. Speaker separation unverified. Not calibrated for calls or confidence."
+    }
+  },
+  "limitations": "Outputs measure acoustic mid-phrase breaks, trailing phrase-end fades, and similarity to acted Bengali speech categories only. Never use to infer internal confidence, real emotions, mental state, sales skill, accent quality, or employment suitability."
+}

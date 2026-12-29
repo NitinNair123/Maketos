@@ -63,8 +63,20 @@ interface DebriefData {
   delivery?: FluencyReport & {
     detector?:string; confidence_method?:string; reason?:string;
     observations?: {speech_seconds:number; coverage:string; endings_measured:number;
-      highlights: {kind:string; at:number; seconds?:number; db?:number}[]};
-    sections?: {relative_level_db?:number; tone?:string; tone_cue?:string; coverage?:string; fillers?:number; repetitions?:number; restarts?:number; ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
+      highlights: {kind:string; at:number; seconds?:number; db?:number}[];
+      student_model?: {
+        model: string;
+        windows: number;
+        mean_gap_risk: number;
+        max_gap_risk: number;
+        max_gap_at_s?: number | null;
+        mean_fade_risk: number;
+        max_fade_risk: number;
+        max_fade_at_s?: number | null;
+        vocal_variation_index?: number;
+        acted_reference_only?: boolean;
+      }};
+    sections?: {relative_level_db?:number; student_gap_risk?:number; student_fade_risk?:number; tone?:string; tone_cue?:string; coverage?:string; fillers?:number; repetitions?:number; restarts?:number; ending_drop_db?:number | null; endings_measured?:number; confidence?:number; modulation?:number; tip?:string; start_s?:number; end_s?:number; level_span_db?:number; pitch_span_semitones?:number; pause_fraction_percent?:number}[];
     status:string; score?:number; confidence?:number; modulation?:number;
     seconds?:number; evidence?:string; exercise?:string;
   };
@@ -985,6 +997,24 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
             <p>Gemini review was unavailable. Your sales score is unchanged.</p>
             <p className="mt-2">Local measurements · {report.delivery.observations.speech_seconds}s of speech · {report.delivery.observations.endings_measured} measurable endings.</p>
             {report.delivery.observations.highlights.map(h=><p key={h.kind}>At {h.at}s · {h.kind === "pause" ? `${h.seconds}s pause` : `Ending softened by ${h.db} dB`}</p>)}
+            {report.delivery.observations.student_model && (
+              <div className="mt-3 rounded-2xl border border-sky-300/20 bg-sky-400/5 p-3 text-xs text-slate-200">
+                <div className="font-semibold text-sky-200">10-Language Neural Acoustic Check (ONNX CPU)</div>
+                <p className="mt-1 text-slate-300">
+                  {report.delivery.observations.student_model.windows} single-turn 4s windows · Mid-phrase break signal{" "}
+                  <strong>{report.delivery.observations.student_model.mean_gap_risk.toFixed(2)}</strong>
+                  {report.delivery.observations.student_model.max_gap_risk >= 0.65 && report.delivery.observations.student_model.max_gap_at_s != null
+                    ? ` (peak ${report.delivery.observations.student_model.max_gap_risk.toFixed(2)} at ${report.delivery.observations.student_model.max_gap_at_s}s)`
+                    : ""}
+                  {" · "}Phrase-end fade signal{" "}
+                  <strong>{report.delivery.observations.student_model.mean_fade_risk.toFixed(2)}</strong>
+                  {report.delivery.observations.student_model.max_fade_risk >= 0.65 && report.delivery.observations.student_model.max_fade_at_s != null
+                    ? ` (peak ${report.delivery.observations.student_model.max_fade_risk.toFixed(2)} at ${report.delivery.observations.student_model.max_fade_at_s}s)`
+                    : ""}.
+                </p>
+                <p className="mt-1 text-slate-400">Trained across 10 Indian languages to spot mid-phrase breaks and trailing endings on CPU. Does not score internal emotion or alter sales methodology.</p>
+              </div>
+            )}
           </div> : report.delivery.status === "rated" ? <>
             <p className="my-3 text-sm text-slate-300">{"silero-v6.3" === report.delivery.detector ? "Silero measured speech and Gemini reviewed" : "Gemini reviewed"} {report.delivery.seconds} seconds of sampled speech. {report.delivery.confidence_method?.startsWith("continuity-") ? "Confidence estimates vocal steadiness from repeated pauses and fading phrase endings. Gemini rates modulation separately. Neither score measures how you felt." : "Confidence describes how steady the delivery sounded."}</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -998,6 +1028,24 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
               {report.delivery.observations.highlights.map(h=><p className="mt-2" key={h.kind}>
                 <strong className="text-teal-200">{h.at}s</strong> · {h.kind === "pause" ? `Longest internal pause (${h.seconds}s). Check whether it gave the listener time to think.` : `The ending dropped by ${h.db} dB. Practise keeping the last word audible.`}
               </p>)}
+              {report.delivery.observations.student_model && (
+                <div className="mt-3 border-t border-teal-300/15 pt-3 text-xs text-slate-200">
+                  <div className="font-semibold text-sky-200">10-Language Neural Acoustic Check (ONNX CPU)</div>
+                  <p className="mt-1 text-slate-300">
+                    {report.delivery.observations.student_model.windows} single-turn 4s windows · Mid-phrase break signal{" "}
+                    <strong>{report.delivery.observations.student_model.mean_gap_risk.toFixed(2)}</strong>
+                    {report.delivery.observations.student_model.max_gap_risk >= 0.65 && report.delivery.observations.student_model.max_gap_at_s != null
+                      ? ` (peak ${report.delivery.observations.student_model.max_gap_risk.toFixed(2)} at ${report.delivery.observations.student_model.max_gap_at_s}s)`
+                      : ""}
+                    {" · "}Phrase-end fade signal{" "}
+                    <strong>{report.delivery.observations.student_model.mean_fade_risk.toFixed(2)}</strong>
+                    {report.delivery.observations.student_model.max_fade_risk >= 0.65 && report.delivery.observations.student_model.max_fade_at_s != null
+                      ? ` (peak ${report.delivery.observations.student_model.max_fade_risk.toFixed(2)} at ${report.delivery.observations.student_model.max_fade_at_s}s)`
+                      : ""}.
+                  </p>
+                  <p className="mt-1 text-slate-400">Trained across 10 Indian languages to spot mid-phrase breaks and trailing endings on CPU. Does not score internal emotion or alter sales methodology.</p>
+                </div>
+              )}
             </div>}
             {!!report.delivery.sections?.length && <div className="mt-4">
               <h3 className="text-sm font-semibold">How your delivery changed</h3>

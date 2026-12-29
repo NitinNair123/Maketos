@@ -420,3 +420,18 @@ abrupt interruption. A direct answer can ease it. Background rubric refreshes
 update the decision state without counting as new conversational exchanges.
 
 If nearly copied tone cues and identical scores conflict with measured pitch ranges, the same Gemini provider may receive one additional review request within the original timeout. Persistent disagreement falls back to local observations only.
+
+### Multilingual Speech Delivery Model & Colab L4 Benchmarks
+
+Opted-in voice reviews also run a **760 KB pure-CPU ONNX acoustic check** (`backend/models/speech-student-v1.onnx`, metadata and attributions in `backend/models/speech-student-v1.json`) via `backend/app/engines/speech_student.py`. It executes strictly on single-turn 4-second windows (never crossing mic turn joins), preserves `confidence_method = "continuity-v2"` so historical same-language baselines remain comparable, and surfaces auxiliary mid-phrase break and trailing phrase-end fade cues alongside local fallback reports when Gemini is unavailable. It does not persist raw audio, alter sales methodology scoring, or infer internal emotion, self-confidence, accent quality, or hiring suitability.
+
+Measured results from the Google Colab NVIDIA L4 run (`PitchCraft-trained.zip`, CC BY 4.0 datasets, Meta XLS-R 300M Apache 2.0 distillation teacher only — no teacher weights distributed):
+
+| Experiment | Dataset & Split | Key Measured Result | Deployment Decision |
+| --- | --- | --- | --- |
+| **10-Language CPU Student** (`speech-student-v1.onnx`) | SUBESCO (actor-disjoint 14/2/4) + Google FLEURS (`hi_in`, `bn_in`, `ta_in`, `te_in`, `mr_in`, `gu_in`, `kn_in`, `ml_in`, `pa_in`, `or_in`) | Mid-phrase break (`gap`) AUC **0.9822–1.0000** (`hi_in`: 0.9989, 100% paired win on 9/10 languages, 96.67% on `pa_in`); trailing phrase fade (`fade`) AUC **0.8511–0.9389** (`hi_in`: 0.9100, 100% paired win on all 10 languages); unseen-actor 7-class acted Bengali macro-F1 **0.4465** (43.39% balanced acc; XLS-R teacher **0.6413** / 65.71%) | **Shipped** on CPU for single-turn `gap` / `fade` cues |
+| **Human-Rated English Fluency & Prosody** (`delivery-v2`) | SpeechOcean762 (5,000 clips; corrected 125 train / 125 unseen test speakers, 0 overlap) | XLS-R + rhythm reduced fluency MAE **21.3%** (`0.787 -> 0.619`, across-speaker `r = 0.792`, within-speaker `r = 0.411` vs `0.379`) and prosody MAE **22.8%** (`0.825 -> 0.637`, across-speaker `r = 0.786`, within-speaker `r = 0.351` vs `0.336`) | Research benchmark only (Mandarin L1 read English; not Indian sales calls) |
+| **Full Bengali Scaling** (`bengali.npz`) | SUBESCO 7,000 clips (actor-disjoint 14/2/4; 2-take vs 5-take training) | Full test (1,400 clips, 4 unseen actors) macro-F1 **0.622 -> 0.638** (balanced acc **64.8% -> 66.1%**; val F1 **0.756 -> 0.767**) | Research benchmark only (acted Bengali) |
+| **Hindi Speaking Pace (WPM)** (`pace.pt` vs ridge) | Google FLEURS `hi_in` (2,047 train / 234 dev / 399 test, prompt-disjoint) | Simple energy-envelope ridge (**19.42 WPM** MAE, `r = 0.390`) beat a small unpretrained CNN (**21.29 WPM** MAE, `r = 0.120`) | **Not deployed** — live pace continues using Silero VAD + Saaras STT |
+
+Attributions: SUBESCO (Sultana et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Google FLEURS (Conneau et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), SpeechOcean762 (Zhang et al., [OpenSLR 101](https://www.openslr.org/101/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Meta XLS-R 300M ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)).
