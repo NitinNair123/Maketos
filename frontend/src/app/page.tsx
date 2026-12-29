@@ -748,12 +748,20 @@ export default function HomePage() {
                   Usage
                 </button>
                 {status.account?.permissions.can_access_admin && (
-                  <Link
-                    href="/admin"
-                    className="rounded-full px-3.5 py-1.5 font-medium text-slate-100 transition hover:bg-white/10 hover:text-white"
-                  >
-                    Admin
-                  </Link>
+                  <>
+                    <Link
+                      href="/team"
+                      className="rounded-full px-3.5 py-1.5 font-medium text-slate-100 transition hover:bg-white/10 hover:text-white"
+                    >
+                      Supervisor
+                    </Link>
+                    <Link
+                      href="/admin"
+                      className="rounded-full px-3.5 py-1.5 font-medium text-slate-100 transition hover:bg-white/10 hover:text-white"
+                    >
+                      Admin
+                    </Link>
+                  </>
                 )}
               </div>
               <button
