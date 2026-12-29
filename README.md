@@ -15,6 +15,10 @@
 ## Live Demo & Guest Access
 
 - **Live App:** https://pitchcraft.rezyona.cv *(also available at https://rezyona.cv)*
+- **Supervisor Dashboard:** https://pitchcraft.rezyona.cv/team
+- **Standalone Web Voice Coach:** https://pitchcraft.rezyona.cv/voice-coach.html
+- **Dedicated Cowork MCP:** https://cowork.rezyona.cv/mcp *(authenticated)*
+- **Release `v2.0.0`:** https://github.com/NitinNair123/Maketos/releases/tag/v2.0.0 · [`CHANGELOG.md`](CHANGELOG.md)
 - **Demo Video (with Real Sarvam Voice, A/V Synced):** https://drive.google.com/file/d/1WSd2lWW7XG2wJRT6DtNJ7tW85tJuwDnt/view?usp=drivesdk
 - **Health / Readiness:** https://pitchcraft.rezyona.cv/health/ready
 - **1-Click Guest Access:** Click **"Try Demo Account (1-Click Guest)"** on `/login` — or sign in manually with:
@@ -109,6 +113,9 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
    - Translate the coaching report in 1 click across **10 official Indian languages** (including Odia) via **Sarvam Mayura v1** (cached per language after the first click).
    - Test **Retry from any turn** (isolated practice branch) or **Follow-Up Call (3 Days Later)** (cross-call memory).
    - Click **Delete Session → Delete Permanently** to verify 1-click DPDP purge (`404`).
+6. Track progress in **Behavioral Gaming & Retention (`/#rewards`)**: climb **6 ranked tiers** (`Bronze Caller` → `Master Closer`), keep **daily practice streaks** with multipliers & **Streak Freeze Shields**, claim **3 daily quests**, arm a **High-Stakes 2× Boost**, unlock **6 player cards**, and compare standings on the privacy-safe org leaderboard.
+7. Open **Deal Calc** from Studio or Live Call to model discounts, 18% GST, EMI, and ROI payback mid-negotiation — and say **"Hey Cowork"** (or tap the button) during a call to share grounded docs from the shared vault (`backend/shared_docs/`).
+8. Visit **Supervisor (`/team`)** to review team KPIs, filter calls by type/outcome/language, spot recurring coaching flags, copy a 1-on-1 brief, export CSV, or assign the next practice drill (with zero raw transcripts or audio exposed), and try the standalone **Web Voice Coach** at **`/voice-coach.html`**.
 
 ---
 
@@ -175,25 +182,57 @@ New sales reps, founders, counselors, and freelancers usually learn by burning r
 ### 4. 10 Official Indian Languages + Hinglish & English (12 Modes) End-to-End
 `Hindi` · `Tamil` · `Telugu` · `Kannada` · `Bengali` · `Marathi` · `Gujarati` · `Malayalam` · `Punjabi` · `Odia` + `Hinglish` · `English (India)` — with native greetings, language-safe friction anchors, code-mixed phone cadence, regional persona city affinity, pinned Sarvam voices, and 1-click Mayura debrief translation.
 
+### 5. Supervisor / Senior Coaching Tab (`/team`)
+- **Batched Roster Analytics:** `roster_summary` comparison table with team and per-trainee KPIs.
+- **Filters & Recurring Flags:** Filter by Call Type, Outcome, and Language, plus a recurring coaching flags panel.
+- **Coaching Workflows:** **Copy 1-on-1 Brief**, **Export CSV**, **Assign Next Practice Drill** (`PUT /api/team/drill/{trainee_id}`, `POST /api/team/drill/complete`), quick coaching templates, and note status filtering/deletion (`DELETE /api/team/notes/{note_id}`).
+- **Privacy-First by Design:** Shows coaching summaries and metrics only — zero raw transcripts or call audio exposed.
+
+### 6. Behavioral Gaming & Retention Engine v2 (`/#rewards`)
+Account-local, nonmonetary progression engine (`backend/app/api/rewards.py`, `frontend/src/components/Rewards.tsx`) tied to completed, non-branch calls:
+- **Scoring & Idempotency:** Each completed call awards points equal to its server-computed `methodology_scorecard.overall_score`, plus **+15** for scoring `80+` and **+10** for beating your personal best. Receipts are persisted inside the session's unique debrief under the session lock, so reloading or rescoring a call never awards points twice.
+- **Anti-Farming Rule:** Calls with fewer than **two distinct trainee turns** (`distinct_turns()`) earn **10%** of their methodology score and cannot trigger streaks, quests, boosts, bonuses, or challenge wins. Practice retry branches earn `0` points.
+- **Ranked Tiers (lifetime XP — spending never lowers rank):** `Bronze Caller` (`0+`), `Silver Closer` (`250+`), `Gold Negotiator` (`700+`), `Platinum Rainmaker` (`1,500+`), `Diamond Executive` (`3,000+`), and `Master Closer` (`5,500+`).
+- **Daily Practice Streaks & Multipliers:** Consecutive qualifying practice days grow your streak multiplier (`1.10×` on days 2–3, `1.20×` on days 4–6, `1.35×` on days 7–13, `1.50×` on days 14+). **Streak Freeze Shields** (`80` pts, max 3) automatically protect your streak if you miss 1 day.
+- **Daily Quests (1-click idempotent claim):** `Complete 2 qualifying calls today` (**+40** pts), `Score 75+ on a qualifying call today` (**+50** pts), and `Close a deal or lock a follow-up today` (**+45** pts) via `POST /api/rewards/quests/{quest_id}/claim`.
+- **High-Stakes 2× Boost (`120` pts, max 3):** Arm before a call (`POST /api/rewards/boost/arm`). Score `70+` to double your technique points; score below `70` and the boost is spent.
+- **6 Unlockable Player Cards & 3-Win Challenges:** `Rising star` (`0` pts, Discovery `48+`, **+20**), `Proof builder` (`60` pts, Value `60+`, **+30**), `Deal maker` (`150` pts, Margin `80+`, **+50**), `Orbit legend` (`350` pts, Objections `80+`, **+80**), `Apex closer` (`650` pts, Closing `82+`, **+120**), and `Titan rainmaker` (`1,200` pts, Margin `88+`, **+200**).
+- **Privacy-Safe Org Leaderboard (`GET /api/rewards/leaderboard`):** Same-org weekly and lifetime standings showing names, ranks, streaks, and points only — zero call scores or transcripts exposed.
+
+### 7. Hands-Free `"Hey Cowork"` Vault & Dedicated MCP
+- **Shared Collateral Vault:** Grounded product brochures, pricing sheets, and SLA docs in `backend/shared_docs/` accessible verbally via **"Hey Cowork"** (`GET /api/cowork/vault/docs`, `POST /api/cowork/sessions/{id}/voice-command`). Matched files are injected straight into in-call RAG and announced to the live AI buyer.
+- **Private Action Copilot & Remote MCP:** Authenticated Remote MCP JSON-RPC 2.0 server at `https://cowork.rezyona.cv/mcp` (`get_skill_mastery`, `get_latest_debrief`, `get_followup_recap`, `recommend_next_drill`) alongside Email (`mailto:`), WhatsApp, and Calendar (`.ics`) follow-up drafting inside Live Call and Debrief.
+
+### 8. Full-Duplex WebSocket Voice & Vocal Delivery Coaching (`continuity-v2`)
+- **Bidirectional Streaming & Standalone Voice Coach:** Low-latency WebSocket voice streaming (`/api/sessions/{id}/voice`) with barge-in support alongside SSE streaming, plus the standalone **Web Voice Coach** at `/voice-coach.html`.
+- **Hybrid Delivery Analysis (`continuity-v2`):** Consented calls send up to 240 seconds of sampled mic audio for Silero VAD v6.3 pause/level tracking and Gemini 3.1 Flash-Lite coaching (model override via `GEMINI_DELIVERY_MODEL`), measuring audible steadiness, fillers, restarts, and pace without storing raw WAV recordings.
+- **Installation:** Install the backend lockfile and run `python -m scripts.install_silero` from `backend/` at deployment. The installer verifies the [Silero VAD v6.3](https://github.com/snakers4/silero-vad/tree/v6.3) ONNX model before use, falling back to energy-based pause measurements if unavailable.
+- **Continuous Timeline & Baselines:** Pauses are counted inside mic turns, phrase endings are measured before internal gaps, and whole-call scores are computed independently of the three display intervals. Fewer than 3 seconds of speech or >2% near-full-scale clipping suppress grading. Personal baselines compare medians across up to 10 prior eligible same-language v2 calls (starting at 3 prior calls). Perceived tone is descriptive only and excluded from pricing, scoring, and buyer decisions.
+- **Tension & Disagreement Guard:** Buyer tension reflects in-conversation actions (ignored questions, abrupt interruptions) and can ease after direct answers. If nearly copied tone cues conflict with measured pitch ranges, the same Gemini provider may perform one retry within the original timeout before falling back to local observations.
+
 ---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Mic["Trainee Mic (Tap / Hold / Auto)<br/>10 Indian Langs + Hinglish & English"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>ffmpeg 16kHz WAV + codemix"]
-    STT -->|"transcript"| Gate["Sync Offer Parser & Gates (<5ms)<br/>+ ConvictionFlags & Mood Gradient"]
-    Gate -->|"sanitized prompt +<br/>x-session-affinity"| LLM["Sarvam 105B Conversations<br/>SSE Streaming + Speculation"]
+    Mic["Trainee Mic (Tap / Hold / Auto / WS)<br/>10 Indian Langs + Hinglish & English"] -->|"audio + keyterms"| STT["Sarvam Saaras v4 STT<br/>ffmpeg 16kHz WAV + codemix"]
+    STT -->|"transcript"| Gate["Cognitive Buyer Engine (<1ms)<br/>+ Sync Gates, Conviction & Mood"]
+    Gate -->|"sanitized prompt +<br/>x-session-affinity"| LLM["Sarvam 105B Conversations<br/>SSE & Full-Duplex WS Streaming"]
     LLM -->|"sentence chunks"| TTS["Sarvam Bulbul TTS<br/>(Latest TTS / v4-flash / v3)<br/>FIFO Pipelining + Prosody"]
-    TTS -->|"audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Two-Way Barge-In"]
+    TTS -->|"audio chunks"| UI["Live Call Stage + Coach Whisper<br/>+ Web Voice Coach"]
+    Mic -.->|"consented 240s sample"| Delivery["Vocal Delivery (continuity-v2)<br/>Silero VAD v6.3 + Gemini 3.1 Flash-Lite"]
     Gate -->|"end of call"| Debrief["4-Part Debrief + 5-Skill Matrix<br/>+ Behind the Curtain Diff"]
+    Delivery -->|"coaching cues"| Debrief
+    Debrief -->|"points, quests & streaks"| Rewards["Gaming & Retention v2<br/>/#rewards + Org Leaderboard"]
+    Debrief -->|"privacy-safe KPIs"| Team["Supervisor Dashboard<br/>/team + Drill Assignment"]
     Debrief -->|"cached translate"| Mayura["Sarvam Mayura v1<br/>POST /translate"]
     Debrief -->|"voice CRM note"| Dictate["Sarvam Dictate<br/>POST /v2/dictate"]
     Debrief -->|"voice_agent_handoff"| Samvaad["Sarvam Voice Agents (Samvaad)<br/>Webhook Tools & Coach Briefing"]
     Samvaad -->|"warm-up briefing"| Studio["Studio Skill Mastery"]
     ContentStudio["Sarvam Content Studio<br/>Instant Voice Cloning"] -->|"custom_voice_id"| TTS
-    Cowork["Sarvam Cowork (Remote MCP)<br/>JSON-RPC 2.0 · 4 Live Tools"] -->|"mastery / debrief / recap / drill"| Studio
-    Cowork -->|"follow-up recap"| Debrief
+    Cowork["Sarvam Cowork (Auth MCP)<br/>cowork.rezyona.cv/mcp"] -->|"mastery / debrief / recap / drill"| Studio
+    Cowork -->|"Hey Cowork vault docs"| Gate
     Doc["PDF Brochure / Pricing Sheet"] -->|"parse job"| DocAI["Sarvam Document AI<br/>doc-ai/v1"]
     DocAI -->|"verified facts"| Gate
     Gate -.->|"async eval + safety"| Prism["Sarvam Prism<br/>POST /v2/systemone"]
@@ -328,18 +367,21 @@ For Linux server deployment with **systemd**, **Nginx**, **Cloudflare Tunnel**, 
 
 Every push and PR to `main` runs the GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) using a fail-closed exact-commit checkout and pinned `backend/requirements.lock`.
 
-| Check | Command | Last Verified Result |
+| Check | Command | Last Verified Result (`v2.0.0`) |
 | :--- | :--- | :--- |
-| Backend test suite | `pytest -q` | `174 passed` (0 paid voice credits) |
+| Backend test suite | `pytest -q` | `357 passed` (0 paid voice credits) |
+| Adversary sweeps | `python scripts/run_adversary_suite.py --runs 5` | `20/20 passed` |
+| Replay & divergence guardrails | `python scripts/run_replay_divergence.py` | `4/4 passed` |
 | Frontend typecheck | `npm run typecheck` | `0` errors |
-| Frontend production build | `NEXT_PUBLIC_API_URL="" npm run build` | `7/7` routes built cleanly |
+| Frontend Node tests | `node --test tests/*.mjs` | `20/20 passed` |
+| Frontend production build | `NEXT_PUBLIC_API_URL="" npm run build` | `9/9` routes built cleanly |
 | Deployment topology | `uvicorn app.main:app --workers 1` | Single-process required for default SQLite + in-memory locks/rate-limits/idempotency; migrate those stores to PostgreSQL + Redis before horizontal scaling |
 
 > Historical milestone counts mentioned in the chronological changelog reflect the test count at the time each feature shipped.
 
 **Windows (PowerShell):**
 ```powershell
-# Full backend unit, auth/RBAC, security, streaming, memory, Document AI, RAG, Cowork vault, realism & Voice Agents suite (174 tests)
+# Full backend unit, auth/RBAC, security, streaming, cognitive buyer, rewards, supervisor, Document AI, RAG, Cowork vault, realism & Voice Agents suite (357 tests)
 cd backend
 .\.venv\Scripts\pytest.exe -v
 
@@ -349,9 +391,10 @@ cd backend
 # Empirical Replay & Divergence Benchmark (4/4 calibration guardrails)
 .\.venv\Scripts\python.exe scripts/run_replay_divergence.py
 
-# Frontend TypeScript check
+# Frontend TypeScript check & Node tests
 cd ..\frontend
 npm run typecheck
+node --test tests/*.mjs
 ```
 
 **macOS / Linux (bash / zsh):**
@@ -363,6 +406,7 @@ cd backend
 
 cd ../frontend
 npm run typecheck
+node --test tests/*.mjs
 ```
 
 ---
@@ -376,84 +420,24 @@ npm run typecheck
 
 ---
 
-## Roadmap & License
-- Shipped & upcoming milestones (Auth, In-call RAG, Methodology Scorecard, Multi-Playbook Library, RAG Citation Audit, Dictate & Samvaad shipped): see [docs/ROADMAP.md](docs/ROADMAP.md).
-- Licensed under the [MIT License](LICENSE).
+## Experimental & Optional Research
 
-### Optional hybrid voice review
+Optional CPU ONNX speech-student weights (`backend/models/speech-student-v1.onnx`, metadata and attributions in `backend/models/speech-student-v1.json`) and loader (`backend/app/engines/speech_student.py`) are bundled and unit-tested in the repository, but **disabled in production by default** via `ENABLE_SPEECH_STUDENT_MODEL=false`. The large-scale training notebooks (`backend/scripts/PitchCraft-v2-Hindi-Multitask.ipynb` and `backend/scripts/PitchCraft-v3-LargeScale-Hindi.ipynb` with `dataset_manifest_v3.json`) are experimental Colab pipelines and are **not** deployed in live inference.
 
-Install the backend lockfile and run `python -m scripts.install_silero` from
-`backend/` at deployment. The installer verifies the [Silero VAD v6.3](https://github.com/snakers4/silero-vad/tree/v6.3)
-ONNX model before use. If unavailable, the service falls back to energy-based
-pause measurements. Set `GEMINI_DELIVERY_MODEL` to override the voice-only
-default `gemini-3.1-flash-lite`. Consenting users send up to 240 seconds of
-sampled mic audio for analysis. Times are relative to that sample. The
-debrief stores measurements and coaching, never the WAV. Confidence describes
-audible steadiness. Pitch range alone should not determine it.
+Measured results from the Google Colab NVIDIA L4 pilot run (`PitchCraft-trained.zip`, CC BY 4.0 datasets, Meta XLS-R 300M Apache 2.0 distillation teacher only — no teacher weights distributed):
 
-The continuity-v1 coaching rubric uses repeated within-turn gaps of at least
-300 ms (each capped at one second) and the median level drop before at least
-three internal gaps. It compares the final 300 ms to the preceding 700 ms.
-The score is a heuristic for audible steadiness, not a calibrated measure of
-self-confidence. Intentional pauses, background noise and automatic gain can
-affect it. Gemini independently rates modulation and provides coaching.
-Earlier reports retain their original ratings.
-
-### Speech flow and personal comparisons
-
-Opted-in reviews estimate fillers, unintentional repetitions and restarts in
-each sampled interval using the same Gemini audio request. Counts are advisory.
-Rates use assessed sample minutes, including internal pauses. Each report
-snapshots the median of up to ten earlier completed voice calls with consent,
-the same account, language mode, detector and rubric version, at least 30
-assessed seconds, and no practice branch. Comparisons start with three prior
-eligible calls. Historical reports without flow data do not count as zeros.
-No additional recording, voiceprint, transcript upload or database migration
-is required. Assigned coaches can see these estimates in call history.
-
-The local repeated-start check scans server-transcribed trainee turns only. It stores up to five turn indices separately from audio counts.
-
-### Delivery scoring v2
-
-New consented calls use a continuous timeline, with pauses counted inside mic
-turns and phrase endings measured before internal gaps. Timestamps refer to
-sampled trainee audio. Whole-call scores are computed independently of the
-three display intervals. Less than three seconds of speech or more than 2%
-near-full-scale speech samples suppress grading. Steadiness is a coaching
-heuristic. Perceived tone describes how a delivery might sound to a listener.
-It is excluded from scores, pricing, and buyer decisions. The new baseline
-uses comparable v2 reports only. Previous reports are unchanged.
-
-Buyer tension reflects in-conversation actions like an ignored question or an
-abrupt interruption. A direct answer can ease it. Background rubric refreshes
-update the decision state without counting as new conversational exchanges.
-
-If nearly copied tone cues and identical scores conflict with measured pitch ranges, the same Gemini provider may receive one additional review request within the original timeout. Persistent disagreement falls back to local observations only.
-
-### Multilingual Speech Delivery Model & Colab L4 Benchmarks
-
-Opted-in voice reviews also run a **760 KB pure-CPU ONNX acoustic check** (`backend/models/speech-student-v1.onnx`, metadata and attributions in `backend/models/speech-student-v1.json`) via `backend/app/engines/speech_student.py`. It executes strictly on single-turn 4-second windows (never crossing mic turn joins), preserves `confidence_method = "continuity-v2"` so historical same-language baselines remain comparable, and surfaces auxiliary mid-phrase break and trailing phrase-end fade cues alongside local fallback reports when Gemini is unavailable. It does not persist raw audio, alter sales methodology scoring, or infer internal emotion, self-confidence, accent quality, or hiring suitability.
-
-Measured results from the Google Colab NVIDIA L4 run (`PitchCraft-trained.zip`, CC BY 4.0 datasets, Meta XLS-R 300M Apache 2.0 distillation teacher only — no teacher weights distributed):
-
-| Experiment | Dataset & Split | Key Measured Result | Deployment Decision |
+| Experiment | Dataset & Split | Key Measured Result | Deployment Status |
 | --- | --- | --- | --- |
-| **10-Language CPU Student** (`speech-student-v1.onnx`) | SUBESCO (actor-disjoint 14/2/4) + Google FLEURS (`hi_in`, `bn_in`, `ta_in`, `te_in`, `mr_in`, `gu_in`, `kn_in`, `ml_in`, `pa_in`, `or_in`) | Mid-phrase break (`gap`) AUC **0.9822–1.0000** (`hi_in`: 0.9989, 100% paired win on 9/10 languages, 96.67% on `pa_in`); trailing phrase fade (`fade`) AUC **0.8511–0.9389** (`hi_in`: 0.9100, 100% paired win on all 10 languages); unseen-actor 7-class acted Bengali macro-F1 **0.4465** (43.39% balanced acc; XLS-R teacher **0.6413** / 65.71%) | **Shipped** on CPU for single-turn `gap` / `fade` cues |
+| **10-Language CPU Student** (`speech-student-v1.onnx`) | SUBESCO (actor-disjoint 14/2/4) + Google FLEURS (`hi_in`, `bn_in`, `ta_in`, `te_in`, `mr_in`, `gu_in`, `kn_in`, `ml_in`, `pa_in`, `or_in`) | Mid-phrase break (`gap`) AUC **0.9822–1.0000** (`hi_in`: 0.9989, 100% paired win on 9/10 languages, 96.67% on `pa_in`); trailing phrase fade (`fade`) AUC **0.8511–0.9389** (`hi_in`: 0.9100, 100% paired win on all 10 languages); unseen-actor 7-class acted Bengali macro-F1 **0.4465** (43.39% balanced acc; XLS-R teacher **0.6413** / 65.71%) | **Feature-flagged off** (`ENABLE_SPEECH_STUDENT_MODEL=false` in prod) |
 | **Human-Rated English Fluency & Prosody** (`delivery-v2`) | SpeechOcean762 (5,000 clips; corrected 125 train / 125 unseen test speakers, 0 overlap) | XLS-R + rhythm reduced fluency MAE **21.3%** (`0.787 -> 0.619`, across-speaker `r = 0.792`, within-speaker `r = 0.411` vs `0.379`) and prosody MAE **22.8%** (`0.825 -> 0.637`, across-speaker `r = 0.786`, within-speaker `r = 0.351` vs `0.336`) | Research benchmark only (Mandarin L1 read English; not Indian sales calls) |
 | **Full Bengali Scaling** (`bengali.npz`) | SUBESCO 7,000 clips (actor-disjoint 14/2/4; 2-take vs 5-take training) | Full test (1,400 clips, 4 unseen actors) macro-F1 **0.622 -> 0.638** (balanced acc **64.8% -> 66.1%**; val F1 **0.756 -> 0.767**) | Research benchmark only (acted Bengali) |
 | **Hindi Speaking Pace (WPM)** (`pace.pt` vs ridge) | Google FLEURS `hi_in` (2,047 train / 234 dev / 399 test, prompt-disjoint) | Simple energy-envelope ridge (**19.42 WPM** MAE, `r = 0.390`) beat a small unpretrained CNN (**21.29 WPM** MAE, `r = 0.120`) | **Not deployed** — live pace continues using Silero VAD + Saaras STT |
 
 Attributions: SUBESCO (Sultana et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Google FLEURS (Conneau et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), SpeechOcean762 (Zhang et al., [OpenSLR 101](https://www.openslr.org/101/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Meta XLS-R 300M ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)).
 
-### Practice Points, Ranks, Streaks, Quests & Challenges
+---
 
-PitchCraft includes an account-local, nonmonetary gaming and retention engine (`backend/app/api/rewards.py`, `frontend/src/components/Rewards.tsx`) tied to completed, non-branch calls:
-
-- **Scoring & Idempotency:** Each completed call awards points equal to its server-computed `methodology_scorecard.overall_score`, plus **+15** for scoring `80+` and **+10** for beating your personal best. Receipts are persisted inside the session's unique debrief under the session lock, so reloading or rescoring a call never awards points twice.
-- **Anti-Farming Rule:** Calls with fewer than **two distinct trainee turns** (`distinct_turns()`) earn **10%** of their methodology score and cannot trigger streaks, quests, boosts, bonuses, or challenge wins. Practice retry branches earn `0` points.
-- **Ranked Tiers (lifetime XP — spending never lowers rank):** `Bronze Caller` (`0+`), `Silver Closer` (`250+`), `Gold Negotiator` (`700+`), `Platinum Rainmaker` (`1,500+`), `Diamond Executive` (`3,000+`), and `Master Closer` (`5,500+`).
-- **Daily Practice Streaks & Multipliers:** Consecutive qualifying practice days grow your streak multiplier (`1.10×` on days 2–3, `1.20×` on days 4–6, `1.35×` on days 7–13, `1.50×` on days 14+). **Streak Freeze Shields** (`80` pts, max 3) automatically protect your streak if you miss 1 day.
-- **Daily Quests (1-click idempotent claim):** `Complete 2 qualifying calls today` (**+40** pts), `Score 75+ on a qualifying call today` (**+50** pts), and `Close a deal or lock a follow-up today` (**+45** pts) via `POST /api/rewards/quests/{quest_id}/claim`.
-- **High-Stakes 2× Boost (`120` pts, max 3):** Arm before a call (`POST /api/rewards/boost/arm`). Score `70+` to double your technique points; score below `70` and the boost is spent.
-- **6 Unlockable Player Cards & 3-Win Challenges:** `Rising star` (`0` pts, Discovery `48+`, **+20**), `Proof builder` (`60` pts, Value `60+`, **+30**), `Deal maker` (`150` pts, Margin `80+`, **+50**), `Orbit legend` (`350` pts, Objections `80+`, **+80**), `Apex closer` (`650` pts, Closing `82+`, **+120**), and `Titan rainmaker` (`1,200` pts, Margin `88+`, **+200**).
-- **Privacy-Safe Org Leaderboard (`GET /api/rewards/leaderboard`):** Same-org weekly and lifetime standings showing names, ranks, streaks, and points only — zero call scores or transcripts exposed.
+## Roadmap & License
+- Full `v2.0.0` release notes: [CHANGELOG.md](CHANGELOG.md).
+- Shipped & upcoming milestones (Auth, In-call RAG, Methodology Scorecard, Multi-Playbook Library, RAG Citation Audit, Dictate, Samvaad, Cognitive Buyer, Supervisor `/team`, Gaming & Retention v2): see [docs/ROADMAP.md](docs/ROADMAP.md).
+- Licensed under the [MIT License](LICENSE).
