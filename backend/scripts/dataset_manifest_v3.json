@@ -1,0 +1,162 @@
+{
+  "version": "3.0",
+  "purpose": "Multi-GB (31+ GiB raw) streaming speech corpus for 5-7+ hour Google Colab L4/A100 training of PitchCraft Speech Student v3 (Conformer-SE + Rhythm Fusion).",
+  "total_estimated_raw_gb": 31.5,
+  "teacher_only": {
+    "id": "facebook/wav2vec2-xls-r-300m",
+    "revision": "1a640f32ac3e39899438a2931f9924c02f080a54",
+    "license": "Apache 2.0",
+    "note": "Used exclusively during Colab GPU training for multi-layer feature extraction and teacher distillation; never shipped in production."
+  },
+  "datasets": [
+    {
+      "name": "OpenSLR-103 Hindi ASR (Train + Test)",
+      "role": "Large-scale natural Hindi acoustics, gap/fade triplets, and teacher fluency/prosody distillation",
+      "language": "hi_in",
+      "approx_gib": 4.41,
+      "urls": [
+        "https://www.openslr.org/resources/103/Hindi_train.tar.gz",
+        "https://www.openslr.org/resources/103/Hindi_test.tar.gz"
+      ],
+      "license": "OpenSLR 103 (Hindi MUCS 2021 — verify commercial terms before external redistribution)",
+      "split_policy": "Official train/test partitions"
+    },
+    {
+      "name": "OpenSLR-103 Marathi ASR (Train)",
+      "role": "Large-scale Indian language acoustic pre-distillation & gap/fade robustness",
+      "language": "mr_in",
+      "approx_gib": 4.06,
+      "urls": [
+        "https://www.openslr.org/resources/103/Marathi_train.tar.gz"
+      ],
+      "license": "OpenSLR 103",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-65 Tamil (Female + Male)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "ta_in",
+      "approx_gib": 1.28,
+      "urls": [
+        "https://www.openslr.org/resources/65/ta_in_female.zip",
+        "https://www.openslr.org/resources/65/ta_in_male.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-66 Telugu (Female + Male)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "te_in",
+      "approx_gib": 0.96,
+      "urls": [
+        "https://www.openslr.org/resources/66/te_in_female.zip",
+        "https://www.openslr.org/resources/66/te_in_male.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-64 Marathi (Female)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "mr_in",
+      "approx_gib": 0.66,
+      "urls": [
+        "https://www.openslr.org/resources/64/mr_in_female.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-78 Gujarati (Female + Male)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "gu_in",
+      "approx_gib": 1.62,
+      "urls": [
+        "https://www.openslr.org/resources/78/gu_in_female.zip",
+        "https://www.openslr.org/resources/78/gu_in_male.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-79 Kannada (Female + Male)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "kn_in",
+      "approx_gib": 1.70,
+      "urls": [
+        "https://www.openslr.org/resources/79/kn_in_female.zip",
+        "https://www.openslr.org/resources/79/kn_in_male.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-63 Malayalam (Female + Male)",
+      "role": "Multi-speaker Indian language acoustic corpus",
+      "language": "ml_in",
+      "approx_gib": 1.25,
+      "urls": [
+        "https://www.openslr.org/resources/63/ml_in_female.zip",
+        "https://www.openslr.org/resources/63/ml_in_male.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "OpenSLR-53 Bengali (Shard 0)",
+      "role": "Multi-speaker Bengali acoustic corpus",
+      "language": "bn_in",
+      "approx_gib": 0.86,
+      "urls": [
+        "https://www.openslr.org/resources/53/asr_bengali_0.zip"
+      ],
+      "license": "CC BY-SA 4.0",
+      "split_policy": "Deterministic utterance-hash 85/5/10"
+    },
+    {
+      "name": "Google FLEURS (Full 10 Indian Languages)",
+      "role": "Prompt-disjoint multilingual benchmarks + Hindi speaking pace (WPM) teacher & eval",
+      "language": "hi_in, bn_in, ta_in, te_in, mr_in, gu_in, kn_in, ml_in, pa_in, or_in",
+      "approx_gib": 12.0,
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data"
+      ],
+      "license": "CC BY 4.0",
+      "split_policy": "Official train/dev/test with cross-split prompt deduplication"
+    },
+    {
+      "name": "SUBESCO Bengali Emotional Speech Corpus (Full 7,000 clips)",
+      "role": "Acted 7-class vocal tone teacher & unseen-actor benchmark",
+      "language": "bn_in",
+      "approx_gib": 1.64,
+      "urls": [
+        "https://huggingface.co/datasets/sustcsenlp/bn_emotion_speech_corpus/resolve/4795741637529d511dde1fc6331e97e5087a7a2e/subesco.tar.gz"
+      ],
+      "license": "CC BY 4.0",
+      "split_policy": "Strict actor-disjoint: 14 train / 2 val / 4 test"
+    },
+    {
+      "name": "CREMA-D (Full 7,442 clips, 91 actors)",
+      "role": "Cross-corpus acted 6-class vocal tone teacher & unseen-actor benchmark",
+      "language": "en",
+      "approx_gib": 0.60,
+      "urls": [
+        "https://huggingface.co/datasets/myleslinder/crema-d/resolve/8a11ae8cb89df0d49a85ab0a64410a9f354c11e4/data/crema_d.tar.gz"
+      ],
+      "license": "ODbL",
+      "split_policy": "Strict actor-disjoint: 70 train / 10 val / 11 test"
+    },
+    {
+      "name": "SpeechOcean762 (Full 5,000 expert-rated clips)",
+      "role": "Human-rated fluency & prosody teacher & unseen-speaker benchmark",
+      "language": "en",
+      "approx_gib": 0.50,
+      "urls": [
+        "https://huggingface.co/datasets/jbpark0614/speechocean762/resolve/8d49c25cba65077c093016cbed51e087f88af77c/data/"
+      ],
+      "license": "CC BY 4.0",
+      "split_policy": "Verified speaker_id // 10000: 125 train / 125 unseen test speakers (0 overlap)"
+    }
+  ]
+}
