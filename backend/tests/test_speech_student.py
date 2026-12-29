@@ -134,6 +134,17 @@ def test_delivery_measure_and_local_fallback_preserve_continuity_v2(monkeypatch)
 
     turn = (np.clip(_voiced_4s_wave(seed=33), -0.95, 0.95) * 32767.0).astype("<i2")
     pcm = np.concatenate([turn, turn]).tobytes()
+
+    # Disabled by default in production pending large-scale v3 training.
+    assert delivery.settings.enable_speech_student_model is False
+    summary_off: dict = {}
+    profile_off, detector_off = delivery.measure(pcm, [WINDOW_SAMPLES], summary_off)
+    assert detector_off == "silero-v6.3"
+    assert "student_model" not in summary_off
+    assert "student_gap_risk" not in profile_off[0]
+
+    # When enabled via feature flag, attaches summary and per-section cues cleanly.
+    monkeypatch.setattr(delivery.settings, "enable_speech_student_model", True)
     summary: dict = {}
     profile, detector = delivery.measure(pcm, [WINDOW_SAMPLES], summary)
     assert detector == "silero-v6.3"

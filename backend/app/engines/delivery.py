@@ -153,7 +153,7 @@ def measure(pcm: bytes, joins: list[int], summary: dict | None = None):
     for i, part in enumerate(profile):
         part.update(start_s=round(i*frames/16000/len(profile),1),
                     end_s=round((i+1)*frames/16000/len(profile),1))
-    student = analyze_student_windows(pcm, mask, tuple(joins))
+    student = analyze_student_windows(pcm, mask, tuple(joins)) if settings.enable_speech_student_model else None
     if student:
         if summary is not None:
             summary["student_model"] = student["summary"]
