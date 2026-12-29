@@ -436,15 +436,15 @@ Measured results from the Google Colab NVIDIA L4 run (`PitchCraft-trained.zip`, 
 
 Attributions: SUBESCO (Sultana et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Google FLEURS (Conneau et al., [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), SpeechOcean762 (Zhang et al., [OpenSLR 101](https://www.openslr.org/101/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), Meta XLS-R 300M ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)).
 
-### Practice Points, Levels & Skill Challenges
+### Practice Points, Ranks, Streaks, Quests & Challenges
 
-PitchCraft includes an account-local, nonmonetary gaming and progression system (`backend/app/api/rewards.py`, `frontend/src/components/Rewards.tsx`) tied to completed, non-branch calls:
+PitchCraft includes an account-local, nonmonetary gaming and retention engine (`backend/app/api/rewards.py`, `frontend/src/components/Rewards.tsx`) tied to completed, non-branch calls:
 
 - **Scoring & Idempotency:** Each completed call awards points equal to its server-computed `methodology_scorecard.overall_score`, plus **+15** for scoring `80+` and **+10** for beating your personal best. Receipts are persisted inside the session's unique debrief under the session lock, so reloading or rescoring a call never awards points twice.
-- **Anti-Farming Rule:** Calls with fewer than **two distinct trainee turns** (`distinct_turns()`) earn **10%** of their methodology score and cannot trigger `80+` bonuses, personal bests, or challenge wins. Practice retry branches earn `0` points.
-- **Levels & Unlockable Player Cards:** Trainees level up every **250 lifetime points** (spending points never lowers your level) and can unlock/equip 4 player cards (`GET /api/rewards`, `POST /api/rewards/cards/{key}` with serialized DB write locks):
-  - **Rising star** (`0` pts, default) — Discovery `48+` (3 wins → **+20** pts)
-  - **Proof builder** (`60` pts) — Value `60+` (3 wins → **+30** pts)
-  - **Deal maker** (`150` pts) — Margin `80+` (3 wins → **+50** pts)
-  - **Orbit legend** (`350` pts) — Objections `80+` (3 wins → **+80** pts)
-- **Live & Debrief Integration:** Equipped challenges display as a subtle coaching tip during live calls (`challenge_tip`, hidden on practice branches) and show full points breakdowns, level-ups, and win progress on the debrief and studio dashboard.
+- **Anti-Farming Rule:** Calls with fewer than **two distinct trainee turns** (`distinct_turns()`) earn **10%** of their methodology score and cannot trigger streaks, quests, boosts, bonuses, or challenge wins. Practice retry branches earn `0` points.
+- **Ranked Tiers (lifetime XP — spending never lowers rank):** `Bronze Caller` (`0+`), `Silver Closer` (`250+`), `Gold Negotiator` (`700+`), `Platinum Rainmaker` (`1,500+`), `Diamond Executive` (`3,000+`), and `Master Closer` (`5,500+`).
+- **Daily Practice Streaks & Multipliers:** Consecutive qualifying practice days grow your streak multiplier (`1.10×` on days 2–3, `1.20×` on days 4–6, `1.35×` on days 7–13, `1.50×` on days 14+). **Streak Freeze Shields** (`80` pts, max 3) automatically protect your streak if you miss 1 day.
+- **Daily Quests (1-click idempotent claim):** `Complete 2 qualifying calls today` (**+40** pts), `Score 75+ on a qualifying call today` (**+50** pts), and `Close a deal or lock a follow-up today` (**+45** pts) via `POST /api/rewards/quests/{quest_id}/claim`.
+- **High-Stakes 2× Boost (`120` pts, max 3):** Arm before a call (`POST /api/rewards/boost/arm`). Score `70+` to double your technique points; score below `70` and the boost is spent.
+- **6 Unlockable Player Cards & 3-Win Challenges:** `Rising star` (`0` pts, Discovery `48+`, **+20**), `Proof builder` (`60` pts, Value `60+`, **+30**), `Deal maker` (`150` pts, Margin `80+`, **+50**), `Orbit legend` (`350` pts, Objections `80+`, **+80**), `Apex closer` (`650` pts, Closing `82+`, **+120**), and `Titan rainmaker` (`1,200` pts, Margin `88+`, **+200**).
+- **Privacy-Safe Org Leaderboard (`GET /api/rewards/leaderboard`):** Same-org weekly and lifetime standings showing names, ranks, streaks, and points only — zero call scores or transcripts exposed.
