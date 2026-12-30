@@ -1,0 +1,21 @@
+[Unit]
+Description=PitchCraft lab api
+PartOf=pitchcraft-lab.target
+After=network.target
+[Service]
+User=pitchcraft-lab
+Group=pitchcraft-lab
+Slice=pitchcraftlab.slice
+WorkingDirectory=/srv/pitchcraft-lab/backend
+ExecStart=/srv/pitchcraft-lab/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8320 --workers 1
+EnvironmentFile=/etc/pitchcraft-lab.env
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+ReadWritePaths=/srv/pitchcraft-lab/data /srv/pitchcraft-lab/backend/shared_docs
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/srv/pitchcraft
+UMask=0077

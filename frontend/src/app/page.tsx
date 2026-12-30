@@ -898,7 +898,7 @@ export default function HomePage() {
                 </span>
               </div>
               <h1 className="text-3xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl">
-                Practice closing <span className="text-gradient-animated">before the real call.</span>
+                PitchCraft 3.0 <span className="text-gradient-animated">Practice lab</span>
               </h1>
               <p className="max-w-xl text-sm leading-relaxed text-sky-100/80 sm:text-[15px]">
                 Handle objections, defend your price and get feedback after the call.

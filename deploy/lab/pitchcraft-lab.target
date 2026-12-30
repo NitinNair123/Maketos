@@ -1,0 +1,5 @@
+[Unit]
+Description=PitchCraft 3 lab
+Wants=pitchcraft-lab-api.service pitchcraft-lab-web.service pitchcraft-lab-proxy.service
+[Install]
+WantedBy=multi-user.target

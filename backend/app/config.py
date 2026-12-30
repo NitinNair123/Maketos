@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     cookie_secure: bool | None = None
     cookie_samesite: str = "lax"
     allow_public_signup: bool = False
+    allow_guest_demo: bool = True
     disable_api_docs: bool | None = None
 
     # Seeded Accounts (Admin = Full API Access, Limited = Quota-Protected)

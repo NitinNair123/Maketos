@@ -1331,7 +1331,7 @@ async def process_conversation_turn_stream(
                 return _sse_event("voice_delivered", {"chunk_index": c_idx})
             return _sse_event("audio_chunk", payload)
 
-        def _schedule_chunk(raw_chunk: str) -> None:
+        def _schedule_chunk(raw_chunk: str) -> str:
             nonlocal chunk_index, leak_aborted
             sanitized_tail = " ".join(sanitized_chunks)[-60:] if sanitized_chunks else ""
             safe_chunk, leaked = sanitize_streamed_chunk(
@@ -1341,13 +1341,15 @@ async def process_conversation_turn_stream(
                 tail_context=sanitized_tail,
             )
             if not safe_chunk:
-                return
+                return ""
             if leaked:
                 leak_aborted = True
             sanitized_chunks.append(safe_chunk)
             c_idx = chunk_index
             chunk_index += 1
             pending_tts_tasks.append(asyncio.create_task(_synth_chunk(c_idx, safe_chunk)))
+            # Captions and synthesis consume exactly the same approved clause.
+            return _sse_event("text_delta", {"delta": (" " if c_idx else "") + safe_chunk})
 
         llm_start = time.perf_counter()
         verbosity_max_tokens = {
@@ -1375,10 +1377,10 @@ async def process_conversation_turn_stream(
                 raw_parts.append(delta)
                 if callback_buffer:
                     continue
-                yield _sse_event("text_delta", {"delta": delta})
 
                 for flushed in chunker.feed(delta):
-                    _schedule_chunk(flushed)
+                    if caption := _schedule_chunk(flushed):
+                        yield caption
                     if leak_aborted:
                         break
 
@@ -1392,14 +1394,21 @@ async def process_conversation_turn_stream(
                 callback_reply = _clean_spoken_reply(
                     shape_reply(callback_reply, sync_signals.reply_scope, world_state.psych.language_style), world_state
                 )
-                yield _sse_event("text_delta", {"delta": callback_reply})
                 for flushed in chunker.feed(callback_reply):
-                    _schedule_chunk(flushed)
+                    if caption := _schedule_chunk(flushed):
+                        yield caption
+                    if leak_aborted:
+                        break
 
             if not leak_aborted:
                 trailing = chunker.flush()
                 if trailing:
-                    _schedule_chunk(trailing)
+                    if caption := _schedule_chunk(trailing):
+                        yield caption
+
+            if not sanitized_chunks:
+                if caption := _schedule_chunk(_clean_spoken_reply("", world_state)):
+                    yield caption
 
             while pending_tts_tasks:
                 evt = await pending_tts_tasks.pop(0)
@@ -1412,19 +1421,8 @@ async def process_conversation_turn_stream(
 
         llm_ms = int((time.perf_counter() - llm_start) * 1000)
 
-        # Assemble final sanitized reply (preserve already-spoken safe prefix on leak abort!)
-        if leak_aborted and sanitized_chunks:
-            final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
-        elif sanitized_chunks:
-            final_reply = _clean_spoken_reply(" ".join(sanitized_chunks), world_state)
-        else:
-            final_reply = _clean_spoken_reply("".join(raw_parts), world_state)
-            _schedule_chunk(final_reply)
-            while pending_tts_tasks:
-                evt = await pending_tts_tasks.pop(0)
-                if evt:
-                    yield evt
-
+        # Persist only what was approved for playback, including any safe deflection.
+        final_reply = " ".join(sanitized_chunks)
         _record_spoken_budget_claim(world_state, final_reply)
         if ttfa_ms is None:
             ttfa_ms = int((time.perf_counter() - turn_start) * 1000)

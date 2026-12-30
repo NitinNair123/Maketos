@@ -16,7 +16,8 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PitchCraft — AI Voice Sales Simulator",
+  robots: { index: false, follow: false },
+  title: "Lab · PitchCraft 3.0 — AI Voice Sales Simulator",
   description: "Practice real-world English & Hinglish sales calls against autonomous AI customers.",
 };
 

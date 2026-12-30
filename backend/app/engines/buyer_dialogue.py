@@ -9,25 +9,52 @@ from dataclasses import dataclass
 from app.engines.offer_parser import SyncTurnSignals
 
 _TOPICS = {
-    "refund": r"\b(?:refunds?|money back|cancellation)\b|रिफंड|पैसे वापस|பணம் திரும்ப",
+    "refund": r"\b(?:refunds?|money back|cancellation)\b|रिफंड|रिफ़ंड|पैसे वापस|பணம் திரும்ப",
     "warranty": r"\b(?:warranty|replacement|repair)\b|वारंटी",
-    "fees": r"\b(?:price|pricing|fees?|cost|charges?|how much|kitna|daam|keemat)\b|कीमत|फीस|कितना|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
+    "fees": r"\b(?:price|pricing|fees?|cost|charges?|how much|kitna|daam|keemat)\b|कीमत|फ़ीस|फीस|कितना|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
     "schedule": r"\b(?:timings?|schedule|what time|which days?|weekdays?|weekends?)\b|कितने बजे",
     "evidence": r"\b(?:proof|evidence|results|case stud(?:y|ies)|references?)\b|सबूत",
 }
-_QUESTION = re.compile(r"[?？]|\b(?:tell me|what|when|how|which|why|please explain|show me|kitna)\b")
+_QUESTION = re.compile(r"[?？]|कितन[ेीा]|क्या|कब|कैसे|कौन|कहाँ|\b(?:tell me|what|when|how|which|why|please explain|show me|kitna)\b")
 _PRESSURE = re.compile(r"\b(?:buy now|sign up|pay now|last chance|limited time|enroll now|trust me|best in|guaranteed success|act now|only today)\b")
 _PERMISSION = re.compile(r"\b(?:good time|bad time|can (?:i|we) (?:take|have|talk|speak|explain)|do you have (?:a |one |\d+ )?(?:minute|second|moment)|got a (?:minute|moment)|free to talk|baat kar sakte|time hai)\b|बात कर सकते")
 _ACK = re.compile(r"(?:ok(?:ay)?|right|sure|yes|no|go on|i see|got it|h+m+|uh huh|haan|ji|accha|ठीक है|हाँ|சரி)[.! ,…]*")
 _REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|correction|i misspoke|sorry that was|i got that wrong)\b")
 _RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from)\b")
 _DETAIL = {
-    "fees": r"(?:₹|rs\.?\s*|inr\s*)\d|\d[\d,]*\s*(?:rupees|k\b|per |a month|रुपये)|\b\d{4,6}\b|\b(?:thousand|free of charge|no charge|no extra fee)\b",
+    "fees": (
+        r"(?:₹|rs\.?|inr)\s*\d|\d[\d,]*\s*(?:rupees|k\b|per month|a month|रुपये|रुपए)"
+        r"|\b(?:free of charge|no charge|no extra fee)\b"
+        r"|(?:\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|"
+        r"thirty|forty|fifty|hundred|ek|do|teen|paanch|das|bees|pachis|pachees|"
+        r"एक|दो|तीन|पांच|पाँच|दस|बीस|पच्चीस|पचास|सौ))[\s-]+"
+        r"(?:हज़ार|हजार|लाख|रुपये|रुपए|hazaar|hazar|lakh|thousand|rupees)"
+    ),
     "schedule": r"\b(?:\d{1,2}(?::\d\d)?\s*[ap]\.?m|mornings?|evenings?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
-    "refund": r"\b(?:\d+[ -]*(?:days?|hours?|weeks?)|non-refundable|no refunds?|cannot refund|full refund if|only if)\b",
+    "refund": r"\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|fifteen|thirty|सात|चौदह|पंद्रह|तीस)[ -]*(?:days?|hours?|weeks?|दिन|घंटे|हफ्ते)|non-refundable|no refunds?|cannot refund|full refund if|only if)\b",
     "warranty": r"\b(?:\d+[ -]*(?:years?|months?|days?)|not covered|covers|excluded)\b",
     "evidence": r"\b(?:report|audit|verified|sample|published|study|certificate)\b|\d+\s*%",
 }
+
+
+_BARE_PRICE = re.compile(r"(?:it(?:'s| is) |(?:the )?(?:fee|price|cost) is )?(\d[\d,]{2,6})(?: only| है)?[.!।]*")
+_CLAUSES = re.compile(r"(?<!\brs\.)(?<=[.!?？।])\s+|;|,\s*(?=(?:would|can|do|does|is|are|will|क्या)\s)", re.I)
+
+
+def _answered(topic: str, text: str) -> bool:
+    """Check the answer separately from any subsequent question."""
+    for clause in _CLAUSES.split(text):
+        part = clause.strip()
+        if not part or part.endswith(("?", "？")):
+            continue
+        if re.search(_DETAIL[topic], part):
+            return True
+        if topic == "fees":
+            # Bare years are ambiguous. Explicit amounts such as ₹1999 match above.
+            amount = _BARE_PRICE.fullmatch(part)
+            if amount and not 1900 <= int(amount[1].replace(",", "")) <= 2099:
+                return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -63,7 +90,7 @@ def replay(history: list[dict], current: str) -> Exchange:
                 promised = next((k for k, pattern in _TOPICS.items() if re.search(pattern, text)), topic)
 
             if topic:
-                answered = bool(re.search(_DETAIL[topic], text)) and not text.endswith("?")
+                answered = _answered(topic, text)
                 if not answered and _PRESSURE.search(text):
                     misses += 1
     return Exchange(topic, misses, answered, introduced, streak, promised)
@@ -97,7 +124,7 @@ def decide(exchange: Exchange, text: str, signals: SyncTurnSignals, *,
     if _ACK.fullmatch(text) and topic:
         return Move("clarify", f"Check whether the short reply answers your {topic} question. If it does, accept the answer. Otherwise wait for the missing detail.")
     if topic and exchange.answered:
-        return Move("absorb", f"You heard specifics about {topic}. Test them against your need or simply acknowledge. Do not ask the same question. A claim isn't verified proof.")
+        return Move("absorb", f"You heard specifics about {topic}. If they asked a follow-up, answer it directly. Otherwise a few words of acknowledgment are enough. Do not repeat your question. A claim isn't verified proof.")
     if topic and exchange.missed and (_PRESSURE.search(text) or signals.asked_to_close):
         return Move("pushback", f"The pitch skipped your {topic} question. Insist on a straight answer. If this keeps happening, set a boundary.", exchange.missed)
     if _ACK.fullmatch(text):

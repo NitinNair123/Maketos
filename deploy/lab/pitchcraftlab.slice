@@ -1,0 +1,9 @@
+[Unit]
+Description=PitchCraft lab resource budget
+[Slice]
+CPUQuota=95%
+MemoryHigh=2600M
+MemoryMax=3G
+TasksMax=220
+IOWeight=10
+CPUWeight=10

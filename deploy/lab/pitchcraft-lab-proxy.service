@@ -1,0 +1,19 @@
+[Unit]
+Description=PitchCraft lab proxy
+PartOf=pitchcraft-lab.target
+After=network.target
+[Service]
+User=pitchcraft-lab
+Group=pitchcraft-lab
+Slice=pitchcraftlab.slice
+WorkingDirectory=/srv/pitchcraft-lab/deploy/lab
+ExecStart=/usr/sbin/nginx -p /run/pitchcraft-lab/ -c /srv/pitchcraft-lab/deploy/lab/nginx.conf -g "daemon off;"
+RuntimeDirectory=pitchcraft-lab
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/srv/pitchcraft
+UMask=0077

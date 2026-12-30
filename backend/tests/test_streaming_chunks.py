@@ -67,6 +67,37 @@ def test_sentence_chunker_boundaries_and_clause_flush():
     assert early[0].endswith(",")
 
 
+@pytest.mark.asyncio
+async def test_rejected_tokens_never_reach_captions(monkeypatch):
+    await init_db()
+
+    async def unsafe_stream(**kwargs):
+        for part in ("That helps. ", "My cognitive_", "load is high. ", "More internal data."):
+            yield part, "test_provider"
+
+    monkeypatch.setattr(llm_router, "generate_stream", unsafe_stream)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        product = (await client.get("/api/products")).json()[0]
+        start = await client.post("/api/sessions", json={
+            "product_id": product["id"], "difficulty": "medium",
+            "language_style": "english", "voice_strategy": "silent_dev",
+        })
+        sid = start.json()["session_id"]
+        response = await client.post(f"/api/sessions/{sid}/turn/stream", data={
+            "transcript": "We provide lesson recordings every Saturday.",
+            "silent_dev": "true", "sync_rubric_for_test": "true",
+        })
+        events = _parse_sse_events(response.text)
+        captions = "".join(d["delta"] for name, d in events if name == "text_delta")
+        spoken = " ".join(d["text"] for name, d in events if name == "audio_chunk")
+        final = next(d for name, d in events if name == "done")
+        assert "cognitive_" not in captions and "More internal" not in captions
+        assert captions.startswith("That helps.")
+        assert captions == spoken == final["customer_turn"]["transcript"]
+        await client.delete(f"/api/sessions/{sid}")
+
+
 def test_sanitize_streamed_chunk_blocks_secrets_and_meta():
     state = generate_customer_world_state(
         product_name=FLAGSHIP_JEE_PLAYBOOK["name"],

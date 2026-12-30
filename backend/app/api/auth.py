@@ -136,6 +136,8 @@ async def demo_login(
 ) -> dict:
     """1-click login into the quota-protected public guest demo account (respects active lock & credit cap)."""
     _check_csrf_origin(request)
+    if not settings.allow_guest_demo:
+        raise HTTPException(403, "Guest sign-in is disabled in this workspace.")
     rate_key = f"demo-login:{get_client_ip(request)}"
     login_limiter.hit_or_raise(
         rate_key,

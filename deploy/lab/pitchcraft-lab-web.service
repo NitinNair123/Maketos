@@ -1,0 +1,20 @@
+[Unit]
+Description=PitchCraft lab web
+PartOf=pitchcraft-lab.target
+After=network.target
+[Service]
+User=pitchcraft-lab
+Group=pitchcraft-lab
+Slice=pitchcraftlab.slice
+WorkingDirectory=/srv/pitchcraft-lab/frontend
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3320
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+ReadWritePaths=/srv/pitchcraft-lab/frontend/.next/cache
+Restart=on-failure
+RestartSec=8
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+InaccessiblePaths=/srv/pitchcraft
+UMask=0077

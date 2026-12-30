@@ -491,6 +491,12 @@ def prepare_fast_speaking_turn(
             elif state.psych.conversational_friction and not interrupted_customer:
                 system_prompt += "\nThe previous exchange still matters. Keep your reply brief and reserved. Do not restart small talk or invent another objection."
         system_prompt += "\n" + move.instruction
+        if move.kind in {"answer", "absorb", "react", "permission", "evaluate", "listen"}:
+            system_prompt += (
+                "\nSpeak one thought, then leave space. A short answer can stand alone. "
+                "When a detail settles a concern, let it stay settled. Only ask a question "
+                "when you need its answer now. Keep essential conditions and corrections intact."
+            )
         if not relationship_memory:
             if state.psych.call_type == "warm_inbound":
                 system_prompt += (
