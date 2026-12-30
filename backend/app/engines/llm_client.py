@@ -119,11 +119,12 @@ class LLMRouter:
         temperature: float = 0.65,
         model_override: str | None = None,
         session_affinity: str | None = None,
+        provider_order_override: list[str] | None = None,
     ) -> tuple[str, str, int]:
         """Returns (text_output, provider_used, latency_ms)."""
         start = time.perf_counter()
 
-        for provider in self._provider_order():
+        for provider in (provider_order_override or self._provider_order()):
             if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
                 try:
                     text = await self._call_with_retry(
@@ -194,9 +195,10 @@ class LLMRouter:
         temperature: float = 0.65,
         model_override: str | None = None,
         session_affinity: str | None = None,
+        provider_order_override: list[str] | None = None,
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Yields (token_chunk, provider_used) via SSE streaming from Sarvam 105B, Groq, or Gemini with seamless fallback."""
-        for provider in self._provider_order():
+        for provider in (provider_order_override or self._provider_order()):
             if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
                 yielded_any = False
                 try:

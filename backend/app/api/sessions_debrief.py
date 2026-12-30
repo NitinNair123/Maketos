@@ -26,6 +26,7 @@ from app.database import AsyncSessionLocal, get_db
 from app.engines.document_ai import parse_document_with_sarvam
 from app.engines.rag_engine import chunk_document_text
 from app.models.entities import CoachingDebrief, Customer, Product, SessionDocument, User
+from app.providers_modes import describe_provider_mode
 from app.security import onboarding_limiter, translate_limiter
 from app.voice.router import log_credit_usage
 
@@ -45,10 +46,21 @@ async def get_session_debrief(
 ) -> dict:
     sim_session = await _get_owned_session(db, session_id, current_user)
 
+    async def _attach_provider_mode(report: dict) -> dict:
+        cust = await db.get(Customer, sim_session.customer_id)
+        mode = "legacy"
+        if cust and isinstance(cust.world_state_json, dict):
+            mode = str(cust.world_state_json.get("provider_mode") or "legacy")
+        return {
+            **report,
+            "provider_mode": mode,
+            "provider_mode_info": describe_provider_mode(mode),
+        }
+
     existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
     existing = existing_res.scalar_one_or_none()
     if existing:
-        return existing.report_json
+        return await _attach_provider_mode(existing.report_json)
 
     # CRITICAL: Never expose hidden reality / coaching debrief while session is still active!
     if sim_session.status != "completed":
@@ -61,7 +73,8 @@ async def get_session_debrief(
     end_fn = getattr(sessions_mod, "end_session_and_build_debrief", None) if sessions_mod is not None else None
     if end_fn is None:
         raise HTTPException(status_code=500, detail="Session debrief handler unavailable.")
-    return await end_fn(session_id, current_user, db)
+    built = await end_fn(session_id, current_user, db)
+    return await _attach_provider_mode(built) if isinstance(built, dict) else built
 
 
 @debrief_router.post("/{session_id}/debrief/translate")

@@ -12,6 +12,7 @@ import {
   LanguageKey,
   OnboardingQuestion,
   ProductPlaybook,
+  ProviderModeKey,
   SystemStatus,
   apiFetch,
   createClonedVoice,
@@ -33,6 +34,8 @@ import { DealCalculatorDrawer } from "@/components/DealCalculatorDrawer";
 import { AnimatedScoreRing } from "@/components/AnimatedScoreRing";
 import { SpotlightCard } from "@/components/SpotlightCard";
 import { Hero3DOrb } from "@/components/Hero3DOrb";
+import { ProviderModeBadge } from "@/components/ProviderModeBadge";
+import { ProviderModePicker } from "@/components/ProviderModePicker";
 
 const ALL_STUDIO_LANGUAGES: Array<{ code: LanguageKey; label: string; native?: string }> = [
   { code: "hinglish", label: "Hinglish" },
@@ -116,6 +119,8 @@ export default function HomePage() {
   const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
   const [voiceCloneError, setVoiceCloneError] = useState<string | null>(null);
   const [voiceCloneStatus, setVoiceCloneStatus] = useState<string | null>(null);
+  const [providerMode, setProviderMode] = useState<ProviderModeKey>("gemini_all");
+  const userPickedModeRef = useRef(false);
 
   // Quick Custom Product & AI Guided Onboarding modal state
   const [modalTab, setModalTab] = useState<"quick" | "guided">("quick");
@@ -189,6 +194,28 @@ export default function HomePage() {
           }
         })
         .catch(() => {});
+
+      if (!userPickedModeRef.current) {
+        try {
+          const savedMode = window.localStorage.getItem("pitchcraft_provider_mode");
+          if (
+            savedMode === "gemini_all" ||
+            savedMode === "hybrid_cf_gemini" ||
+            savedMode === "gemini_sarvam_voice"
+          ) {
+            setProviderMode(savedMode);
+          } else if (
+            sys.default_provider_mode &&
+            sys.default_provider_mode !== "legacy"
+          ) {
+            setProviderMode(sys.default_provider_mode);
+          }
+        } catch {
+          if (sys.default_provider_mode && sys.default_provider_mode !== "legacy") {
+            setProviderMode(sys.default_provider_mode);
+          }
+        }
+      }
 
       const defaultStrat = sys.providers_configured.default_voice_strategy;
       const elevenAvailable =
@@ -324,6 +351,7 @@ export default function HomePage() {
           language_style: languageStyle,
           lead_info_level: leadInfoLevel,
           voice_strategy: resolvedVoice,
+          provider_mode: providerMode,
           tts_mode: ttsMode,
           call_type: callType,
           archetype_override: resolvedArchetype,
@@ -725,7 +753,12 @@ export default function HomePage() {
           </div>
 
           {status ? (
-            <div ref={usageContainerRef} className="relative flex items-center gap-2.5 text-xs">
+            <div ref={usageContainerRef} className="relative flex flex-wrap items-center justify-end gap-2 text-xs">
+              <ProviderModeBadge
+                modeInfo={status.provider_modes?.find((m) => m.id === providerMode) || null}
+                modeKey={providerMode}
+                variant="compact"
+              />
               <div className="glass-dock">
                 <button
                   type="button"
@@ -892,9 +925,14 @@ export default function HomePage() {
           <div className="grid items-center gap-6 lg:grid-cols-12">
             <div className="space-y-4 lg:col-span-7">
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <ProviderModeBadge
+                  modeInfo={status?.provider_modes?.find((m) => m.id === providerMode) || null}
+                  modeKey={providerMode}
+                  variant="compact"
+                />
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 font-semibold text-white">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
-                  Sarvam AI · 12 voice modes
+                  12 voice modes
                 </span>
               </div>
               <h1 className="text-3xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl">
@@ -1325,6 +1363,22 @@ export default function HomePage() {
             </div>
 
             <div className="space-y-5">
+              {status?.provider_modes && status.provider_modes.length > 0 && (
+                <ProviderModePicker
+                  modes={status.provider_modes}
+                  value={providerMode}
+                  onChange={(nextMode) => {
+                    userPickedModeRef.current = true;
+                    setProviderMode(nextMode);
+                    try {
+                      window.localStorage.setItem("pitchcraft_provider_mode", nextMode);
+                    } catch {
+                      // ignore storage failures in private browsing
+                    }
+                  }}
+                />
+              )}
+
               {/* Language */}
               <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

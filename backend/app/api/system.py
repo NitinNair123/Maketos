@@ -14,6 +14,7 @@ from app.engines.llm_client import llm_router
 from app.engines.skill_progression import compute_skill_summary
 from app.models.entities import CreditUsageLedger, SessionTurn, User
 from app.observability import get_latency_metrics
+from app.providers_modes import list_provider_modes
 from app.voice.router import get_provider_used_chars
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -135,10 +136,15 @@ async def get_system_and_credit_status(
             "sarvam_llm": bool(settings.sarvam_api_key.strip()),
             "elevenlabs_voice": bool(settings.elevenlabs_api_key.strip()) and profile["permissions"]["can_use_elevenlabs"],
             "gemini_llm": bool(settings.gemini_api_key.strip()),
+            "gemini_voice": bool(settings.gemini_api_key.strip()),
+            "cloudflare_whisper": bool(settings.cloudflare_account_id.strip() and settings.cloudflare_api_token.strip()),
             "groq_llm_and_whisper": bool(settings.groq_api_key.strip()),
             "default_voice_strategy": settings.default_voice_strategy,
             "llm_primary_provider": settings.llm_primary_provider,
+            "default_provider_mode": settings.default_provider_mode,
         },
+        "default_provider_mode": settings.default_provider_mode,
+        "provider_modes": list_provider_modes(),
         "sarvam_models": {
             "llm": settings.sarvam_llm_model,
             "prism": settings.sarvam_prism_model,

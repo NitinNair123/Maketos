@@ -530,6 +530,7 @@ async def run_fast_speaking_turn(
     session_affinity: str | None = None,
     shared_document_context: str = "",
     competitor_names: list[str] | None = None,
+    provider_order_override: list[str] | None = None,
 ) -> TurnExecutionResult:
     """
     1. Synchronously (<5ms) parses rep price offer, close request, and disrespect/interruptions.
@@ -555,6 +556,7 @@ async def run_fast_speaking_turn(
         max_tokens=180,
         temperature=0.78,
         session_affinity=session_affinity,
+        provider_order_override=provider_order_override,
     )
     reply = finish_accepted_callback(rep_transcript, raw_reply, state.psych.language_style)
     reply = _clean_spoken_reply(shape_reply(reply, sync_signals.reply_scope, state.psych.language_style), state)

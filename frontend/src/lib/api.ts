@@ -279,6 +279,40 @@ export interface AuthUser {
   quotas: UserQuotas;
 }
 
+export type ProviderModeKey =
+  | "gemini_all"
+  | "hybrid_cf_gemini"
+  | "gemini_sarvam_voice"
+  | "legacy";
+
+export interface ProviderComponentStatus {
+  provider: string;
+  model: string;
+  configured: boolean;
+}
+
+export interface ProviderModeInfo {
+  id: ProviderModeKey;
+  option_number: string;
+  badge: string;
+  label: string;
+  tagline: string;
+  accent: "sky" | "emerald" | "amber" | "slate" | string;
+  ready: boolean;
+  missing_keys: string[];
+  components: {
+    brain: ProviderComponentStatus;
+    stt: ProviderComponentStatus;
+    tts: ProviderComponentStatus;
+  };
+}
+
+export interface ActualProviders {
+  brain?: string;
+  stt?: string;
+  tts?: string;
+}
+
 export interface SystemStatus {
   learner: {
     id: string;
@@ -297,10 +331,15 @@ export interface SystemStatus {
     sarvam_llm?: boolean;
     elevenlabs_voice: boolean;
     gemini_llm: boolean;
+    gemini_voice?: boolean;
+    cloudflare_whisper?: boolean;
     groq_llm_and_whisper: boolean;
     default_voice_strategy: string;
     llm_primary_provider?: string;
+    default_provider_mode?: ProviderModeKey;
   };
+  default_provider_mode?: ProviderModeKey;
+  provider_modes?: ProviderModeInfo[];
   sarvam_models?: {
     llm: string;
     prism?: string;
@@ -448,6 +487,8 @@ export interface SessionStateResponse {
   };
   lead_card: LeadCard;
   pinned_voice: PinnedVoice;
+  provider_mode?: ProviderModeKey;
+  provider_mode_info?: ProviderModeInfo;
   live_mood_indicator: string;
   turns: SessionTurnRecord[];
 }
@@ -493,6 +534,8 @@ export interface BranchSessionResponse {
   };
   lead_card: LeadCard;
   pinned_voice: PinnedVoice;
+  provider_mode?: ProviderModeKey;
+  provider_mode_info?: ProviderModeInfo;
   live_mood_indicator: string;
   turns: SessionTurnRecord[];
 }

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # LLM Keys & Routing (Sarvam 105B Primary for Hackathon + Groq/Gemini Fallback)
     llm_primary_provider: str = "sarvam"  # sarvam | groq | gemini
+    default_provider_mode: str = "legacy"  # legacy | gemini_all | hybrid_cf_gemini | gemini_sarvam_voice
     sarvam_llm_model: str = "sarvam-105b-conversations"
     sarvam_token_factory_model: str = "glm5.3-flash"
     sarvam_prism_model: str = "sarvam-prism"
@@ -26,8 +27,13 @@ class Settings(BaseSettings):
     gemini_delivery_model: str = "gemini-3.1-flash-lite"
     # Feature flag for optional CPU ONNX speech-student-v1 acoustic check (disabled pending large-scale v3 training)
     enable_speech_student_model: bool = False
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-helium"
+    gemini_stt_model: str = "gemini-transcribe-1"
+    gemini_tts_model: str = "gemini-3.8-flash-lite-tts"
     gemini_rubric_model: str = ""  # Optional lighter/faster model for async rubric judge; defaults to gemini_model
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_whisper_model: str = "@cf/openai/whisper-large-v3-turbo"
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
 

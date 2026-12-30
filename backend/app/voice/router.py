@@ -8,9 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.domain import PinnedVoiceProfile
 from app.models.entities import CreditUsageLedger
+from app.providers_modes import get_stt_order
 from app.voice.base import STTResult, TTSResult
+from app.voice.cloudflare_provider import CloudflareWhisperSTTProvider
 from app.voice.elevenlabs_provider import ElevenLabsTTSProvider
 from app.voice.fallback_provider import BrowserFallbackTTSProvider, GroqWhisperSTTProvider
+from app.voice.gemini_provider import GeminiSTTProvider, GeminiTTSProvider
 from app.voice.sarvam_provider import SarvamVoiceProvider
 
 
@@ -18,6 +21,9 @@ logger = logging.getLogger(__name__)
 sarvam_provider = SarvamVoiceProvider()
 elevenlabs_provider = ElevenLabsTTSProvider()
 groq_stt_provider = GroqWhisperSTTProvider()
+gemini_stt_provider = GeminiSTTProvider()
+gemini_tts_provider = GeminiTTSProvider()
+cloudflare_stt_provider = CloudflareWhisperSTTProvider()
 browser_tts_provider = BrowserFallbackTTSProvider()
 
 
@@ -70,12 +76,36 @@ async def transcribe_trainee_audio(
     session_id: str | None = None,
     keyterms: list[str] | None = None,
     user_id: str | None = None,
+    provider_mode: str | None = None,
 ) -> STTResult:
-    # Always prefer Sarvam Saaras v4 first across all languages when SARVAM_API_KEY is configured
-    order = ["sarvam", "groq"]
+    order = get_stt_order(provider_mode)
     any_configured = False
     last_error: str | None = None
     for cand in order:
+        if cand == "cloudflare" and settings.cloudflare_account_id.strip() and settings.cloudflare_api_token.strip():
+            any_configured = True
+            try:
+                res = await cloudflare_stt_provider.transcribe(audio_bytes, filename, language_hint)
+                await log_credit_usage(db, "cloudflare", "stt_requests", 1, session_id, user_id=user_id)
+                return res
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                last_error = f"Cloudflare Whisper STT: {exc}"
+                logger.warning("Cloudflare Whisper STT failed: %s", exc)
+                continue
+        if cand == "gemini" and settings.gemini_api_key.strip():
+            any_configured = True
+            try:
+                res = await gemini_stt_provider.transcribe(audio_bytes, filename, language_hint)
+                await log_credit_usage(db, "gemini", "stt_requests", 1, session_id, user_id=user_id)
+                return res
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                last_error = f"Gemini STT: {exc}"
+                logger.warning("Gemini STT failed: %s", exc)
+                continue
         if cand == "sarvam" and settings.sarvam_api_key.strip():
             any_configured = True
             try:
@@ -108,7 +138,7 @@ async def transcribe_trainee_audio(
         )
 
     raise RuntimeError(
-        "No server STT API key configured (SARVAM_API_KEY or GROQ_API_KEY). "
+        "No server STT API key configured (GEMINI_API_KEY, CLOUDFLARE_ACCOUNT_ID/TOKEN, SARVAM_API_KEY, or GROQ_API_KEY). "
         "Use Browser Speech Recognition mode or enter an API key in .env."
     )
 
@@ -166,6 +196,22 @@ async def synthesize_pinned_customer_voice(
         if used_by_user + len(text) > user_tts_char_limit:
             logger.info("User %s reached daily TTS char cap (%s); degrading to browser TTS.", user_id, user_tts_char_limit)
             return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
+
+    if pinned_voice.provider == "gemini" and settings.gemini_api_key.strip():
+        try:
+            res = await gemini_tts_provider.synthesize(
+                text,
+                pinned_voice.voice_id,
+                pinned_voice.language_code,
+                emotion,
+            )
+            if not skip_credit_log and db is not None:
+                await log_credit_usage(db, "gemini", "characters", res.characters_billed, session_id, user_id=user_id)
+            return res
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Gemini TTS failed (voice=%s): %s", pinned_voice.voice_id, exc)
 
     if pinned_voice.provider == "sarvam" and settings.sarvam_api_key.strip():
         if precomputed_provider_chars is not None:

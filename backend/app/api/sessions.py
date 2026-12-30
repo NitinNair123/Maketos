@@ -79,6 +79,12 @@ from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
+from app.providers_modes import (
+    describe_provider_mode,
+    get_llm_order,
+    get_tts_strategy,
+    normalize_provider_mode,
+)
 from app.voice.router import (
     get_provider_used_chars,
     get_user_daily_tts_chars,
@@ -152,7 +158,8 @@ class StartSessionRequest(BaseModel):
     language_style: LanguageKey = "hinglish"
     call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
+    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
     archetype_override: str | None = None
     custom_voice_id: str | None = Field(default=None, max_length=120)
@@ -160,13 +167,15 @@ class StartSessionRequest(BaseModel):
 
 class StartFollowUpRequest(BaseModel):
     days_elapsed: int = Field(default=3, ge=1, le=90)
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
+    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
 
 
 class StartBranchRequest(BaseModel):
     branch_from_turn_index: int = Field(ge=0)
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "silent_dev"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
+    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
 
 
@@ -326,7 +335,8 @@ async def start_simulation_session(
         raise HTTPException(status_code=404, detail="Product playbook not found")
     if not is_admin_user(user) and not product.is_builtin_template and product.owner_user_id != user.id:
         raise HTTPException(status_code=404, detail="Product playbook not found")
-    effective_voice = _effective_voice_strategy(body.voice_strategy, user)
+    effective_provider_mode = normalize_provider_mode(body.provider_mode or settings.default_provider_mode)
+    effective_voice = _effective_voice_strategy(get_tts_strategy(effective_provider_mode, body.voice_strategy), user)
     allow_eleven = is_admin_user(user) or settings.limited_allow_elevenlabs
 
     verified = dict(product.verified_facts_json or {})
@@ -354,6 +364,7 @@ async def start_simulation_session(
         target_buyer_summary=product.target_buyer_summary or "",
         call_type=body.call_type,
     )
+    world_state.provider_mode = effective_provider_mode
 
     custom_vid = (body.custom_voice_id or "").strip()
     if custom_vid:
@@ -434,6 +445,8 @@ async def start_simulation_session(
         },
         "lead_card": filter_lead_card_for_trainee(world_state, body.lead_info_level),
         "pinned_voice": world_state.pinned_voice.model_dump(),
+        "provider_mode": world_state.provider_mode,
+        "provider_mode_info": describe_provider_mode(world_state.provider_mode),
         "opening_turn": {
             "turn_index": 0,
             "speaker": "customer",
@@ -492,6 +505,8 @@ async def get_session_state_for_client(
         },
         "lead_card": filter_lead_card_for_trainee(world_state, sim_session.lead_info_level),
         "pinned_voice": world_state.pinned_voice.model_dump(),
+        "provider_mode": world_state.provider_mode,
+        "provider_mode_info": describe_provider_mode(world_state.provider_mode),
         "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
         "turns": [
             (
@@ -589,6 +604,7 @@ async def process_conversation_turn(
 
         # 1. Obtain trainee transcript (either direct text/browser-STT or server audio upload)
         stt_ms = 0
+        stt_provider_used = "browser" if transcript else "none"
         rep_text = (transcript or "").strip()
         if not rep_text and raw_audio_bytes is not None:
             try:
@@ -604,11 +620,13 @@ async def process_conversation_turn(
                     session_id=session_id,
                     keyterms=keyterms or None,
                     user_id=current_user.id,
+                    provider_mode=world_state.provider_mode,
                 )
             except RuntimeError as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from exc
             rep_text = stt_res.transcript
             stt_ms = stt_res.latency_ms
+            stt_provider_used = stt_res.provider
             logger.info(
                 "STT result: bytes=%d file=%s ms=%d transcript=%r",
                 len(raw_audio_bytes),
@@ -674,6 +692,7 @@ async def process_conversation_turn(
             session_affinity=session_id,
             shared_document_context=rag_context,
             competitor_names=competitor_names,
+            provider_order_override=get_llm_order(world_state.provider_mode),
         )
         world_state = fast_res.updated_state
         await log_credit_usage(db, fast_res.llm_provider, "turns", 1, session_id, user_id=current_user.id)
@@ -796,6 +815,12 @@ async def process_conversation_turn(
             },
             "llm_provider": fast_res.llm_provider,
             "is_fallback": is_fallback,
+            "provider_mode": world_state.provider_mode,
+            "actual_providers": {
+                "brain": fast_res.llm_provider,
+                "stt": stt_provider_used,
+                "tts": tts_res.provider,
+            },
             "live_mood_indicator": world_state.psych.current_emotion.replace("_", " "),
             "coach_whisper": compute_coach_whisper(world_state, next_idx + 1, [*history, {"role": "user", "content": rep_text}, {"role": "assistant", "content": fast_res.customer_reply}]),
             "customer_interrupted_trainee": customer_interrupted_trainee,
@@ -881,6 +906,7 @@ async def speculate_conversation_turn(
                     language_hint=world_state.psych.language_style,
                     session_id=session_id,
                     user_id=current_user.id,
+                    provider_mode=world_state.provider_mode,
                 )
                 await stt_db.commit()
             appended_stt = stt_res.transcript
@@ -1095,6 +1121,7 @@ async def process_conversation_turn_stream(
 
     # Obtain final trainee transcript: explicit transcript > uploaded final audio STT > rolling speculative buffer
     stt_ms = 0
+    stt_provider_used = "browser" if (transcript or "").strip() else "none"
     rep_text = (transcript or "").strip()
     if not rep_text and raw_audio_bytes is not None:
         try:
@@ -1111,12 +1138,14 @@ async def process_conversation_turn_stream(
                     session_id=session_id,
                     keyterms=keyterms or None,
                     user_id=user_id_str,
+                    provider_mode=world_state.provider_mode,
                 )
                 await stt_db.commit()
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         rep_text = stt_res.transcript
         stt_ms = stt_res.latency_ms
+        stt_provider_used = stt_res.provider
         logger.info(
             "STT result: bytes=%d file=%s ms=%d transcript=%r",
             len(raw_audio_bytes),
@@ -1366,6 +1395,7 @@ async def process_conversation_turn_stream(
                 max_tokens=verbosity_max_tokens,
                 temperature=0.78,
                 session_affinity=session_id,
+                provider_order_override=get_llm_order(world_state.provider_mode),
             )
         )
         try:
@@ -1577,6 +1607,12 @@ async def process_conversation_turn_stream(
                 "outcome": final_state.psych.deal_outcome,
                 "llm_provider": provider_used,
                 "is_fallback": is_fallback,
+                "provider_mode": final_state.provider_mode,
+                "actual_providers": {
+                    "brain": provider_used,
+                    "stt": stt_provider_used,
+                    "tts": voice_provider_used,
+                },
                 "speculative_hit": speculative_hit,
             },
         )

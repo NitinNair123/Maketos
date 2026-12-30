@@ -8,13 +8,16 @@ import { connectInput, prepareInput } from "@/lib/voice-input";
 import { deliveryWav, keepTurn } from "@/lib/delivery";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
+import { ProviderModeBadge } from "@/components/ProviderModeBadge";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
+  ActualProviders,
   CoworkActionItem,
   DocVerificationDetail,
   LeadCard,
   PinnedVoice,
+  ProviderModeInfo,
   RelationshipMemoryEntry,
   SessionDocumentItem,
   SessionTurnRecord,
@@ -236,6 +239,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [endingCall, setEndingCall] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
+  const [providerModeInfo, setProviderModeInfo] = useState<ProviderModeInfo | null>(null);
+  const [actualProviders, setActualProviders] = useState<ActualProviders | null>(null);
   const [showSidebarMobile, setShowSidebarMobile] = useState<boolean>(false);
   const [showCalcDrawer, setShowCalcDrawer] = useState<boolean>(false);
   const [sharedDocs, setSharedDocs] = useState<SessionDocumentItem[]>([]);
@@ -642,6 +647,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         if (cancelled) return;
         setLeadCard(data.lead_card);
         setPinnedVoice(data.pinned_voice);
+        if (data.provider_mode_info) {
+          setProviderModeInfo(data.provider_mode_info);
+        }
         setProductInfo(data.product);
         setTurns(data.turns || []);
         if (data.call_type) {
@@ -834,6 +842,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             turnProvider === "local_rule_fallback"
         );
         setLlmFallbackActive(turnIsFallback);
+        if (data.actual_providers && typeof data.actual_providers === "object") {
+          setActualProviders(data.actual_providers as ActualProviders);
+        }
 
         const docStatus: "confirmed" | "mismatch" | "referenced" | null =
           data.doc_verification_status === "confirmed" ||
@@ -1056,6 +1067,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               payload.is_fallback ?? ct.is_fallback ?? turnProvider === "local_rule_fallback"
             );
             setLlmFallbackActive(turnIsFallback);
+            if (payload.actual_providers && typeof payload.actual_providers === "object") {
+              setActualProviders(payload.actual_providers as ActualProviders);
+            }
 
             const docStatus: "confirmed" | "mismatch" | "referenced" | null =
               payload.doc_verification_status === "confirmed" ||
@@ -2075,6 +2089,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           </button>
         </div>
       </header>
+
+      {/* Always-visible AI Provider Mode Strip */}
+      <div className="shrink-0 border-b border-sky-200/10 bg-[#050b16]/85 px-3 py-1.5 sm:px-6">
+        <ProviderModeBadge
+          modeInfo={providerModeInfo}
+          actualProviders={actualProviders}
+          isFallback={llmFallbackActive}
+          variant="strip"
+        />
+      </div>
 
       {/* Main Split Workspace */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">

@@ -3,6 +3,7 @@
 import { use, useCallback, useEffect, useId, useRef, useState } from "react";
 import { CallReward, type Receipt } from "@/components/Rewards";
 import { Fluency, type FluencyReport } from "@/components/Fluency";
+import { ProviderModeBadge } from "@/components/ProviderModeBadge";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -841,7 +842,11 @@ export default function DebriefPage({ params }: { params: Promise<{ sessionId: s
           <Link href="/" className="text-sm font-bold tracking-tight text-white">
             PitchCraft <span className="font-normal text-slate-400">/ Debrief</span>
           </Link>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ProviderModeBadge
+              modeInfo={sessionDetails?.provider_mode_info || null}
+              variant="compact"
+            />
             <button
               type="button"
               onClick={() => {

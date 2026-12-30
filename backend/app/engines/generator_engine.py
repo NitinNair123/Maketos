@@ -446,10 +446,15 @@ def _build_persona_self_memory(
     )
 
 
+GEMINI_FEMALE_VOICES = ("Kore", "Aoede", "Leda")
+GEMINI_MALE_VOICES = ("Puck", "Charon", "Fenrir")
+
+
 def select_pinned_voice(gender: str, language_style: str, preferred_strategy: str | None = None) -> PinnedVoiceProfile:
     strategy = (preferred_strategy or settings.default_voice_strategy or "sarvam").lower()
     has_sarvam = bool(settings.sarvam_api_key.strip())
     has_eleven = bool(settings.elevenlabs_api_key.strip())
+    has_gemini = bool(settings.gemini_api_key.strip())
     lang_spec = get_language_spec(language_style)
 
     def _pick(pool: list[dict], prov: str) -> PinnedVoiceProfile:
@@ -460,6 +465,17 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
             chosen["voice_label"] = f"{chosen['voice_label']} · {lang_spec.label}"
         return PinnedVoiceProfile(provider=prov, **chosen)  # type: ignore[arg-type]
 
+    def _pick_gemini() -> PinnedVoiceProfile:
+        pool = GEMINI_FEMALE_VOICES if gender == "female" else GEMINI_MALE_VOICES
+        voice = random.choice(pool)
+        return PinnedVoiceProfile(
+            provider="gemini",
+            voice_id=voice,
+            voice_label=f"{voice} · Gemini TTS",
+            gender=gender,  # type: ignore[arg-type]
+            language_code=lang_spec.bcp47,
+        )
+
     if strategy == "silent_dev":
         return PinnedVoiceProfile(
             provider="browser_fallback",
@@ -468,6 +484,8 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
             gender=gender,  # type: ignore[arg-type]
             language_code=lang_spec.bcp47,
         )
+    if strategy == "gemini" and has_gemini:
+        return _pick_gemini()
     if strategy == "sarvam" and has_sarvam:
         return _pick(SARVAM_VOICES, "sarvam")
     if strategy == "elevenlabs" and has_eleven:
@@ -476,6 +494,8 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
     # Hackathon Sarvam-first auto strategy: prefer Sarvam across ALL 11 Indian languages when key is configured
     if has_sarvam:
         return _pick(SARVAM_VOICES, "sarvam")
+    if has_gemini:
+        return _pick_gemini()
     if has_eleven:
         return _pick(ELEVENLABS_VOICES, "elevenlabs")
 
