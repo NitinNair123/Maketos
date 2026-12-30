@@ -1,11 +1,13 @@
 "use client";
 
 import type { ActualProviders, ProviderModeInfo, ProviderModeKey } from "@/lib/api";
+import type { WebRTCConnectionStatus } from "@/lib/gemini-live-webrtc";
 
 interface ProviderModeBadgeProps {
   modeInfo?: ProviderModeInfo | null;
   modeKey?: ProviderModeKey | null;
   actualProviders?: ActualProviders | null;
+  webrtcStatus?: WebRTCConnectionStatus | null;
   isFallback?: boolean;
   variant?: "compact" | "strip";
   className?: string;
@@ -25,6 +27,12 @@ const ACCENT_MAP: Record<
     dot: "bg-sky-300",
     label: "text-sky-200",
     chip: "border-sky-300/25 bg-sky-950/55 text-sky-100",
+  },
+  violet: {
+    shell: "border-violet-400/45 bg-violet-500/14 text-violet-100 shadow-[0_0_24px_-10px_rgba(167,139,250,0.65)]",
+    dot: "bg-violet-300",
+    label: "text-violet-200",
+    chip: "border-violet-300/25 bg-violet-950/55 text-violet-100",
   },
   emerald: {
     shell: "border-emerald-400/45 bg-emerald-500/14 text-emerald-100 shadow-[0_0_24px_-10px_rgba(52,211,153,0.65)]",
@@ -47,9 +55,11 @@ const ACCENT_MAP: Record<
 };
 
 const FALLBACK_LABELS: Record<ProviderModeKey, { badge: string; accent: string }> = {
-  gemini_all: { badge: "MODE 1 · ALL-GEMINI", accent: "sky" },
-  hybrid_cf_gemini: { badge: "MODE 2 · HYBRID FREE", accent: "emerald" },
-  gemini_sarvam_voice: { badge: "MODE 3 · GEMINI + SARVAM", accent: "amber" },
+  gemini_live_webrtc: { badge: "ROUTE A · GEMINI LIVE 1 (WEBRTC)", accent: "sky" },
+  gemini_duplex_webrtc: { badge: "ROUTE A+ · DUPLEX 1 (OVERLAPPING)", accent: "violet" },
+  gemini_sarvam_voice: { badge: "ROUTE B · CHEAPEST INDIAN VOICE", accent: "amber" },
+  hybrid_cf_gemini: { badge: "ROUTE B+ · $0 HIGH-VOLUME HYBRID", accent: "emerald" },
+  gemini_all: { badge: "CASCADED · ALL-GEMINI", accent: "sky" },
   legacy: { badge: "STANDARD", accent: "slate" },
 };
 
@@ -57,11 +67,14 @@ function shortProviderName(name?: string | null): string {
   if (!name) return "—";
   const n = name.toLowerCase();
   if (n.includes("local_rule")) return "Fallback";
+  if (n.includes("webrtc_native")) return "WebRTC Native";
+  if (n.includes("gemini_duplex")) return "Duplex 1";
+  if (n.includes("gemini_live")) return "Live 1";
   if (n.includes("browser")) return "Browser";
   if (n.includes("cloudflare")) return "CF Whisper";
   if (n.includes("gemini_transcribe")) return "Gemini STT";
   if (n.includes("gemini_tts")) return "Gemini TTS";
-  if (n.includes("gemini")) return "Gemini";
+  if (n.includes("gemini")) return "Gemini 3.1 Lite";
   if (n.includes("sarvam")) return "Sarvam";
   if (n.includes("groq")) return "Groq";
   if (n.includes("eleven")) return "11Labs";
@@ -72,6 +85,7 @@ export function ProviderModeBadge({
   modeInfo,
   modeKey,
   actualProviders,
+  webrtcStatus = null,
   isFallback = false,
   variant = "compact",
   className = "",
@@ -82,6 +96,7 @@ export function ProviderModeBadge({
   const badgeText = modeInfo?.badge || fallbackMeta.badge;
   const missingKeys = modeInfo?.missing_keys || [];
   const needsKey = modeInfo ? !modeInfo.ready : false;
+  const isWebRTC = modeInfo?.transport === "webrtc" || resolvedKey === "gemini_live_webrtc" || resolvedKey === "gemini_duplex_webrtc";
 
   const tooltip = needsKey
     ? `Missing env keys in lab: ${missingKeys.join(", ")}`
@@ -137,10 +152,32 @@ export function ProviderModeBadge({
       title={tooltip}
       className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 backdrop-blur-xl transition ${accent.shell} ${className}`}
     >
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className={`h-2 w-2 shrink-0 rounded-full ${isFallback ? "animate-pulse bg-amber-300" : accent.dot}`} />
         <span className="truncate font-mono text-[11px] font-bold tracking-wider">{badgeText}</span>
-        {isFallback ? (
+        {isWebRTC && webrtcStatus ? (
+          <span
+            className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+              webrtcStatus === "live"
+                ? "border-emerald-300/45 bg-emerald-500/22 text-emerald-100"
+                : webrtcStatus === "connecting"
+                  ? "animate-pulse border-sky-300/45 bg-sky-500/22 text-sky-100"
+                  : webrtcStatus === "muted"
+                    ? "border-amber-300/45 bg-amber-500/22 text-amber-100"
+                    : "border-rose-300/45 bg-rose-500/22 text-rose-100"
+            }`}
+          >
+            {webrtcStatus === "live"
+              ? "WEBRTC LIVE · BARGE-IN READY"
+              : webrtcStatus === "connecting"
+                ? "CONNECTING WEBRTC…"
+                : webrtcStatus === "muted"
+                  ? "WEBRTC MIC MUTED"
+                  : webrtcStatus === "error"
+                    ? "WEBRTC ERROR"
+                    : "WEBRTC ENDED"}
+          </span>
+        ) : isFallback ? (
           <span className="shrink-0 rounded-full border border-amber-300/45 bg-amber-500/25 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-100">
             FALLBACK ACTIVE
           </span>

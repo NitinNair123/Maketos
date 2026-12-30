@@ -119,7 +119,7 @@ export default function HomePage() {
   const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
   const [voiceCloneError, setVoiceCloneError] = useState<string | null>(null);
   const [voiceCloneStatus, setVoiceCloneStatus] = useState<string | null>(null);
-  const [providerMode, setProviderMode] = useState<ProviderModeKey>("gemini_all");
+  const [providerMode, setProviderMode] = useState<ProviderModeKey>("gemini_live_webrtc");
   const userPickedModeRef = useRef(false);
 
   // Quick Custom Product & AI Guided Onboarding modal state
@@ -196,23 +196,31 @@ export default function HomePage() {
         .catch(() => {});
 
       if (!userPickedModeRef.current) {
+        const hasGeminiAll = Boolean(
+          sys.provider_modes?.some((m) => m.id === "gemini_all")
+        );
+        const normalizeProviderMode = (mode: ProviderModeKey): ProviderModeKey =>
+          mode === "gemini_all" && !hasGeminiAll ? "gemini_live_webrtc" : mode;
+
         try {
           const savedMode = window.localStorage.getItem("pitchcraft_provider_mode");
           if (
-            savedMode === "gemini_all" ||
+            savedMode === "gemini_live_webrtc" ||
+            savedMode === "gemini_duplex_webrtc" ||
+            savedMode === "gemini_sarvam_voice" ||
             savedMode === "hybrid_cf_gemini" ||
-            savedMode === "gemini_sarvam_voice"
+            savedMode === "gemini_all"
           ) {
-            setProviderMode(savedMode);
+            setProviderMode(normalizeProviderMode(savedMode));
           } else if (
             sys.default_provider_mode &&
             sys.default_provider_mode !== "legacy"
           ) {
-            setProviderMode(sys.default_provider_mode);
+            setProviderMode(normalizeProviderMode(sys.default_provider_mode));
           }
         } catch {
           if (sys.default_provider_mode && sys.default_provider_mode !== "legacy") {
-            setProviderMode(sys.default_provider_mode);
+            setProviderMode(normalizeProviderMode(sys.default_provider_mode));
           }
         }
       }

@@ -1,15 +1,29 @@
-"""Tests for PitchCraft 3.0 Lab switchable AI provider modes (zero live API calls)."""
+"""Tests for PitchCraft 3.0 Lab switchable AI provider modes & Live WebRTC routes (zero live API calls)."""
 
 import base64
+import json
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app import http_pool
+from app.api import live_webrtc
 from app.config import settings
-from app.database import init_db
+from app.database import AsyncSessionLocal, init_db
+from app.engines import llm_client
 from app.main import app
+from app.models.entities import Customer, SimulationSession
 from app.providers_modes import describe_provider_mode, list_provider_modes
 from app.voice import cloudflare_provider, gemini_provider
 from tests.auth_helpers import login_as_admin
+
+
+def _patch_all_http_clients(monkeypatch, factory):
+    """Ensure zero accidental outbound HTTP calls across all modules importing get_shared_http_client."""
+    monkeypatch.setattr(http_pool, "get_shared_http_client", factory)
+    monkeypatch.setattr(live_webrtc, "get_shared_http_client", factory)
+    monkeypatch.setattr(llm_client, "get_shared_http_client", factory)
+    monkeypatch.setattr(gemini_provider, "get_shared_http_client", factory)
+    monkeypatch.setattr(cloudflare_provider, "get_shared_http_client", factory)
 
 
 def test_provider_modes_describe_missing_and_configured(monkeypatch):
@@ -17,36 +31,73 @@ def test_provider_modes_describe_missing_and_configured(monkeypatch):
     monkeypatch.setattr(settings, "cloudflare_account_id", "")
     monkeypatch.setattr(settings, "cloudflare_api_token", "")
     monkeypatch.setattr(settings, "sarvam_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "llm_primary_provider", "sarvam")
+    monkeypatch.setattr(settings, "default_voice_strategy", "sarvam")
 
     modes = list_provider_modes()
     assert [m["id"] for m in modes] == [
-        "gemini_all",
-        "hybrid_cf_gemini",
+        "gemini_live_webrtc",
+        "gemini_duplex_webrtc",
         "gemini_sarvam_voice",
+        "hybrid_cf_gemini",
     ]
+    assert [m["option_number"] for m in modes] == ["A1", "A2", "B1", "B2"]
+    assert [m["transport"] for m in modes] == ["webrtc", "webrtc", "cascaded", "cascaded"]
+    assert "Route A" in modes[0]["route_group"]
+    assert modes[0]["route_group"] == modes[1]["route_group"]
+    assert "Route B" in modes[2]["route_group"]
+    assert modes[2]["route_group"] == modes[3]["route_group"]
+
     assert modes[0]["missing_keys"] == ["GEMINI_API_KEY"]
-    assert modes[1]["missing_keys"] == [
+    assert modes[1]["missing_keys"] == ["GEMINI_API_KEY"]
+    assert modes[2]["missing_keys"] == ["GEMINI_API_KEY", "SARVAM_API_KEY"]
+    assert modes[3]["missing_keys"] == [
         "GEMINI_API_KEY",
         "CLOUDFLARE_ACCOUNT_ID",
         "CLOUDFLARE_API_TOKEN",
     ]
-    assert modes[2]["missing_keys"] == ["GEMINI_API_KEY", "SARVAM_API_KEY"]
     assert all(not m["ready"] for m in modes)
 
-    monkeypatch.setattr(settings, "gemini_api_key", "g-test-key")
-    monkeypatch.setattr(settings, "cloudflare_account_id", "cf-acct")
-    monkeypatch.setattr(settings, "cloudflare_api_token", "cf-tok")
-    monkeypatch.setattr(settings, "sarvam_api_key", "srv-key")
+    # Backwards-compatible legacy/cascaded descriptors when unconfigured
+    unconf_gemini_all = describe_provider_mode("gemini_all")
+    assert unconf_gemini_all["id"] == "gemini_all"
+    assert unconf_gemini_all["transport"] == "cascaded"
+    assert unconf_gemini_all["ready"] is False
+    assert unconf_gemini_all["missing_keys"] == ["GEMINI_API_KEY"]
 
-    for mode_id in ("gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice"):
+    unconf_legacy = describe_provider_mode("legacy")
+    assert unconf_legacy["id"] == "legacy"
+    assert unconf_legacy["transport"] == "cascaded"
+    assert unconf_legacy["ready"] is False
+    assert "SARVAM_API_KEY" in unconf_legacy["missing_keys"]
+
+    monkeypatch.setattr(settings, "gemini_api_key", "g-test-secret-key")
+    monkeypatch.setattr(settings, "cloudflare_account_id", "cf-acct-id")
+    monkeypatch.setattr(settings, "cloudflare_api_token", "cf-test-secret-tok")
+    monkeypatch.setattr(settings, "sarvam_api_key", "srv-test-secret-key")
+
+    configured_modes = list_provider_modes()
+    assert all(m["ready"] is True for m in configured_modes)
+    assert all(m["missing_keys"] == [] for m in configured_modes)
+
+    for mode_id in (
+        "gemini_live_webrtc",
+        "gemini_duplex_webrtc",
+        "gemini_sarvam_voice",
+        "hybrid_cf_gemini",
+        "gemini_all",
+        "legacy",
+    ):
         info = describe_provider_mode(mode_id)
+        assert info["id"] == mode_id
         assert info["ready"] is True
         assert info["missing_keys"] == []
         # Never expose raw secret values in status metadata
-        serialized = str(info)
-        assert "g-test-key" not in serialized
-        assert "cf-tok" not in serialized
-        assert "srv-key" not in serialized
+        serialized = json.dumps(info)
+        assert "g-test-secret-key" not in serialized
+        assert "cf-test-secret-tok" not in serialized
+        assert "srv-test-secret-key" not in serialized
 
 
 @pytest.mark.asyncio
@@ -99,8 +150,7 @@ async def test_gemini_and_cloudflare_voice_providers_mocked(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "gem-key")
     monkeypatch.setattr(settings, "cloudflare_account_id", "acct-123")
     monkeypatch.setattr(settings, "cloudflare_api_token", "tok-456")
-    monkeypatch.setattr(gemini_provider, "get_shared_http_client", lambda: FakeClient())
-    monkeypatch.setattr(cloudflare_provider, "get_shared_http_client", lambda: FakeClient())
+    _patch_all_http_clients(monkeypatch, lambda: FakeClient())
 
     g_stt = await gemini_provider.GeminiSTTProvider().transcribe(b"abc", "turn.wav", "hinglish")
     assert g_stt.provider == "gemini_transcribe"
@@ -120,41 +170,327 @@ async def test_gemini_and_cloudflare_voice_providers_mocked(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_session_persists_and_exposes_all_three_provider_modes(monkeypatch):
+async def test_session_persists_all_four_modes_and_pins_webrtc_voice_without_turn0_tts(monkeypatch):
     await init_db()
-    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    class NoNetworkAllowedClient:
+        async def post(self, *args, **kwargs):
+            raise AssertionError("Unexpected outbound HTTP request during session creation / Turn 0!")
+
+    _patch_all_http_clients(monkeypatch, lambda: NoNetworkAllowedClient())
+    monkeypatch.setattr(settings, "gemini_api_key", "mock-gemini-key-offline")
     monkeypatch.setattr(settings, "cloudflare_account_id", "")
     monkeypatch.setattr(settings, "cloudflare_api_token", "")
     monkeypatch.setattr(settings, "sarvam_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         await login_as_admin(client)
         status_resp = await client.get("/api/system/status")
         assert status_resp.status_code == 200
         status_data = status_resp.json()
-        assert len(status_data["provider_modes"]) == 3
+        assert [m["id"] for m in status_data["provider_modes"]] == [
+            "gemini_live_webrtc",
+            "gemini_duplex_webrtc",
+            "gemini_sarvam_voice",
+            "hybrid_cf_gemini",
+        ]
 
         product = (await client.get("/api/products")).json()[0]
-        for mode_id in ("gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice"):
-            start = await client.post(
-                "/api/sessions",
-                json={
-                    "product_id": product["id"],
-                    "difficulty": "medium",
-                    "language_style": "hinglish",
-                    "provider_mode": mode_id,
-                    "voice_strategy": "silent_dev",
-                },
-            )
+        for mode_id in (
+            "gemini_live_webrtc",
+            "gemini_duplex_webrtc",
+            "gemini_sarvam_voice",
+            "hybrid_cf_gemini",
+        ):
+            req_payload: dict = {
+                "product_id": product["id"],
+                "difficulty": "medium",
+                "language_style": "hinglish",
+                "provider_mode": mode_id,
+            }
+            # Cascaded modes use silent_dev here to prevent Turn 0 TTS calls; WebRTC modes
+            # omit voice_strategy to prove Turn 0 skips external TTS naturally when GEMINI_API_KEY is set.
+            if mode_id in ("gemini_sarvam_voice", "hybrid_cf_gemini"):
+                req_payload["voice_strategy"] = "silent_dev"
+
+            start = await client.post("/api/sessions", json=req_payload)
             assert start.status_code == 200
             body = start.json()
             assert body["provider_mode"] == mode_id
             assert body["provider_mode_info"]["id"] == mode_id
 
+            if mode_id == "gemini_live_webrtc":
+                assert body["pinned_voice"]["provider"] == "gemini_live"
+                assert body["pinned_voice"]["voice_id"] == "Fola"
+                assert body["pinned_voice"]["voice_label"] == "Fola · Gemini Live WebRTC"
+                assert body["opening_turn"]["audio_base64"] is None
+                assert body["opening_turn"]["audio_mime_type"] == "audio/webrtc"
+                assert body["opening_turn"]["use_browser_speech_fallback"] is False
+
             sid = body["session_id"]
             fetched = await client.get(f"/api/sessions/{sid}")
             assert fetched.status_code == 200
-            assert fetched.json()["provider_mode"] == mode_id
-            assert fetched.json()["provider_mode_info"]["id"] == mode_id
+            fetched_body = fetched.json()
+            assert fetched_body["provider_mode"] == mode_id
+            assert fetched_body["provider_mode_info"]["id"] == mode_id
+            if mode_id == "gemini_live_webrtc":
+                assert fetched_body["pinned_voice"]["provider"] == "gemini_live"
+                assert fetched_body["pinned_voice"]["voice_label"] == "Fola · Gemini Live WebRTC"
 
             await client.delete(f"/api/sessions/{sid}")
+
+
+async def _load_hidden_budget_numbers(session_id: str) -> tuple[int, int]:
+    async with AsyncSessionLocal() as db:
+        sim = await db.get(SimulationSession, session_id)
+        assert sim is not None
+        cust = await db.get(Customer, sim.customer_id)
+        assert cust is not None
+        ws = cust.world_state_json
+        true_budget = int(round(float(ws["truth"]["true_budget"])))
+        hard_cap = int(round(float(ws["price"]["hard_budget_cap"])))
+        list_price = int(round(float(ws["price"]["product_selling_price"])))
+        assert true_budget != list_price
+        assert hard_cap != list_price
+        return true_budget, hard_cap
+
+
+@pytest.mark.asyncio
+async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
+    await init_db()
+    captured_calls: list[tuple[str, dict, dict]] = []
+
+    class FakeHttpResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+
+        def json(self):
+            return self._payload
+
+    class FakeInteractionsClient:
+        async def post(self, url, headers=None, json=None, timeout=None):
+            captured_calls.append((url, dict(headers or {}), dict(json or {})))
+            if url.endswith("/v1beta/interactions"):
+                return FakeHttpResp(200, {"id": f"inter_mock_{len(captured_calls)}"})
+            if "/auth_tokens" in url:
+                return FakeHttpResp(
+                    200,
+                    {
+                        "auth_token": f"auth_tokens/ephemeral_mock_{len(captured_calls)}",
+                        "expires_at": "2026-12-30T23:59:59Z",
+                    },
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    secret_key = "gem-super-secret-live-key-do-not-leak"
+    _patch_all_http_clients(monkeypatch, lambda: FakeInteractionsClient())
+    monkeypatch.setattr(settings, "gemini_api_key", secret_key)
+    monkeypatch.setattr(settings, "sarvam_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        products = (await client.get("/api/products")).json()
+        product = next((p for p in products if p["selling_price"] >= 10000), products[0])
+
+        # 1. Route A1: gemini_live_webrtc
+        start_a1 = await client.post(
+            "/api/sessions",
+            json={
+                "product_id": product["id"],
+                "difficulty": "medium",
+                "language_style": "hinglish",
+                "provider_mode": "gemini_live_webrtc",
+                "archetype_override": "quality_skeptic",
+            },
+        )
+        assert start_a1.status_code == 200
+        sid_a1 = start_a1.json()["session_id"]
+        assert len(captured_calls) == 0  # Zero network calls during Turn 0
+
+        true_budget, hard_cap = await _load_hidden_budget_numbers(sid_a1)
+
+        boot_a1 = await client.post(f"/api/sessions/{sid_a1}/live-webrtc/bootstrap")
+        assert boot_a1.status_code == 200
+        assert secret_key not in boot_a1.text
+        boot_a1_data = boot_a1.json()
+        assert boot_a1_data["model"] == "gemini-live-1"
+        assert boot_a1_data["is_duplex"] is False
+        assert boot_a1_data["voice"] == "Fola"
+        assert boot_a1_data["provider_mode"] == "gemini_live_webrtc"
+        assert boot_a1_data["auth_token"].startswith("auth_tokens/")
+
+        assert len(captured_calls) == 2
+        create_url, create_headers, create_json = captured_calls[0]
+        token_url, token_headers, _ = captured_calls[1]
+        assert create_url.endswith("/v1beta/interactions")
+        assert create_headers.get("x-goog-api-key") == secret_key
+        assert create_json["model"] == "gemini-live-1"
+        assert create_json["store"] is False
+        assert create_json["generation_config"]["thinking_level"] == "minimal"
+        tool_names = [t.get("name") for t in (create_json.get("tools") or [])]
+        assert "check_buyer_deal_state" in tool_names
+
+        sys_inst = create_json["system_instruction"]
+        for hidden_num in (true_budget, hard_cap):
+            assert str(hidden_num) not in sys_inst
+            assert f"{hidden_num:,}" not in sys_inst
+
+        assert token_url.endswith(f"/v1beta/interactions/{boot_a1_data['interaction_id']}/auth_tokens")
+        assert token_headers.get("x-goog-api-key") == secret_key
+
+        # 2. Route A2: gemini_duplex_webrtc
+        captured_calls.clear()
+        start_a2 = await client.post(
+            "/api/sessions",
+            json={
+                "product_id": product["id"],
+                "difficulty": "medium",
+                "language_style": "hinglish",
+                "provider_mode": "gemini_duplex_webrtc",
+                "archetype_override": "quality_skeptic",
+            },
+        )
+        assert start_a2.status_code == 200
+        sid_a2 = start_a2.json()["session_id"]
+
+        boot_a2 = await client.post(f"/api/sessions/{sid_a2}/live-webrtc/bootstrap")
+        assert boot_a2.status_code == 200
+        assert secret_key not in boot_a2.text
+        boot_a2_data = boot_a2.json()
+        assert boot_a2_data["model"] == "gemini-live-duplex-1"
+        assert boot_a2_data["language"] == "en-US"
+        assert boot_a2_data["is_duplex"] is True
+        assert boot_a2_data["provider_mode"] == "gemini_duplex_webrtc"
+        assert boot_a2_data["auth_token"].startswith("auth_tokens/")
+
+        assert len(captured_calls) == 2
+        _, _, duplex_json = captured_calls[0]
+        assert duplex_json["model"] == "gemini-live-duplex-1"
+        assert duplex_json["store"] is False
+        assert duplex_json["generation_config"]["thinking_level"] == "low"
+        assert duplex_json["generation_config"]["speech_config"][0]["language"] == "en-US"
+
+        await client.delete(f"/api/sessions/{sid_a1}")
+        await client.delete(f"/api/sessions/{sid_a2}")
+
+
+@pytest.mark.asyncio
+async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
+    await init_db()
+
+    class NoNetworkAllowedClient:
+        async def post(self, *args, **kwargs):
+            raise AssertionError("Unexpected outbound HTTP call in offline tool-call/sync-turn/debrief test!")
+
+    _patch_all_http_clients(monkeypatch, lambda: NoNetworkAllowedClient())
+    monkeypatch.setattr(settings, "gemini_api_key", "mock-gemini-key-offline")
+    monkeypatch.setattr(settings, "sarvam_api_key", "")
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    monkeypatch.setattr(settings, "cloudflare_account_id", "")
+    monkeypatch.setattr(settings, "cloudflare_api_token", "")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        products = (await client.get("/api/products")).json()
+        # Pick a product where quality_skeptic hard_budget_cap (1.35x) is distinct from ₹25,000
+        product = next((p for p in products if int(round(p["selling_price"] * 1.35)) != 25000), products[0])
+
+        start = await client.post(
+            "/api/sessions",
+            json={
+                "product_id": product["id"],
+                "difficulty": "medium",
+                "language_style": "hinglish",
+                "provider_mode": "gemini_live_webrtc",
+                "archetype_override": "quality_skeptic",
+            },
+        )
+        assert start.status_code == 200
+        sid = start.json()["session_id"]
+        true_budget, hard_cap = await _load_hidden_budget_numbers(sid)
+
+        # Clear gemini_api_key so background rubric + end debrief run via deterministic local fallback (0 HTTP calls)
+        monkeypatch.setattr(settings, "gemini_api_key", "")
+
+        # 1. Tool-call gate check on Turn 1: Close Gate must be locked and leak zero hidden ceilings
+        tool_resp = await client.post(
+            f"/api/sessions/{sid}/live-webrtc/tool-call",
+            json={
+                "call_id": "fc_turn1_close",
+                "name": "check_buyer_deal_state",
+                "arguments": {"rep_utterance": "Pay ₹25,000 and enroll right now!"},
+            },
+        )
+        assert tool_resp.status_code == 200
+        tool_body = tool_resp.json()
+        assert tool_body["call_id"] == "fc_turn1_close"
+        assert tool_body["name"] == "check_buyer_deal_state"
+        assert tool_body["result"]["can_agree_to_buy_now"] is False
+
+        serialized_tool = json.dumps(tool_body)
+        for hidden_num in (true_budget, hard_cap):
+            assert str(hidden_num) not in serialized_tool
+            assert f"{hidden_num:,}" not in serialized_tool
+
+        # 2. Sync trainee turn (Turn 1) + customer turn (Turn 2)
+        sync_rep = await client.post(
+            f"/api/sessions/{sid}/live-webrtc/sync-turn",
+            json={
+                "speaker": "trainee",
+                "transcript": "Namaste! Before talking numbers, what specific outcome matters most to you right now?",
+                "interrupted": False,
+                "latency_ms": 145,
+            },
+        )
+        assert sync_rep.status_code == 200
+        sync_rep_data = sync_rep.json()
+        assert sync_rep_data["turn_index"] == 1
+        assert sync_rep_data["speaker"] == "trainee"
+        assert sync_rep_data["provider_mode"] == "gemini_live_webrtc"
+        assert sync_rep_data["actual_providers"] == {
+            "brain": "gemini_live",
+            "stt": "webrtc_native",
+            "tts": "webrtc_native",
+        }
+
+        sync_cust = await client.post(
+            f"/api/sessions/{sid}/live-webrtc/sync-turn",
+            json={
+                "speaker": "customer",
+                "transcript": "Mujhe bas concrete proof aur regular mentor support ka assurance chahiye.",
+                "interrupted": False,
+                "latency_ms": 260,
+            },
+        )
+        assert sync_cust.status_code == 200
+        sync_cust_data = sync_cust.json()
+        assert sync_cust_data["turn_index"] == 2
+        assert sync_cust_data["speaker"] == "customer"
+        assert sync_cust_data["provider_mode"] == "gemini_live_webrtc"
+        assert sync_cust_data["actual_providers"] == {
+            "brain": "gemini_live",
+            "stt": "webrtc_native",
+            "tts": "webrtc_native",
+        }
+
+        # 3. Verify GET /api/sessions/{sid} persisted Turn 0, Turn 1, Turn 2
+        session_get = await client.get(f"/api/sessions/{sid}")
+        assert session_get.status_code == 200
+        turns = session_get.json()["turns"]
+        assert [t["turn_index"] for t in turns] == [0, 1, 2]
+        assert [t["speaker"] for t in turns] == ["customer", "trainee", "customer"]
+
+        # 4. Verify POST /api/sessions/{sid}/end builds a valid debrief with provider_mode == "gemini_live_webrtc"
+        end_resp = await client.post(f"/api/sessions/{sid}/end")
+        assert end_resp.status_code == 200
+        debrief = end_resp.json()
+        assert debrief["provider_mode"] == "gemini_live_webrtc"
+        assert debrief["provider_mode_info"]["id"] == "gemini_live_webrtc"
+        assert "behind_the_curtain" in debrief
+        assert "methodology_scorecard" in debrief
+
+        await client.delete(f"/api/sessions/{sid}")

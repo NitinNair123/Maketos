@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     gemini_delivery_model: str = "gemini-3.1-flash-lite"
     # Feature flag for optional CPU ONNX speech-student-v1 acoustic check (disabled pending large-scale v3 training)
     enable_speech_student_model: bool = False
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_live_model: str = "gemini-live-1"
+    gemini_duplex_model: str = "gemini-live-duplex-1"
     gemini_stt_model: str = "gemini-transcribe-1"
     gemini_tts_model: str = "gemini-3.8-flash-lite-tts"
     gemini_rubric_model: str = ""  # Optional lighter/faster model for async rubric judge; defaults to gemini_model

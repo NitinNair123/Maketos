@@ -79,7 +79,9 @@ from app.engines.speculator import speculator
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
+from app.api.live_webrtc import live_webrtc_router
 from app.providers_modes import (
+    ProviderModeKey,
     describe_provider_mode,
     get_llm_order,
     get_tts_strategy,
@@ -96,6 +98,7 @@ from app.voice.router import (
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 router.include_router(debrief_router)
+router.include_router(live_webrtc_router)
 logger = logging.getLogger(__name__)
 
 
@@ -158,8 +161,8 @@ class StartSessionRequest(BaseModel):
     language_style: LanguageKey = "hinglish"
     call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound"
     lead_info_level: Literal["minimal", "basic", "detailed"] = "basic"
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
-    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "gemini_live", "silent_dev"] | None = None
+    provider_mode: ProviderModeKey | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
     archetype_override: str | None = None
     custom_voice_id: str | None = Field(default=None, max_length=120)
@@ -167,15 +170,15 @@ class StartSessionRequest(BaseModel):
 
 class StartFollowUpRequest(BaseModel):
     days_elapsed: int = Field(default=3, ge=1, le=90)
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
-    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "gemini_live", "silent_dev"] | None = None
+    provider_mode: ProviderModeKey | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
 
 
 class StartBranchRequest(BaseModel):
     branch_from_turn_index: int = Field(ge=0)
-    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "silent_dev"] | None = None
-    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] | None = None
+    voice_strategy: Literal["auto", "sarvam", "elevenlabs", "gemini", "gemini_live", "silent_dev"] | None = None
+    provider_mode: ProviderModeKey | None = None
     tts_mode: Literal["quality", "fast"] = "fast"
 
 
@@ -1684,7 +1687,17 @@ async def end_session_and_build_debrief(
         existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
         existing = existing_res.scalar_one_or_none()
         if existing:
-            return existing.report_json
+            rep = dict(existing.report_json or {})
+            if "provider_mode" not in rep:
+                cust = await db.get(Customer, sim_session.customer_id)
+                mode = (
+                    str(cust.world_state_json.get("provider_mode") or "legacy")
+                    if cust and isinstance(cust.world_state_json, dict)
+                    else "legacy"
+                )
+                rep["provider_mode"] = mode
+                rep["provider_mode_info"] = describe_provider_mode(mode)
+            return rep
 
         customer = await db.get(Customer, sim_session.customer_id)
         if not customer:
@@ -1752,6 +1765,9 @@ async def end_session_and_build_debrief(
         if delivery and delivery.consent:
             report["delivery"] = {"status": "no_sample"}
 
+    report["provider_mode"] = world_state_snapshot.provider_mode
+    report["provider_mode_info"] = describe_provider_mode(world_state_snapshot.provider_mode)
+
     turn_count = distinct_turns(turns)
     # Phase C: Persist idempotently under session lock (re-check if another concurrent request finished first)
     async with _get_session_lock(session_id):
@@ -1762,7 +1778,11 @@ async def end_session_and_build_debrief(
         existing_res = await db.execute(select(CoachingDebrief).where(CoachingDebrief.session_id == session_id))
         existing = existing_res.scalar_one_or_none()
         if existing:
-            return existing.report_json
+            rep = dict(existing.report_json or {})
+            if "provider_mode" not in rep:
+                rep["provider_mode"] = world_state_snapshot.provider_mode
+                rep["provider_mode_info"] = describe_provider_mode(world_state_snapshot.provider_mode)
+            return rep
         if debrief_providers and debrief_providers[0] != "local_rule_fallback":
             await log_credit_usage(db, debrief_providers[0], "debrief_turns", 1, session_id, user_id=current_user.id)
         report["reward"] = award(profile, sim_session, turn_count, report)

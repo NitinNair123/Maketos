@@ -484,6 +484,14 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
             gender=gender,  # type: ignore[arg-type]
             language_code=lang_spec.bcp47,
         )
+    if strategy == "gemini_live" and has_gemini:
+        return PinnedVoiceProfile(
+            provider="gemini_live",
+            voice_id="Fola",
+            voice_label="Fola · Gemini Live WebRTC",
+            gender=gender,  # type: ignore[arg-type]
+            language_code=lang_spec.bcp47,
+        )
     if strategy == "gemini" and has_gemini:
         return _pick_gemini()
     if strategy == "sarvam" and has_sarvam:

@@ -280,6 +280,8 @@ export interface AuthUser {
 }
 
 export type ProviderModeKey =
+  | "gemini_live_webrtc"
+  | "gemini_duplex_webrtc"
   | "gemini_all"
   | "hybrid_cf_gemini"
   | "gemini_sarvam_voice"
@@ -294,10 +296,13 @@ export interface ProviderComponentStatus {
 export interface ProviderModeInfo {
   id: ProviderModeKey;
   option_number: string;
+  route_group?: string;
   badge: string;
   label: string;
   tagline: string;
-  accent: "sky" | "emerald" | "amber" | "slate" | string;
+  accent: "sky" | "violet" | "emerald" | "amber" | "slate" | string;
+  transport?: "webrtc" | "cascaded";
+  live_model?: string | null;
   ready: boolean;
   missing_keys: string[];
   components: {
@@ -759,6 +764,75 @@ export async function finalizeGuidedProduct(payload: {
 const inFlightEndRequests = new Map<string, Promise<void>>();
 const inFlightDebriefRequests = new Map<string, Promise<unknown>>();
 const inFlightSessionRequests = new Map<string, Promise<SessionStateResponse>>();
+
+export interface LiveWebRTCBootstrapResponse {
+  interaction_id: string;
+  auth_token: string;
+  expires_at?: string | null;
+  model: string;
+  voice: string;
+  language: string;
+  is_duplex: boolean;
+  provider_mode: ProviderModeKey;
+}
+
+export interface LiveWebRTCSyncResponse {
+  turn_index: number;
+  speaker: "trainee" | "customer";
+  transcript: string;
+  live_mood_indicator: string;
+  coach_whisper: string;
+  doc_verification_status?: "confirmed" | "mismatch" | "referenced" | null;
+  doc_verification_detail?: DocVerificationDetail | null;
+  call_ended: boolean;
+  outcome: string;
+  provider_mode: ProviderModeKey;
+  actual_providers: ActualProviders;
+}
+
+export async function bootstrapLiveWebRTC(
+  sessionId: string,
+  modeOverride?: "gemini_live_webrtc" | "gemini_duplex_webrtc"
+): Promise<LiveWebRTCBootstrapResponse> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/live-webrtc/bootstrap`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(modeOverride ? { mode_override: modeOverride } : {}),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to bootstrap Gemini Live WebRTC session");
+  return res.json();
+}
+
+export async function executeLiveWebRTCToolCall(
+  sessionId: string,
+  payload: { call_id: string; name: string; arguments: Record<string, unknown> }
+): Promise<{ call_id: string; name: string; result: Record<string, unknown> }> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/live-webrtc/tool-call`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to evaluate buyer deal state");
+  return res.json();
+}
+
+export async function syncLiveWebRTCTurn(
+  sessionId: string,
+  payload: {
+    speaker: "trainee" | "customer";
+    transcript: string;
+    interrupted?: boolean;
+    latency_ms?: number;
+  }
+): Promise<LiveWebRTCSyncResponse> {
+  const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/live-webrtc/sync-turn`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) await throwApiError(res, "Failed to sync WebRTC turn");
+  return res.json();
+}
 
 export async function fetchSessionState(sessionId: string): Promise<SessionStateResponse> {
   const existing = inFlightSessionRequests.get(sessionId);

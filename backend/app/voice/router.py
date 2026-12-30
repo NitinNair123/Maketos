@@ -186,6 +186,17 @@ async def synthesize_pinned_customer_voice(
     if silent_dev_override or pinned_voice.provider == "browser_fallback":
         return await browser_tts_provider.synthesize(text, pinned_voice.voice_id, pinned_voice.language_code, emotion)
 
+    if pinned_voice.provider == "gemini_live":
+        return TTSResult(
+            audio_base64=None,
+            mime_type="audio/webrtc",
+            provider="gemini_live_webrtc",
+            voice_id=pinned_voice.voice_id or "Fola",
+            characters_billed=0,
+            latency_ms=0,
+            use_browser_speech_fallback=False,
+        )
+
     if user_id and user_tts_char_limit is not None:
         if precomputed_user_tts_chars is not None:
             used_by_user = precomputed_user_tts_chars

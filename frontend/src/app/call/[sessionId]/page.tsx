@@ -9,6 +9,10 @@ import { deliveryWav, keepTurn } from "@/lib/delivery";
 import { downsampleTo16k, encodeWav16BitMono } from "@/lib/audio-recorder";
 import { endPauseMs, shouldCutIn } from "@/lib/turn-taking";
 import { ProviderModeBadge } from "@/components/ProviderModeBadge";
+import {
+  GeminiLiveWebRTCClient,
+  type WebRTCConnectionStatus,
+} from "@/lib/gemini-live-webrtc";
 import { useRouter } from "next/navigation";
 import {
   API_BASE,
@@ -18,6 +22,7 @@ import {
   LeadCard,
   PinnedVoice,
   ProviderModeInfo,
+  ProviderModeKey,
   RelationshipMemoryEntry,
   SessionDocumentItem,
   SessionTurnRecord,
@@ -64,6 +69,9 @@ interface BootPayload {
   session_id: string;
   lead_card: LeadCard;
   pinned_voice: PinnedVoice;
+  provider_mode?: ProviderModeKey;
+  provider_mode_info?: ProviderModeInfo;
+  coach_whisper?: string;
   product: {
     name: string;
     selling_price: number;
@@ -241,6 +249,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
   const [providerModeInfo, setProviderModeInfo] = useState<ProviderModeInfo | null>(null);
   const [actualProviders, setActualProviders] = useState<ActualProviders | null>(null);
+  const [webrtcStatus, setWebrtcStatus] = useState<WebRTCConnectionStatus | null>(null);
+  const [webrtcMuted, setWebrtcMuted] = useState<boolean>(false);
+  const [webrtcFallbackToCascaded, setWebrtcFallbackToCascaded] = useState<boolean>(false);
+  const [webrtcErrorNote, setWebrtcErrorNote] = useState<string | null>(null);
+  const [webrtcCustomerInterim, setWebrtcCustomerInterim] = useState<string>("");
+  const webrtcClientRef = useRef<GeminiLiveWebRTCClient | null>(null);
+  const webrtcMutedRef = useRef<boolean>(false);
+  const coworkPrevWebrtcMutedRef = useRef<boolean | null>(null);
+  const isWebRTCActive = Boolean(
+    providerModeInfo?.transport === "webrtc" && !webrtcFallbackToCascaded
+  );
   const [showSidebarMobile, setShowSidebarMobile] = useState<boolean>(false);
   const [showCalcDrawer, setShowCalcDrawer] = useState<boolean>(false);
   const [sharedDocs, setSharedDocs] = useState<SessionDocumentItem[]>([]);
@@ -294,9 +313,20 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     [sessionId, coworkRecipientEmail]
   );
 
+  const restoreWebrtcAfterCowork = useCallback(() => {
+    if (coworkPrevWebrtcMutedRef.current !== null && webrtcClientRef.current) {
+      const prevMuted = coworkPrevWebrtcMutedRef.current;
+      coworkPrevWebrtcMutedRef.current = null;
+      if (!prevMuted && !webrtcMutedRef.current) {
+        webrtcClientRef.current.setMuted(false);
+      }
+    }
+  }, []);
+
   const stopCoworkListening = useCallback(() => {
     coworkListeningRef.current = false;
     setCoworkListening(false);
+    restoreWebrtcAfterCowork();
     if (coworkSpeechRef.current) {
       try {
         coworkSpeechRef.current.stop();
@@ -332,6 +362,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     setIsAiSpeaking(false);
     setCoworkError(null);
     setCoworkToast(null);
+    if (isWebRTCActive && webrtcClientRef.current) {
+      coworkPrevWebrtcMutedRef.current = webrtcClientRef.current.isMuted();
+      if (!coworkPrevWebrtcMutedRef.current) {
+        webrtcClientRef.current.setMuted(true);
+      }
+    }
     coworkListeningRef.current = true;
     setCoworkListening(true);
 
@@ -347,6 +383,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           coworkListeningRef.current = false;
           setCoworkListening(false);
           coworkSpeechRef.current = null;
+          restoreWebrtcAfterCowork();
           if (spoken) {
             void submitCoworkVoiceResult({ transcript: spoken });
           } else {
@@ -357,6 +394,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           coworkListeningRef.current = false;
           setCoworkListening(false);
           coworkSpeechRef.current = null;
+          restoreWebrtcAfterCowork();
           setCoworkError(msg);
         }
       );
@@ -367,6 +405,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!coworkListeningRef.current) {
         stream.getTracks().forEach((t) => t.stop());
+        restoreWebrtcAfterCowork();
         return;
       }
       coworkStreamRef.current = stream;
@@ -387,6 +426,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         }
         coworkListeningRef.current = false;
         setCoworkListening(false);
+        restoreWebrtcAfterCowork();
         if (blob.size > 500) {
           void submitCoworkVoiceResult({ audioBlob: blob });
         } else {
@@ -397,11 +437,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     } catch (err) {
       coworkListeningRef.current = false;
       setCoworkListening(false);
+      restoreWebrtcAfterCowork();
       setCoworkError(err instanceof Error ? err.message : "Microphone access denied for Cowork.");
     }
   }, [
     coworkSending,
     callEnded,
+    isWebRTCActive,
+    restoreWebrtcAfterCowork,
     stopCoworkListening,
     sttCaptureMode,
     pinnedVoice?.language_code,
@@ -552,6 +595,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setLeadCard(boot.lead_card);
       setPinnedVoice(boot.pinned_voice);
       setProductInfo(boot.product);
+      if (boot.provider_mode_info) {
+        setProviderModeInfo(boot.provider_mode_info);
+      }
+      if (boot.coach_whisper) {
+        setCoachWhisper(boot.coach_whisper);
+      }
       setIsPracticeBranch(Boolean(boot.is_practice_branch));
       setChallengeTip(boot.challenge_tip ?? null);
       setParentSessionId(boot.parent_session_id ?? null);
@@ -567,6 +616,39 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setLiveMood(boot.live_mood_indicator);
       }
 
+      fetchSessionDocuments(sessionId)
+        .then((docs) => {
+          if (!cancelled) setSharedDocs(docs);
+        })
+        .catch(() => {});
+      fetchCoworkActions(sessionId)
+        .then((res) => {
+          if (!cancelled) setCoworkActions(res.actions || []);
+        })
+        .catch(() => {});
+      fetchCoworkVaultDocs()
+        .then((res) => {
+          if (!cancelled) setVaultDocs(res.docs || []);
+        })
+        .catch(() => {});
+
+      const finishBootLoading = () => {
+        if (boot.provider_mode_info) {
+          setLoadingSession(false);
+        } else {
+          fetchSessionState(sessionId)
+            .then((data) => {
+              if (!cancelled && data.provider_mode_info) {
+                setProviderModeInfo(data.provider_mode_info);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (!cancelled) setLoadingSession(false);
+            });
+        }
+      };
+
       if (boot.opening_turn) {
         setTurns([boot.opening_turn]);
         if (
@@ -575,7 +657,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         ) {
           setSilentDevVoice(true);
         }
-        setLoadingSession(false);
+        finishBootLoading();
         const opening = boot.opening_turn;
         const shouldRing = !boot.is_practice_branch && boot.call_type === "cold_call";
         if (shouldRing) {
@@ -612,7 +694,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           setSilentDevVoice(true);
         }
         setIsRinging(false);
-        setLoadingSession(false);
+        finishBootLoading();
       }
       return () => {
         cancelled = true;
@@ -712,7 +794,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [turns, liveDraft, processingTurn]);
+  }, [turns, liveDraft, webrtcCustomerInterim, processingTurn]);
 
   const submitTurnToBackend = useCallback(
     async (opts: {
@@ -1402,6 +1484,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       !processingTurn &&
       !isRecording &&
       !isAiSpeaking &&
+      !(isWebRTCActive && (webrtcStatus === "connecting" || Boolean(webrtcCustomerInterim) || Boolean(liveDraft))) &&
       !(autoListenActive && duplexStatus === "Hearing you") &&
       lastTurn !== null &&
       lastTurn.speaker === "customer" &&
@@ -1432,14 +1515,19 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     isAiSpeaking,
     isRecording,
     isRinging,
+    isWebRTCActive,
     leadCard?.preferred_language,
+    liveDraft,
     loadingSession,
     pinnedVoice?.language_code,
     processingTurn,
     turns,
+    webrtcCustomerInterim,
+    webrtcStatus,
   ]);
 
   const startMicCapture = useCallback(async () => {
+    if (isWebRTCActive) return;
     if (autoListenActiveRef.current && sttCaptureMode === "server_audio") return;
     const canInterrupt = playerRef.current.isPlaying() || streamingReplyActive;
     if (isRecordingRef.current || callEnded || loadingSession) return;
@@ -1685,6 +1773,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   }, [
     callEnded,
     interruptCustomerNow,
+    isWebRTCActive,
     leadCard?.preferred_language,
     loadingSession,
     micMode,
@@ -1725,7 +1814,89 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     duplexActions.current = { submitTurnToBackend, allowCustomerInterrupts, liveMood };
   }, [submitTurnToBackend, allowCustomerInterrupts, liveMood]);
 
+  // Native Gemini Live 1 & Duplex 1 Browser WebRTC lifecycle
+  useEffect(() => {
+    if (!isWebRTCActive || loadingSession || callEnded || endingCall) {
+      return;
+    }
+
+    const modeOverride =
+      providerModeInfo?.id === "gemini_duplex_webrtc"
+        ? "gemini_duplex_webrtc"
+        : "gemini_live_webrtc";
+
+    const client = new GeminiLiveWebRTCClient(
+      sessionId,
+      {
+        onStatus: (st) => {
+          setWebrtcStatus(st);
+        },
+        onAiSpeakingChange: (speaking) => {
+          setIsAiSpeaking(speaking);
+        },
+        onInterimTranscript: (speaker, text) => {
+          if (speaker === "trainee") {
+            setLiveDraft(text);
+          } else {
+            setWebrtcCustomerInterim(text);
+          }
+        },
+        onFinalizedTurn: (synced) => {
+          if (synced.speaker === "trainee") {
+            setLiveDraft("");
+          } else {
+            setWebrtcCustomerInterim("");
+          }
+          setTurns((prev) => {
+            const syncedTurn: TurnItem = {
+              turn_index: synced.turn_index,
+              speaker: synced.speaker,
+              transcript: synced.transcript,
+              doc_verification_status: synced.doc_verification_status ?? null,
+              doc_verification_detail: synced.doc_verification_detail ?? null,
+            };
+            const existingIdx = prev.findIndex((t) => t.turn_index === synced.turn_index);
+            if (existingIdx !== -1) {
+              return prev.map((t, idx) => (idx === existingIdx ? { ...t, ...syncedTurn } : t));
+            }
+            return [...prev, syncedTurn];
+          });
+          setLiveMood(synced.live_mood_indicator);
+          setCoachWhisper(synced.coach_whisper);
+          setActualProviders(synced.actual_providers);
+          if (synced.doc_verification_status) {
+            setLastDocStatus(synced.doc_verification_status);
+            setLastDocDetail(synced.doc_verification_detail ?? null);
+          }
+          if (synced.call_ended) {
+            setCallEnded(true);
+            setCallOutcome(synced.outcome);
+          }
+        },
+        onQuotaOrError: (msg) => {
+          setWebrtcErrorNote(msg);
+        },
+      },
+      modeOverride
+    );
+
+    if (webrtcMutedRef.current) {
+      client.setMuted(true);
+    }
+    webrtcClientRef.current = client;
+    void client.start();
+
+    return () => {
+      if (webrtcClientRef.current === client) {
+        webrtcClientRef.current = null;
+      }
+      setWebrtcCustomerInterim("");
+      void client.close();
+    };
+  }, [isWebRTCActive, loadingSession, callEnded, endingCall, sessionId, providerModeInfo?.id]);
+
   const toggleAuto = () => {
+    if (isWebRTCActive) return;
     const enabled = !autoListenActiveRef.current;
     if (enabled) setDuplexStatus("Starting");
     autoListenActiveRef.current = enabled;
@@ -1734,8 +1905,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   };
 
   useEffect(() => {
-    if (endingCall || !autoListenActive || sttCaptureMode !== "server_audio" || micMode !== "auto" ||
-        callEnded || loadingSession || coworkListening || isRecording) return;
+    if (isWebRTCActive || loadingSession || endingCall || !autoListenActive || sttCaptureMode !== "server_audio" || micMode !== "auto" ||
+        callEnded || coworkListening || isRecording) return;
     const controller = new AbortController();
     const { signal } = controller;
     const player = playerRef.current;
@@ -1843,11 +2014,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     };
     void start().catch(failed);
     return stop;
-  }, [endingCall, autoListenActive, sttCaptureMode, micMode, callEnded, loadingSession, coworkListening, isRecording, sessionId, stopVoicePlayback]);
+  }, [isWebRTCActive, endingCall, autoListenActive, sttCaptureMode, micMode, callEnded, loadingSession, coworkListening, isRecording, sessionId, stopVoicePlayback]);
 
   // Browser recognition owns its microphone and cannot guarantee echo cancellation.
   useEffect(() => {
-    if (sttCaptureMode !== "browser_free" || !autoListenActive || micMode !== "auto" || callEnded || loadingSession) return;
+    if (isWebRTCActive || loadingSession || sttCaptureMode !== "browser_free" || !autoListenActive || micMode !== "auto" || callEnded) return;
     if (processingTurn || isAiSpeaking || isRecording) return;
     const timer = window.setTimeout(() => {
       if (autoListenActiveRef.current && !isRecordingRef.current && !processingTurnRef.current && !playerRef.current.isPlaying()) {
@@ -1855,7 +2026,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [sttCaptureMode, autoListenActive, callEnded, isAiSpeaking, isRecording, loadingSession, micMode, processingTurn, startMicCapture]);
+  }, [isWebRTCActive, sttCaptureMode, autoListenActive, callEnded, isAiSpeaking, isRecording, loadingSession, micMode, processingTurn, startMicCapture]);
 
   // Hold Spacebar for Push-to-Talk + safe cleanup on window blur / Escape for mobile drawer
   useEffect(() => {
@@ -1878,6 +2049,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         setShowSidebarMobile(false);
         return;
       }
+      if (isWebRTCActive) return;
       if (e.code !== "Space" || e.repeat) return;
       if (isInteractiveEl(e.target)) return;
       if (micMode === "ptt") {
@@ -1886,6 +2058,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isWebRTCActive) return;
       if (e.code !== "Space") return;
       if (isInteractiveEl(e.target) && !isRecordingRef.current) return;
       if (micMode === "ptt") {
@@ -1894,7 +2067,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       }
     };
     const onBlur = () => {
-      if (micMode === "ptt" && isRecordingRef.current) {
+      if (!isWebRTCActive && micMode === "ptt" && isRecordingRef.current) {
         stopMicCapture();
       }
     };
@@ -1907,15 +2080,29 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [micMode, showSidebarMobile, startMicCapture, stopMicCapture]);
+  }, [isWebRTCActive, micMode, showSidebarMobile, startMicCapture, stopMicCapture]);
 
   async function handleQuickMove(promptText: string) {
+    const trimmed = promptText.trim();
     const canInterrupt = playerRef.current.isPlaying() || streamingReplyActive;
-    if (!promptText.trim() || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
+    if (!trimmed || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
     interruptCustomerNow();
     setInterruptedBanner(false);
+    if (
+      isWebRTCActive &&
+      providerModeInfo?.id === "gemini_live_webrtc" &&
+      webrtcClientRef.current &&
+      !COWORK_WAKE_RE.test(trimmed)
+    ) {
+      try {
+        const sent = await webrtcClientRef.current.sendImmediateText(trimmed);
+        if (sent) return;
+      } catch {
+        // Fall back cleanly to submitTurnToBackend
+      }
+    }
     // Quick-move clicks stop local audio cleanly without stacking phantom voice-barge-in penalties
-    await submitTurnToBackend({ transcript: promptText, interrupted: false });
+    await submitTurnToBackend({ transcript: trimmed, interrupted: false });
   }
 
   async function handleTextSubmit(e: React.FormEvent) {
@@ -1926,6 +2113,19 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     interruptCustomerNow();
     setInterruptedBanner(false);
     setTextInput("");
+    if (
+      isWebRTCActive &&
+      providerModeInfo?.id === "gemini_live_webrtc" &&
+      webrtcClientRef.current &&
+      !COWORK_WAKE_RE.test(trimmed)
+    ) {
+      try {
+        const sent = await webrtcClientRef.current.sendImmediateText(trimmed);
+        if (sent) return;
+      } catch {
+        // Fall back cleanly to submitTurnToBackend
+      }
+    }
     // Typed turns stop local audio cleanly without stacking phantom voice-barge-in penalties
     const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: false });
     if (!ok) {
@@ -1946,6 +2146,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     stopMicCapture(true);
     stopVoicePlayback();
     try {
+      const liveClient = webrtcClientRef.current;
+      webrtcClientRef.current = null;
+      await liveClient?.close();
       // Let an in-flight turn commit before the debrief reads the transcript.
       const deadline = Date.now() + 12000;
       while (processingTurnRef.current && Date.now() < deadline) {
@@ -2095,10 +2298,50 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         <ProviderModeBadge
           modeInfo={providerModeInfo}
           actualProviders={actualProviders}
-          isFallback={llmFallbackActive}
+          webrtcStatus={isWebRTCActive ? webrtcStatus : null}
+          isFallback={llmFallbackActive || webrtcFallbackToCascaded}
           variant="strip"
         />
       </div>
+
+      {webrtcErrorNote && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="shrink-0 border-b border-amber-400/35 bg-amber-500/14 px-3 py-2 text-xs text-amber-100 sm:px-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-300" />
+              <span className="font-medium">{webrtcErrorNote}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void webrtcClientRef.current?.close();
+                  webrtcClientRef.current = null;
+                  setWebrtcStatus(null);
+                  setWebrtcCustomerInterim("");
+                  setWebrtcFallbackToCascaded(true);
+                  setWebrtcErrorNote(null);
+                }}
+                className="rounded-xl border border-amber-300/50 bg-amber-400/20 px-3 py-1 text-[11px] font-semibold text-amber-50 transition hover:bg-amber-400/35"
+              >
+                Switch Call to Route B (Cascaded)
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss WebRTC warning"
+                onClick={() => setWebrtcErrorNote(null)}
+                className="px-1 text-amber-200 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -2164,12 +2407,18 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   ? `Call Ended · ${callOutcome.replace(/_/g, " ")}`
                   : isAiSpeaking
                   ? `${firstName} is speaking...`
+                  : isWebRTCActive && webrtcStatus === "connecting"
+                  ? "Connecting WebRTC..."
+                  : isWebRTCActive && webrtcMuted
+                  ? "WebRTC Mic Muted"
                   : processingTurn
                   ? "Thinking..."
                   : isRecording
                   ? "Listening to you..."
                   : deadAirPromptVisible
                   ? "Prospect waiting on the line..."
+                  : isWebRTCActive
+                  ? "WebRTC Live · Speak anytime"
                   : "On the line"}
               </p>
               <span
@@ -2216,6 +2465,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   {liveDraft
                     ? "You (Speaking)"
+                    : webrtcCustomerInterim
+                    ? firstName
                     : turns.length > 0
                     ? turns[turns.length - 1].speaker === "customer"
                       ? firstName
@@ -2225,6 +2476,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-zinc-200">
                   {liveDraft
                     ? liveDraft
+                    : webrtcCustomerInterim
+                    ? webrtcCustomerInterim
                     : isRinging
                     ? `Dialing ${firstName}... waiting for pickup.`
                     : turns.length > 0
@@ -2261,13 +2514,32 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   <span>{lineAudioEnabled ? "Line: ON" : "Line: OFF"}</span>
                 </button>
 
-                {/* Speak / Stop / Interrupt */}
+                {/* Speak / Stop / Interrupt / WebRTC Mute */}
                 <button
                   type="button"
-                  disabled={callEnded || loadingSession || isRinging || coworkListening || (!autoListenActive && processingTurn && !canInterruptNow)}
-                  onClick={micMode === "auto" ? toggleAuto : () => (isRecording ? stopMicCapture() : void startMicCapture())}
+                  disabled={
+                    isWebRTCActive
+                      ? callEnded || loadingSession || endingCall
+                      : callEnded || loadingSession || isRinging || coworkListening || (!autoListenActive && processingTurn && !canInterruptNow)
+                  }
+                  onClick={
+                    isWebRTCActive
+                      ? () => {
+                          const next = !webrtcMuted;
+                          webrtcMutedRef.current = next;
+                          setWebrtcMuted(next);
+                          webrtcClientRef.current?.setMuted(next);
+                        }
+                      : micMode === "auto"
+                      ? toggleAuto
+                      : () => (isRecording ? stopMicCapture() : void startMicCapture())
+                  }
                   className={`flex flex-col items-center gap-1.5 rounded-2xl border py-3 font-semibold transition disabled:opacity-40 ${
-                    isRecording
+                    isWebRTCActive
+                      ? webrtcMuted
+                        ? "border-amber-400/70 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30"
+                        : "border-emerald-400/65 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                      : isRecording
                       ? "border-rose-400/70 bg-rose-500 text-white shadow-[0_0_24px_rgba(244,63,94,0.4)]"
                       : canInterruptNow
                       ? "border-amber-400/70 bg-amber-500 text-zinc-950"
@@ -2277,8 +2549,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
                     <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                    {isWebRTCActive && webrtcMuted && <line x1="2" y1="2" x2="22" y2="22" />}
                   </svg>
-                  <span>{micMode === "auto" ? (autoListenActive ? "Stop Auto" : "Start Auto") : isRecording ? "Send" : canInterruptNow ? "Interrupt" : "Speak"}</span>
+                  <span>
+                    {isWebRTCActive
+                      ? webrtcMuted
+                        ? "Unmute Mic"
+                        : "Mute Mic"
+                      : micMode === "auto"
+                      ? autoListenActive
+                        ? "Stop Auto"
+                        : "Start Auto"
+                      : isRecording
+                      ? "Send"
+                      : canInterruptNow
+                      ? "Interrupt"
+                      : "Speak"}
+                  </span>
                 </button>
 
                 {/* Wake Cowork Voice Button */}
@@ -2484,7 +2771,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   })}
                 </div>
               )}
-              {isAiSpeaking && (
+              {!isWebRTCActive && isAiSpeaking && (
                 <button
                   type="button"
                   onClick={stopVoicePlayback}
@@ -2681,6 +2968,23 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               })
             )}
 
+            {webrtcCustomerInterim &&
+              (turns.length === 0 ||
+                turns[turns.length - 1].speaker !== "customer" ||
+                turns[turns.length - 1].transcript !== webrtcCustomerInterim) && (
+                <div className="animate-message-in flex flex-col items-start">
+                  <div className="surface-card max-w-[85%] rounded-2xl rounded-bl-md px-4 py-3 text-sm leading-relaxed text-slate-100 sm:max-w-[78%]">
+                    <p className="whitespace-pre-wrap break-words">
+                      {webrtcCustomerInterim}
+                      <span className="ml-1 inline-block h-3.5 w-0.5 animate-pulse bg-sky-300 align-middle" />
+                    </p>
+                  </div>
+                  <div className="mt-1.5 px-1 text-[11px] text-zinc-400">
+                    <span>{firstName} · Live WebRTC...</span>
+                  </div>
+                </div>
+              )}
+
             {liveDraft && (
               <div className="animate-message-in flex flex-col items-end">
                 <div className="max-w-[85%] rounded-2xl rounded-br-md border border-sky-300/35 bg-sky-400/10 px-4 py-2.5 text-sm italic text-sky-100 sm:max-w-[78%]">
@@ -2727,6 +3031,53 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               )}
               {/* Primary Voice Controls Row */}
               <div className="voice-controls flex items-center justify-center gap-2 sm:gap-3">
+                {isWebRTCActive ? (
+                  <>
+                    <div className="hidden shrink-0 items-center gap-1.5 rounded-xl border border-sky-300/25 bg-[#071f3b]/70 px-3 py-2 text-[11px] font-medium text-sky-100 sm:flex">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          webrtcStatus === "live"
+                            ? "bg-emerald-400"
+                            : webrtcStatus === "connecting"
+                            ? "animate-pulse bg-sky-300"
+                            : webrtcStatus === "muted"
+                            ? "bg-amber-300"
+                            : "bg-rose-400"
+                        }`}
+                      />
+                      <span>
+                        {providerModeInfo?.id === "gemini_duplex_webrtc"
+                          ? "Duplex 1 · Overlapping"
+                          : "Live 1 · Barge-In"}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-pressed={webrtcMuted}
+                      disabled={callEnded || loadingSession || endingCall}
+                      onClick={() => {
+                        const next = !webrtcMuted;
+                        webrtcMutedRef.current = next;
+                        setWebrtcMuted(next);
+                        webrtcClientRef.current?.setMuted(next);
+                      }}
+                      className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
+                        webrtcMuted
+                          ? "border border-amber-400/60 bg-amber-500/20 text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.28)] hover:bg-amber-500/30"
+                          : "bg-emerald-500 text-zinc-950 shadow-[0_8px_24px_-6px_rgba(16,185,129,0.55)] hover:bg-emerald-400"
+                      }`}
+                    >
+                      <svg className="h-4.5 w-4.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                        <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                        {webrtcMuted && <line x1="2" y1="2" x2="22" y2="22" />}
+                      </svg>
+                      <span>{webrtcMuted ? "Unmute Mic" : "Mute Mic"}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
                 {/* Mode Toggle Pill (visible on mobile + desktop: Hold | Tap | Auto) */}
                 <div
                   role="group"
@@ -2914,6 +3265,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     )}
                   </button>
                 )}
+                  </>
+                )}
 
                 <button
                   type="button"
@@ -3005,13 +3358,19 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </div>
               )}
 
-              {micMode === "auto" && (
+              {isWebRTCActive ? (
+                <p className="text-center text-[11px] text-sky-300/85">
+                  {providerModeInfo?.id === "gemini_duplex_webrtc"
+                    ? "Gemini Duplex 1 WebRTC · Natural overlapping speech & backchannels active. Headphones recommended."
+                    : "Gemini Live 1 WebRTC · Native speech-to-speech with instant barge-in. Headphones recommended."}
+                </p>
+              ) : micMode === "auto" ? (
                 <p className="text-center text-[11px] text-sky-300/80">
                   {sttCaptureMode === "server_audio"
                     ? "Full duplex · Mic stays on during replies. Speech uses server STT credits. Headphones recommended."
                     : "Browser speech · Wait for the buyer to finish. Choose server audio for full duplex."}
                 </p>
-              )}
+              ) : null}
 
               {/* Quick Sales Moves Bar */}
               {!callEnded && (() => {

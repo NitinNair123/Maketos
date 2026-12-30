@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 class PinnedVoiceProfile(BaseModel):
     """Assigned ONCE per customer at creation so their voice never shifts mid-call or in follow-ups."""
 
-    provider: Literal["sarvam", "elevenlabs", "gemini", "browser_fallback"]
+    provider: Literal["sarvam", "elevenlabs", "gemini", "gemini_live", "browser_fallback"]
     voice_id: str
     voice_label: str
     gender: Literal["male", "female"]
@@ -191,7 +191,14 @@ class CustomerWorldState(BaseModel):
     authority: DecisionAuthorityProfile
     psych: DynamicPsychologicalState
     coaching_flags: list[str] = Field(default_factory=list)
-    provider_mode: Literal["gemini_all", "hybrid_cf_gemini", "gemini_sarvam_voice", "legacy"] = "legacy"
+    provider_mode: Literal[
+        "gemini_live_webrtc",
+        "gemini_duplex_webrtc",
+        "gemini_all",
+        "hybrid_cf_gemini",
+        "gemini_sarvam_voice",
+        "legacy",
+    ] = "legacy"
 
 
 class SanitizedSpeakerPromptState(BaseModel):

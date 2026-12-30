@@ -1,14 +1,15 @@
-"""Switchable AI Provider Modes for PitchCraft 3.0 Lab.
+"""Switchable AI Provider Routes (Route A: Native WebRTC Live/Duplex + Route B: Fastest Cheapest) for PitchCraft 3.0 Lab.
 
-Supports side-by-side testing of all 3 free-tier / hybrid stacks while
-exposing clear, non-secret status metadata so the active mode is always
-unmistakable in Studio, Live Call, and Debrief UIs.
+Exposes clear, non-secret status metadata so the active route and live
+runtime components are always unmistakable across Studio, Live Call, and Debrief UIs.
 """
 
 from typing import Literal
 from app.config import settings
 
 ProviderModeKey = Literal[
+    "gemini_live_webrtc",
+    "gemini_duplex_webrtc",
     "gemini_all",
     "hybrid_cf_gemini",
     "gemini_sarvam_voice",
@@ -16,48 +17,87 @@ ProviderModeKey = Literal[
 ]
 
 LAB_PROVIDER_MODE_ORDER: tuple[ProviderModeKey, ...] = (
-    "gemini_all",
-    "hybrid_cf_gemini",
+    "gemini_live_webrtc",
+    "gemini_duplex_webrtc",
     "gemini_sarvam_voice",
+    "hybrid_cf_gemini",
 )
 
 _MODE_SPECS: dict[ProviderModeKey, dict] = {
+    "gemini_live_webrtc": {
+        "option_number": "A1",
+        "route_group": "Route A · Best Human Voice (Native WebRTC)",
+        "badge": "ROUTE A · GEMINI LIVE 1 (WEBRTC)",
+        "label": "Route A · Gemini Live 1 (Native WebRTC)",
+        "tagline": "Sub-second human speech-to-speech over WebRTC · 70+ languages & Hinglish · instant barge-in ($0 Free Tier).",
+        "accent": "sky",
+        "transport": "webrtc",
+        "live_model_attr": "gemini_live_model",
+        "llm_order": ["gemini", "sarvam", "groq"],
+        "stt_order": ["gemini", "cloudflare", "sarvam", "groq"],
+        "tts_primary": "gemini_live",
+    },
+    "gemini_duplex_webrtc": {
+        "option_number": "A2",
+        "route_group": "Route A · Best Human Voice (Native WebRTC)",
+        "badge": "ROUTE A+ · DUPLEX 1 (OVERLAPPING)",
+        "label": "Route A+ · Gemini Live Duplex 1 (Full-Duplex)",
+        "tagline": "True full-duplex overlapping WebRTC with natural backchannels while you talk (English-optimized, $0 Free Tier).",
+        "accent": "violet",
+        "transport": "webrtc",
+        "live_model_attr": "gemini_duplex_model",
+        "llm_order": ["gemini", "sarvam", "groq"],
+        "stt_order": ["gemini", "cloudflare", "sarvam", "groq"],
+        "tts_primary": "gemini_live",
+    },
+    "gemini_sarvam_voice": {
+        "option_number": "B1",
+        "route_group": "Route B · Best Cheapest ($0 Brain + High Volume)",
+        "badge": "ROUTE B · CHEAPEST INDIAN VOICE",
+        "label": "Route B · Fastest Cheapest (Gemini 3.1 Lite + Sarvam)",
+        "tagline": "676ms Gemini 3.1 Flash-Lite brain ($0) + ~606ms regional Indian Sarvam voice & STT.",
+        "accent": "amber",
+        "transport": "cascaded",
+        "live_model_attr": None,
+        "llm_order": ["gemini", "sarvam", "groq"],
+        "stt_order": ["sarvam", "cloudflare", "groq", "gemini"],
+        "tts_primary": "sarvam",
+    },
+    "hybrid_cf_gemini": {
+        "option_number": "B2",
+        "route_group": "Route B · Best Cheapest ($0 Brain + High Volume)",
+        "badge": "ROUTE B+ · $0 HIGH-VOLUME HYBRID",
+        "label": "Route B+ · $0 High-Volume (Gemini + CF/Groq Whisper)",
+        "tagline": "676ms Gemini 3.1 Lite + Cloudflare Whisper (214 free min/day; auto-fallback to Gemini STT) + Gemini/Browser TTS.",
+        "accent": "emerald",
+        "transport": "cascaded",
+        "live_model_attr": None,
+        "llm_order": ["gemini", "sarvam", "groq"],
+        "stt_order": ["cloudflare", "groq", "gemini", "sarvam"],
+        "tts_primary": "gemini",
+    },
     "gemini_all": {
         "option_number": "01",
-        "badge": "MODE 1 · ALL-GEMINI",
-        "label": "All-Gemini Free Tier",
-        "tagline": "Single-key stack using Gemini for reasoning, STT, and TTS.",
+        "route_group": "Cascaded All-Gemini",
+        "badge": "CASCADED · ALL-GEMINI",
+        "label": "Cascaded All-Gemini (REST)",
+        "tagline": "Single-key cascaded Gemini REST stack for Brain, STT, and TTS.",
         "accent": "sky",
+        "transport": "cascaded",
+        "live_model_attr": None,
         "llm_order": ["gemini", "sarvam", "groq"],
         "stt_order": ["gemini", "cloudflare", "sarvam", "groq"],
         "tts_primary": "gemini",
     },
-    "hybrid_cf_gemini": {
-        "option_number": "02",
-        "badge": "MODE 2 · HYBRID FREE",
-        "label": "Hybrid Free (Gemini + CF Whisper)",
-        "tagline": "High-volume free STT (~214 min/day) with Gemini brain & TTS.",
-        "accent": "emerald",
-        "llm_order": ["gemini", "sarvam", "groq"],
-        "stt_order": ["cloudflare", "gemini", "sarvam", "groq"],
-        "tts_primary": "gemini",
-    },
-    "gemini_sarvam_voice": {
-        "option_number": "03",
-        "badge": "MODE 3 · GEMINI + SARVAM",
-        "label": "Gemini Brain + Sarvam Voice",
-        "tagline": "Gemini reasoning with regional Indian Sarvam voice & STT.",
-        "accent": "amber",
-        "llm_order": ["gemini", "sarvam", "groq"],
-        "stt_order": ["sarvam", "cloudflare", "gemini", "groq"],
-        "tts_primary": "sarvam",
-    },
     "legacy": {
         "option_number": "00",
+        "route_group": "Default",
         "badge": "STANDARD",
         "label": "Default Stack",
         "tagline": "Uses the server default LLM and voice routing.",
         "accent": "slate",
+        "transport": "cascaded",
+        "live_model_attr": None,
         "llm_order": None,
         "stt_order": ["sarvam", "groq"],
         "tts_primary": None,
@@ -123,7 +163,21 @@ def describe_provider_mode(mode: str | None) -> dict:
             if n not in missing_keys:
                 missing_keys.append(n)
 
-    if key == "gemini_all":
+    live_model_attr = spec.get("live_model_attr")
+    live_model = getattr(settings, live_model_attr, None) if live_model_attr else None
+
+    if key in ("gemini_live_webrtc", "gemini_duplex_webrtc"):
+        gemini_ok = _has_gemini()
+        if not gemini_ok:
+            _add_missing("GEMINI_API_KEY")
+        prov_tag = "gemini_duplex" if key == "gemini_duplex_webrtc" else "gemini_live"
+        model_name = live_model or (
+            settings.gemini_duplex_model if key == "gemini_duplex_webrtc" else settings.gemini_live_model
+        )
+        brain = {"provider": prov_tag, "model": model_name, "configured": gemini_ok}
+        stt = {"provider": "webrtc_native", "model": f"{model_name} (WebRTC Audio-In)", "configured": gemini_ok}
+        tts = {"provider": "webrtc_native", "model": f"Fola · {model_name} (WebRTC Audio-Out)", "configured": gemini_ok}
+    elif key == "gemini_all":
         gemini_ok = _has_gemini()
         if not gemini_ok:
             _add_missing("GEMINI_API_KEY")
@@ -189,10 +243,13 @@ def describe_provider_mode(mode: str | None) -> dict:
     return {
         "id": key,
         "option_number": spec["option_number"],
+        "route_group": spec["route_group"],
         "badge": spec["badge"],
         "label": spec["label"],
         "tagline": spec["tagline"],
         "accent": spec["accent"],
+        "transport": spec["transport"],
+        "live_model": live_model,
         "ready": ready,
         "missing_keys": missing_keys,
         "components": {
