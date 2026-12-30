@@ -35,6 +35,14 @@ export function takesFloor(text: string, playback: string | null) {
 // Keep recognition incremental while delaying only the decision to reply.
 export function streamPause(text: string, pending: boolean) {
   const words = clean(text);
+  // Incomplete thoughts need another beat, even during a quick correction.
+  if (/(?:^| )(?:but|because|and|actually|i mean|lekin|aur|kyunki|kyonki|mera matlab|matlab|nahi mera matlab|लेकिन|और|क्योंकि|मेरा मतलब|दरअसल)$/u.test(words)) return 900;
+  if (/[?？]$/.test(text.trim())) return 205;
+  if (/(?:^| )(?:kitne baje|kitna hai|kya hai|baat kar sakte hain|theek hai na|कितने बजे|कितना है|क्या है|बात कर सकते हैं|ठीक है ना)$/u.test(words)) return 220;
+  if (/^(?:rukiye|rukiyega|ek minute|ek second|suniye|रुकिए|रुकिये|एक मिनट|एक सेकंड|सुनिए)(?: |$)/u.test(words)
+      && words.split(" ").length <= 4) return 850;
+  if (/^(?:namaste|namaskar|नमस्ते|नमस्कार|हेलो|हैलो)(?: |$)/u.test(words)
+      && words.split(" ").length <= 10) return 950;
   if (/^(?:hi|hey|hello|good morning|good afternoon|good evening|this is|my name is|i am calling)\b/.test(words)
       && words.split(" ").length <= 12 && !/[?？]$/.test(text)) return 950;
   if (/^(?:wait|no|but|actually)\b.*\b(?:not|isn t|is|was|costs?)\b.+\S$/u.test(words)
@@ -210,7 +218,7 @@ export class Duplex {
     }
     if (this.streaming && this.playback !== null && !this.interrupted && this.h.stream?.partial &&
         takesFloor(this.h.stream.partial, this.playback) &&
-        (/^(wait|stop|hold on|listen|no)\b/i.test(this.h.stream.partial) ||
+        (/^(?:wait|stop|hold on|listen|no|rukiye|suniye|ruk jao|nahi|रुकिए|रुकिये|सुनिए|नहीं)(?: |$)/u.test(clean(this.h.stream.partial)) ||
           this.h.stream.partial.split(/\s+/).length >= 3)) {
       this.interrupted = true;
       this.h.interrupt();
@@ -241,7 +249,7 @@ export class Duplex {
       const correction = this.interrupted && spokenMs >= 1400 &&
         /\b(not|never|wrong|incorrect|isn.t|don.t|didn.t)\b/i.test(partial) && !/\b(let me|clarify|explain)\b/i.test(partial);
       const pause = streamPause(partial, true);
-      const threshold = correction ? 205 :
+      const threshold = correction && pause < 850 ? 205 :
         (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? 205 : pause);
       if (this.streaming && stream?.capture && this.version === this.sentVersion &&
           this.quiet >= threshold && spokenMs >= 950 &&

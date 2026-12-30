@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.buyer_dialogue import decide, replay, shape_reply
+from app.engines.buyer_rhythm import lead_direction, turn_direction
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -442,7 +443,7 @@ def prepare_fast_speaking_turn(
     state = evaluate_pricing_and_gates(state, sync_signals)
     if move.kind == "exit" and sync_signals.final_farewell and not state.psych.should_hangup_gate:
         sync_signals.reply_scope = "farewell"
-    elif state.psych.deal_outcome == "in_progress" and state.psych.language_style == "english":
+    elif state.psych.deal_outcome == "in_progress" and state.psych.language_style in {"english", "hindi", "hinglish"}:
         if move.kind == "permission":
             sync_signals.reply_scope = "permission"
         elif context.situation and move.kind in ("answer", "absorb", "pushback"):
@@ -491,29 +492,8 @@ def prepare_fast_speaking_turn(
             elif state.psych.conversational_friction and not interrupted_customer:
                 system_prompt += "\nThe previous exchange still matters. Keep your reply brief and reserved. Do not restart small talk or invent another objection."
         system_prompt += "\n" + move.instruction
-        if move.kind in {"answer", "absorb", "react", "permission", "evaluate", "listen"}:
-            system_prompt += (
-                "\nSpeak one thought, then leave space. A short answer can stand alone. "
-                "When a detail settles a concern, let it stay settled. Only ask a question "
-                "when you need its answer now. Keep essential conditions and corrections intact."
-            )
-        if not relationship_memory:
-            if state.psych.call_type == "warm_inbound":
-                system_prompt += (
-                    "\nWARM INBOUND: You personally requested information about the product in your profile. "
-                    "Remember this throughout, even if the caller uses a vague term or mispronounces it. "
-                    "Never deny the enquiry, claim a wrong number or treat this as unsolicited. "
-                    "If details differ, clarify what you actually asked about. Once the caller confirms the topic, "
-                    "volunteer one relevant need or practical question if appropriate. Don't keep repeating the enquiry. "
-                    "Interest is not agreement. Keep your genuine objections and all decision and budget constraints."
-                )
-            else:
-                system_prompt += (
-                    "\nCOLD OUTBOUND: This is an unexpected approach, not a mistaken number. "
-                    "If they claim you enquired, correct that assumption briefly. Otherwise respond to the actual pitch. "
-                    "Don't demand the introduction again or keep saying you never asked. "
-                    "For a relevant pitch, show curiosity or raise one concrete concern."
-                )
+        system_prompt += turn_direction(state.psych, exchange, move)
+        system_prompt += "\n" + lead_direction(state.psych, bool(relationship_memory))
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]

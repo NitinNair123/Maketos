@@ -43,7 +43,7 @@ function shortLabel(provider: string): string {
   if (provider === "gemini_live") return "Live 1";
   if (provider === "gemini_duplex") return "Duplex 1";
   if (provider === "cloudflare") return "CF Whisper";
-  if (provider === "gemini") return "Gemini 3.1 Lite";
+  if (provider === "gemini") return "Gemini";
   if (provider === "sarvam") return "Sarvam";
   if (provider === "groq") return "Groq";
   return provider;
@@ -68,7 +68,7 @@ export function ProviderModePicker({ modes, value, onChange }: ProviderModePicke
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-white">AI Voice &amp; Brain Route</span>
         <span className="rounded-full border border-sky-300/25 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-sky-100">
-          Route A (Human WebRTC) + Route B (Cheapest)
+          A · Direct audio   /   B · Separate speech and text
         </span>
       </div>
 
@@ -110,7 +110,7 @@ export function ProviderModePicker({ modes, value, onChange }: ProviderModePicke
                             <span className="truncate text-xs font-semibold text-white">{mode.label}</span>
                             {isWebRTC && (
                               <span className="rounded-md border border-sky-300/35 bg-sky-400/15 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-100">
-                                Native S2S
+                                Direct audio
                               </span>
                             )}
                           </div>
@@ -130,7 +130,7 @@ export function ProviderModePicker({ modes, value, onChange }: ProviderModePicke
                             : "border-amber-400/35 bg-amber-500/14 text-amber-200"
                         }`}
                       >
-                        {mode.ready ? "Live Ready" : "Needs Key"}
+                        {mode.ready ? "Configured" : "Needs Key"}
                       </span>
                     </div>
 

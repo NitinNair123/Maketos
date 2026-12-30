@@ -55,10 +55,10 @@ const ACCENT_MAP: Record<
 };
 
 const FALLBACK_LABELS: Record<ProviderModeKey, { badge: string; accent: string }> = {
-  gemini_live_webrtc: { badge: "ROUTE A · GEMINI LIVE 1 (WEBRTC)", accent: "sky" },
-  gemini_duplex_webrtc: { badge: "ROUTE A+ · DUPLEX 1 (OVERLAPPING)", accent: "violet" },
-  gemini_sarvam_voice: { badge: "ROUTE B · CHEAPEST INDIAN VOICE", accent: "amber" },
-  hybrid_cf_gemini: { badge: "ROUTE B+ · $0 HIGH-VOLUME HYBRID", accent: "emerald" },
+  gemini_live_webrtc: { badge: "A1 · GEMINI LIVE 1", accent: "sky" },
+  gemini_duplex_webrtc: { badge: "A2 · GEMINI DUPLEX 1", accent: "violet" },
+  gemini_sarvam_voice: { badge: "B1 · GEMINI + SARVAM", accent: "amber" },
+  hybrid_cf_gemini: { badge: "B2 · WHISPER + GEMINI", accent: "emerald" },
   gemini_all: { badge: "CASCADED · ALL-GEMINI", accent: "sky" },
   legacy: { badge: "STANDARD", accent: "slate" },
 };
@@ -74,7 +74,7 @@ function shortProviderName(name?: string | null): string {
   if (n.includes("cloudflare")) return "CF Whisper";
   if (n.includes("gemini_transcribe")) return "Gemini STT";
   if (n.includes("gemini_tts")) return "Gemini TTS";
-  if (n.includes("gemini")) return "Gemini 3.1 Lite";
+  if (n.includes("gemini")) return "Gemini";
   if (n.includes("sarvam")) return "Sarvam";
   if (n.includes("groq")) return "Groq";
   if (n.includes("eleven")) return "11Labs";

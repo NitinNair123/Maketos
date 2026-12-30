@@ -24,3 +24,62 @@ def test_reply_evidence(question, reply, answered):
     result = replay([{"role": "assistant", "content": question}], reply)
     assert result.topic
     assert result.answered is answered
+
+
+def test_hinglish_two_concerns_and_pressure_stay_separate():
+    from app.engines.buyer_dialogue import replay
+
+    history = [{"role": "assistant", "content": "फीस कितनी है? और क्लास कितने बजे है?"}]
+    fee = {"role": "user", "content": "पच्चीस हज़ार रुपये।"}
+    first = replay(history, fee["content"])
+    assert first.pending == ("schedule",)
+    assert first.settled == ("fees",)
+    ignored = replay([*history, fee], "आज ही ले लो")
+    assert ignored.topic == "schedule" and ignored.missed == 1
+    done = replay([*history, fee], "शनिवार शाम को।")
+    assert done.pending == () and done.settled == ("fees", "schedule")
+    assert replay([{"role": "assistant", "content": "Kitna time lagega?"}], "hmm").pending == ("schedule",)
+    assert replay([{"role": "assistant", "content": "Kitna?"}], "hmm").pending == ("fees",)
+
+
+def test_promised_evidence_is_not_proof_or_delivery():
+    from app.engines.buyer_dialogue import replay
+
+    history = [
+        {"role": "assistant", "content": "Do you have proof?"},
+        {"role": "user", "content": "I'll send the audit report."},
+    ]
+    state = replay(history, "Please sign up.")
+    assert state.promised == "evidence" and "evidence" in state.pending
+    history.append({"role": "assistant", "content": "I haven't received it."})
+    assert replay(history, "I will check.").promised == "evidence"
+    history.append({"role": "assistant", "content": "Haan, mil gaya."})
+    assert replay(history, "Okay.").promised is None
+
+
+def test_native_close_requires_unconditional_spoken_acceptance():
+    from app.api.live_webrtc import _clear_acceptance
+
+    for phrase in ["I will buy if you refund me.", "Send the payment link?", "Pehle demo, payment link bhej do", "अभी मत, पेमेंट लिंक भेज दीजिए"]:
+        assert not _clear_acceptance(phrase)
+    for phrase in ["Sign me up.", "Payment link bhej do", "पेमेंट लिंक भेज दीजिए"]:
+        assert _clear_acceptance(phrase)
+
+
+def test_native_resume_remembers_concerns_outside_recent_window():
+    from app.engines.buyer_rhythm import resume_direction
+    history = [
+        {"role": "assistant", "content": "What is the price? Do you have proof?"},
+        {"role": "user", "content": "₹24000. I will send the report."},
+    ] + [{"role": "user", "content": "irrelevant detail"}] * 20
+    note = resume_direction(history)
+    assert "Already discussed: fees" in note and "not received: evidence" in note
+    assert "irrelevant" not in note and "24000" not in note
+
+
+def test_permission_does_not_launch_a_second_interview_or_lose_a_time_limit():
+    from app.engines.buyer_dialogue import shape_reply
+    assert shape_reply("हाँ, बोलिए। आपकी कंपनी क्या करती है?", "permission", "hindi") == "हाँ, बोलिए।"
+    assert shape_reply("Haan, boliye. Kya product hai?", "permission", "hinglish") == "Haan, boliye."
+    for phrase in ["बोलिए। बस दो मिनट हैं।", "Boliye. Lekin abhi time nahi hai.", "हाँ, बताइए। कल कॉल करना।"]:
+        assert shape_reply(phrase, "permission", "hinglish") == phrase

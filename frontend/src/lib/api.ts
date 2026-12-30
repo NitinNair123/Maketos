@@ -819,6 +819,7 @@ export async function executeLiveWebRTCToolCall(
 export async function syncLiveWebRTCTurn(
   sessionId: string,
   payload: {
+    event_id: string;
     speaker: "trainee" | "customer";
     transcript: string;
     interrupted?: boolean;
@@ -829,6 +830,7 @@ export async function syncLiveWebRTCTurn(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) await throwApiError(res, "Failed to sync WebRTC turn");
   return res.json();

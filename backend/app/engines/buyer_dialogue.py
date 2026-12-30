@@ -11,16 +11,16 @@ from app.engines.offer_parser import SyncTurnSignals
 _TOPICS = {
     "refund": r"\b(?:refunds?|money back|cancellation)\b|रिफंड|रिफ़ंड|पैसे वापस|பணம் திரும்ப",
     "warranty": r"\b(?:warranty|replacement|repair)\b|वारंटी",
-    "fees": r"\b(?:price|pricing|fees?|cost|charges?|how much|kitna|daam|keemat)\b|कीमत|फ़ीस|फीस|कितना|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
-    "schedule": r"\b(?:timings?|schedule|what time|which days?|weekdays?|weekends?)\b|कितने बजे",
+    "fees": r"\b(?:price|pricing|fees?|cost|charges?|how much(?! (?:time|longer))|kitna paisa|kitna hoga|kitna(?=\s*[?？]*$)|daam|keemat)\b|कीमत|फ़ीस|फीस|दाम|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
+    "schedule": r"\b(?:timings?|schedule|what time|which days?|weekdays?|weekends?|weekend batch|kitna time|kitne baje)\b|कितने बजे|कितना समय|समय|टाइमिंग|वीकेंड",
     "evidence": r"\b(?:proof|evidence|results|case stud(?:y|ies)|references?)\b|सबूत",
 }
 _QUESTION = re.compile(r"[?？]|कितन[ेीा]|क्या|कब|कैसे|कौन|कहाँ|\b(?:tell me|what|when|how|which|why|please explain|show me|kitna)\b")
-_PRESSURE = re.compile(r"\b(?:buy now|sign up|pay now|last chance|limited time|enroll now|trust me|best in|guaranteed success|act now|only today)\b")
-_PERMISSION = re.compile(r"\b(?:good time|bad time|can (?:i|we) (?:take|have|talk|speak|explain)|do you have (?:a |one |\d+ )?(?:minute|second|moment)|got a (?:minute|moment)|free to talk|baat kar sakte|time hai)\b|बात कर सकते")
+_PRESSURE = re.compile(r"\b(?:buy now|sign up|pay now|abhi kharid|abhi payment|aaj hi le lo|bharosa rakho|last chance|limited time|enroll now|trust me|best in|guaranteed success|act now|only today)\b|अभी खरीद|अभी पेमेंट|आज ही ले लो|भरोसा रख")
+_PERMISSION = re.compile(r"\b(?:good time|bad time|can (?:i|we) (?:take|have|talk|speak|explain)|do you have (?:a |one |\d+ )?(?:minute|second|moment)|got a (?:minute|moment)|free to talk|baat kar sakte|ek minute milega|abhi free|time hai)\b|बात कर सकते|समय है|मिनट मिलेगा")
 _ACK = re.compile(r"(?:ok(?:ay)?|right|sure|yes|no|go on|i see|got it|h+m+|uh huh|haan|ji|accha|ठीक है|हाँ|சரி)[.! ,…]*")
-_REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|correction|i misspoke|sorry that was|i got that wrong)\b")
-_RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from)\b")
+_REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|correction|i misspoke|sorry that was|i got that wrong|mera matlab|galti se|sahi daam|sorry mera)\b|मेरा मतलब|गलती से|माफ़ कीजिए")
+_RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from|se (?:bol|baat) (?:raha|rahi))\b|से (?:बोल|बात कर) रह")
 _DETAIL = {
     "fees": (
         r"(?:₹|rs\.?|inr)\s*\d|\d[\d,]*\s*(?:rupees|k\b|per month|a month|रुपये|रुपए)"
@@ -30,9 +30,9 @@ _DETAIL = {
         r"एक|दो|तीन|पांच|पाँच|दस|बीस|पच्चीस|पचास|सौ))[\s-]+"
         r"(?:हज़ार|हजार|लाख|रुपये|रुपए|hazaar|hazar|lakh|thousand|rupees)"
     ),
-    "schedule": r"\b(?:\d{1,2}(?::\d\d)?\s*[ap]\.?m|mornings?|evenings?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
+    "schedule": r"शनिवार|रविवार|सुबह|शाम|\d+\s*बजे|\b(?:subah|shaam|\d+ baje|\d{1,2}(?::\d\d)?\s*[ap]\.?m|mornings?|evenings?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
     "refund": r"\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|fifteen|thirty|सात|चौदह|पंद्रह|तीस)[ -]*(?:days?|hours?|weeks?|दिन|घंटे|हफ्ते)|non-refundable|no refunds?|cannot refund|full refund if|only if)\b",
-    "warranty": r"\b(?:\d+[ -]*(?:years?|months?|days?)|not covered|covers|excluded)\b",
+    "warranty": r"\d+\s*(?:साल|महीने)|\b(?:\d+[ -]*(?:years?|months?|days?)|not covered|covers|excluded)\b",
     "evidence": r"\b(?:report|audit|verified|sample|published|study|certificate)\b|\d+\s*%",
 }
 
@@ -65,35 +65,69 @@ class Exchange:
     introduced: bool = False
     questions: int = 0
     promised: str | None = None
+    pending: tuple[str, ...] = ()
+    settled: tuple[str, ...] = ()
+
+
+_PROMISE = re.compile(
+    r"\b(?:(?:i'll|i will|we'll|we will) (?:send|share|email|forward)|"
+    r"(?:bhej|share kar) (?:dunga|dungi|denge))\b|भेज (?:दूंगा|दूँगा|दूंगी|दूँगी|देंगे)"
+)
+_RECEIVED = re.compile(r"\b(?:received it|i (?:have |just )?got the|mil gaya|mil gayi)\b|मिल ग[यई]")
+_DROP = re.compile(r"\b(?:never mind|leave it|forget that|got it)\b|रहने दीजिए")
+_QUERY_CLAUSE = re.compile(r"(?<=[.!?।？])\s+")
 
 
 def replay(history: list[dict], current: str) -> Exchange:
-    topic, misses, introduced, streak = None, 0, False, 0
-    answered = False
-    promised = None
+    """Rebuild from public speech so rewind, reconnect and retries stay consistent."""
+    pending: dict[str, int] = {}
+    settled: dict[str, None] = {}
+    promises: dict[str, None] = {}
+    introduced, streak = False, 0
+    answered: list[str] = []
     for message in [*history, {"role": "user", "content": current}]:
         text = (message.get("content") or "").casefold().replace("’", "'").strip()
         if message.get("role") == "assistant":
-            if answered or re.search(r"\b(?:never mind|leave it|forget that|got it)\b", text):
-                topic, misses, answered = None, 0, False
-            question = bool(_QUESTION.search(text))
-            streak = streak + 1 if question else 0
-            if question:
-                # Prefer the question itself over a preceding acknowledgment.
-                clause = re.split(r"[.!।]\s+", text)[-1]
-                found = next((k for k, pattern in _TOPICS.items() if re.search(pattern, clause)), None)
-                if found and found != topic:
-                    topic, misses = found, 0
+            if _RECEIVED.search(text) and not re.search(
+                r"\b(?:not|never|haven't|hadn't|didn't|nahi|nahin)\b|नहीं|नही", text
+            ):
+                received = [k for k in promises if re.search(_TOPICS[k], text)]
+                if not received and len(promises) == 1:
+                    received = list(promises)
+                for key in received:
+                    promises.pop(key)
+            if _DROP.search(text) and pending and not _RECEIVED.search(text):
+                pending.popitem()
+            streak = streak + 1 if _QUESTION.search(text) else 0
+            for clause in _QUERY_CLAUSE.split(text):
+                if not _QUESTION.search(clause):
+                    continue
+                for key, pattern in _TOPICS.items():
+                    if re.search(pattern, clause):
+                        settled.pop(key, None)
+                        pending[key] = pending.pop(key, 0)
         elif message.get("role") == "user":
             introduced |= bool(_RECOGNITION.search(text))
-            if re.search(r"\b(?:i'll|i will|we'll|we will) (?:send|share|email|forward)\b", text):
-                promised = next((k for k, pattern in _TOPICS.items() if re.search(pattern, text)), topic)
-
-            if topic:
-                answered = _answered(topic, text)
-                if not answered and _PRESSURE.search(text):
-                    misses += 1
-    return Exchange(topic, misses, answered, introduced, streak, promised)
+            if _PROMISE.search(text):
+                keys = [k for k, pat in _TOPICS.items() if re.search(pat, text)]
+                for key in keys or list(pending)[-1:]:
+                    promises[key] = None
+            answered = []
+            for key in list(pending):
+                if _answered(key, text):
+                    # A promise to send the evidence is not evidence itself.
+                    if key == "evidence" and (_PROMISE.search(text) or re.search(r"\b(?:no|without|not|nahi)\b|नहीं", text)):
+                        continue
+                    answered.append(key)
+                    settled[key] = None
+                    del pending[key]
+                elif _PRESSURE.search(text):
+                    pending[key] += 1
+    topic = answered[-1] if answered else next(reversed(pending), None)
+    if pending and _PRESSURE.search(current.casefold()):
+        topic = next(reversed(pending))
+    return Exchange(topic, pending.get(topic, 0), topic in answered, introduced, streak,
+                    next(reversed(promises), None), tuple(pending), tuple(settled))
 
 
 @dataclass(frozen=True)
@@ -165,6 +199,24 @@ def shape_reply(raw: str, scope: str, language: str) -> str:
         ):
             return raw
         return _FAREWELL.get(language, "Goodbye.")
+    if language in {"hindi", "hinglish"}:
+        # Keep a direct permission reply. Never clip a condition or a counteroffer.
+        first, *tail = re.split(r"(?<=[.!?।])\s+", raw.strip())
+        if scope != "permission" or not tail:
+            return raw
+        if re.search(
+            r"(?:[0-9०-९₹]|मिनट|सेकंड|लेकिन|पर |अगर|नहीं|बस |बाद|कल|अभी|बजे|पहले|कॉल|फोन|"
+            r"\b(?:one|two|five|ek|do|paanch|second|minutes?|time|lekin|magar|agar|par|but|if|"
+            r"unless|only|before|later|after|call|don't|no|not|nahi|kal|baad|abhi|pehle|busy)\b)",
+            " ".join(tail), re.I,
+        ):
+            return raw
+        if re.fullmatch(
+            r"(?:(?:हाँ|हां|जी|haan|ha|ji|yes|okay)[, ]+)*(?:बोलिए|बताइए|बताइये|बोलिये|"
+            r"boliye|boliye ji|bataiye|batao|go ahead)[.!।]*", first, re.I,
+        ):
+            return first
+        return raw
     if language != "english":
         return raw
     parts = re.split(r"(?<=[.!?।])\s+(?!\d+\.)", raw.strip())

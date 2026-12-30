@@ -249,6 +249,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [llmFallbackActive, setLlmFallbackActive] = useState<boolean>(false);
   const [providerModeInfo, setProviderModeInfo] = useState<ProviderModeInfo | null>(null);
   const [actualProviders, setActualProviders] = useState<ActualProviders | null>(null);
+  const [nativeRequested, setNativeRequested] = useState(false);
+  const [switchingVoice, setSwitchingVoice] = useState(false);
+  const switchPending = useRef(false);
   const [webrtcStatus, setWebrtcStatus] = useState<WebRTCConnectionStatus | null>(null);
   const [webrtcMuted, setWebrtcMuted] = useState<boolean>(false);
   const [webrtcFallbackToCascaded, setWebrtcFallbackToCascaded] = useState<boolean>(false);
@@ -1484,7 +1487,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       !processingTurn &&
       !isRecording &&
       !isAiSpeaking &&
-      !(isWebRTCActive && (webrtcStatus === "connecting" || Boolean(webrtcCustomerInterim) || Boolean(liveDraft))) &&
+      !(isWebRTCActive && (webrtcStatus !== "live" || Boolean(webrtcCustomerInterim) || Boolean(liveDraft))) &&
       !(autoListenActive && duplexStatus === "Hearing you") &&
       lastTurn !== null &&
       lastTurn.speaker === "customer" &&
@@ -1816,7 +1819,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   // Native Gemini Live 1 & Duplex 1 Browser WebRTC lifecycle
   useEffect(() => {
-    if (!isWebRTCActive || loadingSession || callEnded || endingCall) {
+    if (!isWebRTCActive || !nativeRequested || isRinging || loadingSession || callEnded || endingCall) {
       return;
     }
 
@@ -1828,8 +1831,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     const client = new GeminiLiveWebRTCClient(
       sessionId,
       {
+        onReview: reviewEnabled.current ? (blob) => {
+          if (reviewEnabled.current) samples.current = keepTurn(samples.current, blob);
+        } : undefined,
+        onReviewUnavailable: () => {
+          setErrorBanner("Live delivery recording is unavailable. The call can continue with transcript feedback.");
+        },
         onStatus: (st) => {
-          setWebrtcStatus(st);
+          if (webrtcClientRef.current === client) setWebrtcStatus(st);
         },
         onAiSpeakingChange: (speaking) => {
           setIsAiSpeaking(speaking);
@@ -1874,7 +1883,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
           }
         },
         onQuotaOrError: (msg) => {
-          setWebrtcErrorNote(msg);
+          if (webrtcClientRef.current === client) setWebrtcErrorNote(msg);
         },
       },
       modeOverride
@@ -1893,7 +1902,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       setWebrtcCustomerInterim("");
       void client.close();
     };
-  }, [isWebRTCActive, loadingSession, callEnded, endingCall, sessionId, providerModeInfo?.id]);
+  }, [isWebRTCActive, nativeRequested, isRinging, loadingSession, callEnded, endingCall, sessionId, providerModeInfo?.id]);
 
   const toggleAuto = () => {
     if (isWebRTCActive) return;
@@ -2088,18 +2097,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     if (!trimmed || (processingTurnRef.current && !canInterrupt) || callEnded || loadingSession) return;
     interruptCustomerNow();
     setInterruptedBanner(false);
-    if (
-      isWebRTCActive &&
-      providerModeInfo?.id === "gemini_live_webrtc" &&
-      webrtcClientRef.current &&
-      !COWORK_WAKE_RE.test(trimmed)
-    ) {
+    if (isWebRTCActive && !COWORK_WAKE_RE.test(trimmed)) {
       try {
-        const sent = await webrtcClientRef.current.sendImmediateText(trimmed);
-        if (sent) return;
+        if (await webrtcClientRef.current?.sendImmediateText(trimmed)) return;
       } catch {
-        // Fall back cleanly to submitTurnToBackend
+        // An uncertain send must never trigger a second buyer over HTTP.
       }
+      setWebrtcErrorNote(providerModeInfo?.id === "gemini_duplex_webrtc"
+        ? "Duplex takes speech only. Switch to B1 for typed turns."
+        : "Text was not confirmed. Connect the mic or switch to B1 before trying again.");
+      return;
     }
     // Quick-move clicks stop local audio cleanly without stacking phantom voice-barge-in penalties
     await submitTurnToBackend({ transcript: trimmed, interrupted: false });
@@ -2113,18 +2120,17 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     interruptCustomerNow();
     setInterruptedBanner(false);
     setTextInput("");
-    if (
-      isWebRTCActive &&
-      providerModeInfo?.id === "gemini_live_webrtc" &&
-      webrtcClientRef.current &&
-      !COWORK_WAKE_RE.test(trimmed)
-    ) {
+    if (isWebRTCActive && !COWORK_WAKE_RE.test(trimmed)) {
       try {
-        const sent = await webrtcClientRef.current.sendImmediateText(trimmed);
-        if (sent) return;
+        if (await webrtcClientRef.current?.sendImmediateText(trimmed)) return;
       } catch {
-        // Fall back cleanly to submitTurnToBackend
+        // An uncertain send must never trigger a second buyer over HTTP.
       }
+      setWebrtcErrorNote(providerModeInfo?.id === "gemini_duplex_webrtc"
+        ? "Duplex takes speech only. Switch to B1 for typed turns."
+        : "Text was not confirmed. Connect the mic or switch to B1 before trying again.");
+      setTextInput(trimmed);
+      return;
     }
     // Typed turns stop local audio cleanly without stacking phantom voice-barge-in penalties
     const ok = await submitTurnToBackend({ transcript: trimmed, interrupted: false });
@@ -2134,8 +2140,56 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     }
   }
 
+  function toggleNativeMic() {
+    if (!nativeRequested) {
+      setNativeRequested(true);
+      return;
+    }
+    const next = !webrtcMutedRef.current;
+    webrtcMutedRef.current = next;
+    setWebrtcMuted(next);
+    webrtcClientRef.current?.setMuted(next);
+  }
+
+  async function switchVoice() {
+    if (switchPending.current || endingCallRef.current || callEnded) return;
+    switchPending.current = true;
+    setSwitchingVoice(true);
+    try {
+      const client = webrtcClientRef.current;
+      const synced = await client?.close();
+      webrtcClientRef.current = null;
+      setNativeRequested(false);
+      setWebrtcStatus(null);
+      setWebrtcCustomerInterim("");
+      setLiveDraft("");
+      setAutoListenActive(false);
+      setMicMode("toggle");
+      const response = await apiFetch(API_BASE + "/api/sessions/" + sessionId + "/live-webrtc/fallback", {
+        method: "POST", signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) throw new Error("Switch failed. Check your connection and retry, or reload the call.");
+      const result: {pinned_voice: PinnedVoice; provider_mode_info: ProviderModeInfo} = await response.json();
+      setPinnedVoice(result.pinned_voice);
+      setSilentDevVoice(result.pinned_voice.provider === "browser_fallback");
+      setProviderModeInfo(result.provider_mode_info);
+      setActualProviders(null);
+      setWebrtcFallbackToCascaded(true);
+      setWebrtcErrorNote(null);
+      if (synced === false) setErrorBanner("Some live words could not be saved. The debrief may be incomplete.");
+      // Include the last fragment drained during close. A refresh failure cannot undo the switch.
+      const snapshot = await fetchSessionState(sessionId).catch(() => null);
+      if (snapshot?.turns) setTurns(snapshot.turns);
+    } catch (err) {
+      setWebrtcErrorNote(err instanceof Error ? err.message : "Could not switch voice. Please retry.");
+    } finally {
+      switchPending.current = false;
+      setSwitchingVoice(false);
+    }
+  }
+
   async function handleEndAndDebrief() {
-    if (endingCallRef.current) return;
+    if (endingCallRef.current || switchPending.current) return;
     endingCallRef.current = true;
     setEndingCall(true);
     setErrorBanner(null);
@@ -2148,7 +2202,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     try {
       const liveClient = webrtcClientRef.current;
       webrtcClientRef.current = null;
-      await liveClient?.close();
+      const saved = await liveClient?.close();
+      setNativeRequested(false);
+      if (saved === false) {
+        setWebrtcStatus("closed");
+        throw new Error("Some words could not be saved. Select End again to review the saved turns.");
+      }
       // Let an in-flight turn commit before the debrief reads the transcript.
       const deadline = Date.now() + 12000;
       while (processingTurnRef.current && Date.now() < deadline) {
@@ -2170,6 +2229,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     }
   }
 
+  const nativeUnavailable = callEnded || loadingSession || endingCall || isRinging || switchingVoice ||
+    (nativeRequested && (webrtcStatus === "error" || webrtcStatus === "closed"));
+  const nativeAction = !nativeRequested ? "Connect mic" : webrtcMuted ? "Unmute mic" : "Mute mic";
   const firstName = leadCard?.full_name?.split(" ")[0] || "Prospect";
   const isPinnedBrowserVoice = pinnedVoice?.provider === "browser_fallback";
   const canInterruptNow = (isAiSpeaking || streamingReplyActive) && !isRecording && !callEnded;
@@ -2304,6 +2366,15 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
         />
       </div>
 
+      {isWebRTCActive && !nativeRequested && !webrtcErrorNote && !callEnded && !endingCall && !loadingSession && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-200/15 bg-sky-950/60 px-4 py-2 text-xs text-sky-100 sm:px-6" role="status">
+          <span>Mic off · Live audio goes to Google. PitchCraft saves the transcript.</span>
+          <div className="flex gap-2">
+            <button type="button" className="rounded-lg px-2 py-2 text-sky-200 hover:bg-white/10" onClick={() => void switchVoice()} disabled={switchingVoice || isRinging}>Use B1 instead</button>
+            <button type="button" className="rounded-lg bg-sky-300 px-3 py-2 font-semibold text-sky-950 disabled:opacity-50" onClick={toggleNativeMic} disabled={switchingVoice || isRinging}>Connect mic</button>
+          </div>
+        </div>
+      )}
       {webrtcErrorNote && (
         <div
           role="alert"
@@ -2318,22 +2389,16 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  void webrtcClientRef.current?.close();
-                  webrtcClientRef.current = null;
-                  setWebrtcStatus(null);
-                  setWebrtcCustomerInterim("");
-                  setWebrtcFallbackToCascaded(true);
-                  setWebrtcErrorNote(null);
-                }}
+                onClick={() => void switchVoice()}
+                disabled={switchingVoice || endingCall || callEnded}
                 className="rounded-xl border border-amber-300/50 bg-amber-400/20 px-3 py-1 text-[11px] font-semibold text-amber-50 transition hover:bg-amber-400/35"
               >
-                Switch Call to Route B (Cascaded)
+                {switchingVoice ? "Switching…" : "Switch to B1 · Sarvam / browser"}
               </button>
               <button
                 type="button"
                 aria-label="Dismiss WebRTC warning"
-                onClick={() => setWebrtcErrorNote(null)}
+                onClick={() => { if (webrtcStatus === "closed" || webrtcStatus === "error") setNativeRequested(false); setWebrtcErrorNote(null); }}
                 className="px-1 text-amber-200 hover:text-white"
               >
                 ✕
@@ -2407,10 +2472,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   ? `Call Ended · ${callOutcome.replace(/_/g, " ")}`
                   : isAiSpeaking
                   ? `${firstName} is speaking...`
-                  : isWebRTCActive && webrtcStatus === "connecting"
-                  ? "Connecting WebRTC..."
+                  : isWebRTCActive && !nativeRequested
+                  ? "Mic off"
+                  : isWebRTCActive && (webrtcStatus === "error" || webrtcStatus === "closed")
+                  ? "Audio disconnected"
+                  : isWebRTCActive && (webrtcStatus === "connecting" || !webrtcStatus)
+                  ? "Connecting audio…"
                   : isWebRTCActive && webrtcMuted
-                  ? "WebRTC Mic Muted"
+                  ? "Mic muted"
                   : processingTurn
                   ? "Thinking..."
                   : isRecording
@@ -2418,7 +2487,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   : deadAirPromptVisible
                   ? "Prospect waiting on the line..."
                   : isWebRTCActive
-                  ? "WebRTC Live · Speak anytime"
+                  ? "Connected · Speak anytime"
                   : "On the line"}
               </p>
               <span
@@ -2519,17 +2588,12 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   type="button"
                   disabled={
                     isWebRTCActive
-                      ? callEnded || loadingSession || endingCall
+                      ? nativeUnavailable
                       : callEnded || loadingSession || isRinging || coworkListening || (!autoListenActive && processingTurn && !canInterruptNow)
                   }
                   onClick={
                     isWebRTCActive
-                      ? () => {
-                          const next = !webrtcMuted;
-                          webrtcMutedRef.current = next;
-                          setWebrtcMuted(next);
-                          webrtcClientRef.current?.setMuted(next);
-                        }
+                      ? toggleNativeMic
                       : micMode === "auto"
                       ? toggleAuto
                       : () => (isRecording ? stopMicCapture() : void startMicCapture())
@@ -2553,9 +2617,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   </svg>
                   <span>
                     {isWebRTCActive
-                      ? webrtcMuted
-                        ? "Unmute Mic"
-                        : "Mute Mic"
+                      ? nativeAction
                       : micMode === "auto"
                       ? autoListenActive
                         ? "Stop Auto"
@@ -2716,7 +2778,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             <div className="audio-tools flex items-center gap-2">
               {reviewActive && <button className="rounded-lg border border-teal-200/30 px-2 py-1 text-[11px] text-teal-200"
                 title="Discard voice samples and turn off Gemini review" disabled={endingCall}
-                onClick={() => { reviewEnabled.current = false; samples.current = []; setReviewActive(false); }}>
+                onClick={() => { reviewEnabled.current = false; webrtcClientRef.current?.stopReview(); samples.current = []; setReviewActive(false); }}>
                 Voice review · Cancel
               </button>}
               <button
@@ -3055,13 +3117,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     <button
                       type="button"
                       aria-pressed={webrtcMuted}
-                      disabled={callEnded || loadingSession || endingCall}
-                      onClick={() => {
-                        const next = !webrtcMuted;
-                        webrtcMutedRef.current = next;
-                        setWebrtcMuted(next);
-                        webrtcClientRef.current?.setMuted(next);
-                      }}
+                      disabled={nativeUnavailable}
+                      onClick={toggleNativeMic}
                       className={`relative flex flex-1 max-w-sm items-center justify-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40 sm:gap-2.5 sm:px-6 sm:py-3.5 sm:text-sm ${
                         webrtcMuted
                           ? "border border-amber-400/60 bg-amber-500/20 text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.28)] hover:bg-amber-500/30"
@@ -3073,7 +3130,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                         <path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
                         {webrtcMuted && <line x1="2" y1="2" x2="22" y2="22" />}
                       </svg>
-                      <span>{webrtcMuted ? "Unmute Mic" : "Mute Mic"}</span>
+                      <span>{nativeAction}</span>
                     </button>
                   </>
                 ) : (
@@ -3361,8 +3418,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               {isWebRTCActive ? (
                 <p className="text-center text-[11px] text-sky-300/85">
                   {providerModeInfo?.id === "gemini_duplex_webrtc"
-                    ? "Gemini Duplex 1 WebRTC · Natural overlapping speech & backchannels active. Headphones recommended."
-                    : "Gemini Live 1 WebRTC · Native speech-to-speech with instant barge-in. Headphones recommended."}
+                    ? "Duplex 1 · Speak over the buyer when needed. Best in English with headphones."
+                    : "Live 1 · You can interrupt the buyer. Use headphones to reduce echo."}
                 </p>
               ) : micMode === "auto" ? (
                 <p className="text-center text-[11px] text-sky-300/80">

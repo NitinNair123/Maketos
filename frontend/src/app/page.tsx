@@ -325,7 +325,10 @@ export default function HomePage() {
           p.short_description.toLowerCase().includes(normalizedQuery)
       )
     : products;
+  const nativeMode = providerMode === "gemini_live_webrtc" || providerMode === "gemini_duplex_webrtc";
   const activeVoiceSummary =
+    nativeMode ? (providerMode === "gemini_duplex_webrtc" ? "Gemini Duplex" : "Gemini Live") :
+    providerMode === "hybrid_cf_gemini" && voiceStrategy !== "silent_dev" ? "Gemini" :
     voiceStrategy === "silent_dev"
       ? "Browser"
       : voiceStrategy === "elevenlabs"
@@ -343,7 +346,7 @@ export default function HomePage() {
     launchingRef.current = true;
     setLaunching(true);
     setErrorMsg(null);
-    const resolvedVoice = opts?.voiceStrategyOverride ?? voiceStrategy;
+    const resolvedVoice = nativeMode ? "gemini_live" : opts?.voiceStrategyOverride ?? voiceStrategy;
     const resolvedDifficulty = opts?.difficultyOverride ?? difficulty;
     const resolvedArchetype =
       opts?.archetypeOverride !== undefined
@@ -363,7 +366,7 @@ export default function HomePage() {
           tts_mode: ttsMode,
           call_type: callType,
           archetype_override: resolvedArchetype,
-          custom_voice_id: selectedCustomVoiceId || null,
+          custom_voice_id: nativeMode || providerMode === "hybrid_cf_gemini" ? null : selectedCustomVoiceId || null,
         }),
       });
       if (res.status === 401) {
@@ -393,7 +396,7 @@ export default function HomePage() {
   function handleStartClick(opts?: LaunchCallOptions) {
     if (launchingRef.current || !selectedProductId) return;
     const effectiveVoice = opts?.voiceStrategyOverride ?? voiceStrategy;
-    if (!status?.learner.voice_recording_consent && effectiveVoice !== "silent_dev") {
+    if (!status?.learner.voice_recording_consent && (nativeMode || effectiveVoice !== "silent_dev")) {
       pendingLaunchOptsRef.current = opts ?? null;
       setConsentError(null);
       consentDialogRef.current?.showModal();
@@ -956,7 +959,7 @@ export default function HomePage() {
               <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-300">
                 <input type="checkbox" className="mt-1 shrink-0 accent-teal-300" checked={reviewVoice}
                   onChange={e => setReviewVoice(e.target.checked)} />
-                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 4 minutes of my mic turns from across the call to Google Gemini at hang-up for confidence, modulation and speech flow feedback. PitchCraft saves assessments for personal comparisons. Use server audio.</span>
+                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 4 minutes of my mic turns from across the call to Google Gemini at hang-up for confidence, modulation and speech flow feedback. PitchCraft saves assessments for personal comparisons. Works with live voice or server audio.</span>
               </label>
               <div className="hero-actions flex flex-wrap items-center gap-3 pt-2">
                 <button
@@ -1591,6 +1594,14 @@ export default function HomePage() {
                       </div>
                     </div>
 
+                    {nativeMode || providerMode === "hybrid_cf_gemini" ? (
+                      <p className="text-xs leading-relaxed text-sky-100/85">
+                        {nativeMode
+                          ? "Gemini handles both sides of the audio connection. Connect your mic on the call screen when ready."
+                          : "B2 uses Gemini speech with a browser fallback. Whisper needs separate credentials."}
+                      </p>
+                    ) : (
+                      <>
                     {/* Voice Engine */}
                     <div>
                       <span className="mb-2 block text-xs font-medium text-slate-200">AI Voice Engine</span>
@@ -1695,6 +1706,8 @@ export default function HomePage() {
                       onCloneVoice={(language) => void handleCloneVoice(language)}
                       onDeleteClonedVoice={(voiceId) => void handleDeleteClonedVoice(voiceId)}
                     />
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -2192,7 +2205,7 @@ export default function HomePage() {
           </button>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-          Your spoken audio is transcribed to run the sales simulation and generate your post-call debrief. Transcripts stay on your local machine and can be deleted in one click from the debrief screen.
+          Your selected voice providers process your audio. PitchCraft saves transcripts on the server for coaching and debriefs. Voice review may send speech samples for analysis. Use fictional details in this lab. You can delete a session from the debrief.
         </p>
         {consentError && (
           <div

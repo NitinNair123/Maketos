@@ -241,6 +241,12 @@ async def test_session_persists_all_four_modes_and_pins_webrtc_voice_without_tur
             await client.delete(f"/api/sessions/{sid}")
 
 
+async def _saved_state(session_id):
+    async with AsyncSessionLocal() as db:
+        session = await db.get(SimulationSession, session_id)
+        return (await db.get(Customer, session.customer_id)).world_state_json
+
+
 async def _load_hidden_budget_numbers(session_id: str) -> tuple[int, int]:
     async with AsyncSessionLocal() as db:
         sim = await db.get(SimulationSession, session_id)
@@ -357,6 +363,10 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert start_a2.status_code == 200
         sid_a2 = start_a2.json()["session_id"]
 
+        first_turn = await client.post(f"/api/sessions/{sid_a2}/live-webrtc/sync-turn", json={
+            "speaker": "trainee", "transcript": "Namaste, this is Anil from the training team.",
+        })
+        assert first_turn.status_code == 200
         boot_a2 = await client.post(f"/api/sessions/{sid_a2}/live-webrtc/bootstrap")
         assert boot_a2.status_code == 200
         assert secret_key not in boot_a2.text
@@ -371,6 +381,9 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         _, _, duplex_json = captured_calls[0]
         assert duplex_json["model"] == "gemini-live-duplex-1"
         assert duplex_json["store"] is False
+        assert duplex_json["input_mode"] == "silent"
+        assert "this is Anil" in duplex_json["input"][0]["text"]
+        assert "Skip greetings" in duplex_json["system_instruction"]
         assert duplex_json["generation_config"]["thinking_level"] == "low"
         assert duplex_json["generation_config"]["speech_config"][0]["language"] == "en-US"
 
@@ -416,6 +429,7 @@ async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
         # Clear gemini_api_key so background rubric + end debrief run via deterministic local fallback (0 HTTP calls)
         monkeypatch.setattr(settings, "gemini_api_key", "")
 
+        before = await _saved_state(sid)
         # 1. Tool-call gate check on Turn 1: Close Gate must be locked and leak zero hidden ceilings
         tool_resp = await client.post(
             f"/api/sessions/{sid}/live-webrtc/tool-call",
@@ -431,6 +445,7 @@ async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
         assert tool_body["name"] == "check_buyer_deal_state"
         assert tool_body["result"]["can_agree_to_buy_now"] is False
 
+        assert await _saved_state(sid) == before
         serialized_tool = json.dumps(tool_body)
         for hidden_num in (true_budget, hard_cap):
             assert str(hidden_num) not in serialized_tool
@@ -440,6 +455,7 @@ async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
         sync_rep = await client.post(
             f"/api/sessions/{sid}/live-webrtc/sync-turn",
             json={
+                "event_id": "connection:1",
                 "speaker": "trainee",
                 "transcript": "Namaste! Before talking numbers, what specific outcome matters most to you right now?",
                 "interrupted": False,
@@ -447,6 +463,8 @@ async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
             },
         )
         assert sync_rep.status_code == 200
+        replay = await client.post(sync_rep.request.url, json=json.loads(sync_rep.request.content))
+        assert replay.status_code == 200 and replay.json()["turn_index"] == 1
         sync_rep_data = sync_rep.json()
         assert sync_rep_data["turn_index"] == 1
         assert sync_rep_data["speaker"] == "trainee"
@@ -493,4 +511,39 @@ async def test_live_webrtc_tool_call_sync_turns_and_debrief(monkeypatch):
         assert "behind_the_curtain" in debrief
         assert "methodology_scorecard" in debrief
 
+        closed = await client.post(tool_resp.request.url, json=json.loads(tool_resp.request.content))
+        assert closed.status_code == 409
+        await client.delete(f"/api/sessions/{sid}")
+
+
+@pytest.mark.asyncio
+async def test_interrupted_buyer_and_sticky_transport_switch(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "sarvam_api_key", "")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        product = (await client.get("/api/products")).json()[0]
+        start = await client.post("/api/sessions", json={
+            "product_id": product["id"], "language_style": "hinglish", "difficulty": "medium",
+            "provider_mode": "gemini_duplex_webrtc", "voice_strategy": "silent_dev",
+        })
+        sid = start.json()["session_id"]
+        url = f"/api/sessions/{sid}/live-webrtc"
+        cut = await client.post(url + "/sync-turn", json={
+            "speaker": "customer", "transcript": "Goodbye", "interrupted": True,
+            "event_id": "buyer:1",
+        })
+        assert cut.status_code == 200
+        assert not cut.json()["call_ended"] and cut.json()["transcript"].endswith("…")
+        monkeypatch.setattr(settings, "sarvam_api_key", "offline-key")
+        changed = (await client.post(url + "/fallback")).json()
+        assert changed["provider_mode_info"]["id"] == "gemini_sarvam_voice"
+        assert changed["pinned_voice"]["provider"] == "sarvam"
+        assert (await client.post(url + "/fallback")).json() == changed
+        saved = await _saved_state(sid)
+        assert saved["pinned_voice"] == changed["pinned_voice"]
+        assert saved["provider_mode"] == "gemini_sarvam_voice"
+        assert (await client.post(url + "/sync-turn", json={
+            "speaker": "trainee", "transcript": "Late packet",
+        })).status_code == 409
         await client.delete(f"/api/sessions/{sid}")

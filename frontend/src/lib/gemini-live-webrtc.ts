@@ -1,5 +1,9 @@
 "use client";
 
+import { LiveReview } from "./live-review";
+import { prepareInput, connectInput } from "./voice-input";
+import { downsampleTo16k, encodeWav16BitMono } from "./audio-recorder";
+import { LiveTranscript, TurnWriter, type SpeechEvent, type SpeechTurn } from "./live-transcript";
 import {
   GoogleGenAI,
   InteractionWebRTCConnection,
@@ -21,6 +25,8 @@ export interface GeminiLiveWebRTCCallbacks {
   onInterimTranscript: (speaker: "trainee" | "customer", text: string) => void;
   onFinalizedTurn: (synced: LiveWebRTCSyncResponse) => void;
   onInterrupted?: () => void;
+  onReview?: (sample: Blob) => void;
+  onReviewUnavailable?: () => void;
   onQuotaOrError: (message: string, isQuota: boolean) => void;
 }
 
@@ -37,7 +43,26 @@ export class GeminiLiveWebRTCClient {
   private audioElement: HTMLAudioElement | null = null;
   private transport: InteractionWebRTCTransport | null = null;
   private connection: InteractionWebRTCConnection | null = null;
-  private transcriptBuffers = new Map<string, { source: "user" | "model"; text: string; finalized: boolean }>();
+  private reviewContext: AudioContext | null = null;
+  private review?: LiveReview;
+  private readonly writer = new TurnWriter();
+  private readonly transcripts = new LiveTranscript(
+    crypto.randomUUID(),
+    (speaker, text) => { if (!this.closed) this.callbacks.onInterimTranscript(speaker, text); },
+    (turn) => { void this.save(turn); },
+  );
+
+  private save(turn: SpeechTurn) {
+    return this.writer.enqueue(async () => {
+      const synced = await syncLiveWebRTCTurn(this.sessionId, turn);
+      if (!this.closed) this.callbacks.onFinalizedTurn(synced);
+    }, () => {
+      if (this.closed) return;
+      this.callbacks.onQuotaOrError("The transcript stopped saving. Your review may be incomplete.", false);
+      void this.close();
+    });
+  }
+
 
   constructor(
     sessionId: string,
@@ -51,7 +76,7 @@ export class GeminiLiveWebRTCClient {
 
   async start(): Promise<void> {
     if (this.closed) return;
-    this.callbacks.onStatus("connecting", "Minting ephemeral WebRTC session…");
+    this.callbacks.onStatus("connecting", "Connecting your microphone…");
 
     try {
       const boot = await bootstrapLiveWebRTC(this.sessionId, this.modeOverride);
@@ -86,6 +111,7 @@ export class GeminiLiveWebRTCClient {
       const isQuota = /429|quota|rate.?limit|exceeded/i.test(msg);
       this.callbacks.onStatus("error", msg);
       this.callbacks.onQuotaOrError(msg, isQuota);
+      await this.close();
     }
   }
 
@@ -119,6 +145,9 @@ export class GeminiLiveWebRTCClient {
     }
 
     this.connection = conn;
+    if (this.callbacks.onReview && !this.reviewContext && !this.reviewStopped) {
+      void this.attachReview(this.mediaStream);
+    }
     this.callbacks.onStatus(this.muted ? "muted" : "live");
     void this.consumeEvents(conn, interactionId, authToken);
   }
@@ -158,6 +187,7 @@ export class GeminiLiveWebRTCClient {
         }
 
         if (eventType === "output.interrupted") {
+          this.transcripts.accept({event_type: eventType});
           this.callbacks.onAiSpeakingChange(false);
           this.callbacks.onInterrupted?.();
           continue;
@@ -176,7 +206,7 @@ export class GeminiLiveWebRTCClient {
           eventType === "output.transcript.delta" ||
           eventType === "output.transcript.stop"
         ) {
-          this.handleTranscriptEvent(eventType, evt);
+          this.transcripts.accept(evt as SpeechEvent);
           continue;
         }
 
@@ -192,66 +222,18 @@ export class GeminiLiveWebRTCClient {
           const isQuota = /rate_limit|quota|too_many_requests|429/i.test(`${code} ${message}`);
           this.callbacks.onStatus("error", message);
           this.callbacks.onQuotaOrError(message, isQuota);
+          await this.close();
+          return;
         }
       }
+      if (!this.closed) throw new Error("Live audio disconnected. Switch voice mode to continue.");
     } catch (err) {
       if (this.closed) return;
       const msg = err instanceof Error ? err.message : "Live WebRTC stream disconnected.";
       const isQuota = /429|quota|rate_limit|too_many_requests/i.test(msg);
       this.callbacks.onStatus("error", msg);
       this.callbacks.onQuotaOrError(msg, isQuota);
-    }
-  }
-
-  private handleTranscriptEvent(eventType: string, evt: Record<string, unknown>): void {
-    const tid = String(evt.transcript_id || `${evt.source || "model"}-default`);
-    const rawSource = String(evt.source || "model");
-    const source: "user" | "model" = rawSource === "user" ? "user" : "model";
-    const speaker: "trainee" | "customer" = source === "user" ? "trainee" : "customer";
-    const chunkText = typeof evt.text === "string" ? evt.text : "";
-    const transcriptionType = String(evt.transcription_type || "");
-
-    const existing = this.transcriptBuffers.get(tid) || {
-      source,
-      text: "",
-      finalized: false,
-    };
-    if (existing.finalized) return;
-
-    if (eventType === "output.transcript.start") {
-      existing.text = chunkText || existing.text;
-    } else if (chunkText) {
-      if (transcriptionType === "final") {
-        existing.text = chunkText;
-      } else {
-        existing.text = existing.text ? `${existing.text}${chunkText}` : chunkText;
-      }
-    }
-    this.transcriptBuffers.set(tid, existing);
-
-    const cleaned = existing.text.trim();
-    if (cleaned) {
-      this.callbacks.onInterimTranscript(speaker, cleaned);
-    }
-
-    if (eventType === "output.transcript.stop" || transcriptionType === "final") {
-      existing.finalized = true;
-      this.transcriptBuffers.set(tid, existing);
-      this.callbacks.onInterimTranscript(speaker, "");
-      if (cleaned) {
-        void syncLiveWebRTCTurn(this.sessionId, {
-          speaker,
-          transcript: cleaned,
-        })
-          .then((synced) => {
-            if (!this.closed) {
-              this.callbacks.onFinalizedTurn(synced);
-            }
-          })
-          .catch(() => {
-            // non-fatal sync error
-          });
-      }
+      await this.close();
     }
   }
 
@@ -293,11 +275,45 @@ export class GeminiLiveWebRTCClient {
     }
   }
 
+  private reviewStopped = false;
+
+  private async attachReview(stream: MediaStream) {
+    const failed = () => {
+      if (this.closed || this.reviewStopped) return;
+      this.stopReview();
+      this.callbacks.onReviewUnavailable?.();
+    };
+    try {
+      const ctx = this.reviewContext = new AudioContext();
+      await Promise.all([ctx.resume(), prepareInput(ctx)]);
+      if (this.closed || ctx !== this.reviewContext) return;
+      const review = this.review = new LiveReview(ctx.sampleRate, frames => {
+        if (this.reviewStopped) return;
+        try {
+          this.callbacks.onReview?.(encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)));
+        } catch { failed(); }
+      });
+      this.transcripts.review = review;
+      review.setMuted(this.muted);
+      connectInput(ctx, stream, review, failed);
+    } catch { failed(); }
+  }
+
+  stopReview() {
+    this.reviewStopped = true;
+    this.review?.setMuted(true);
+    this.review = undefined;
+    this.transcripts.review = undefined;
+    void this.reviewContext?.close().catch(() => {});
+    this.reviewContext = null;
+  }
+
   setMuted(nextMuted: boolean): boolean {
+    this.review?.setMuted(nextMuted);
     this.muted = nextMuted;
     if (this.transport) {
       this.transport.setAudioEnabled(!nextMuted);
-      this.callbacks.onStatus(nextMuted ? "muted" : "live");
+      if (this.connection) this.callbacks.onStatus(nextMuted ? "muted" : "live");
     }
     return this.muted;
   }
@@ -316,15 +332,11 @@ export class GeminiLiveWebRTCClient {
       content: [{ type: "text", text: trimmed }],
       mode: "immediate",
     } as never);
-    const synced = await syncLiveWebRTCTurn(this.sessionId, {
-      speaker: "trainee",
-      transcript: trimmed,
-      interrupted: true,
+    await this.save({
+      speaker: "trainee", transcript: trimmed, interrupted: false,
+      event_id: "typed:" + crypto.randomUUID(),
     });
-    if (!this.closed) {
-      this.callbacks.onFinalizedTurn(synced);
-    }
-    return true;
+    return this.writer.drain();
   }
 
   private stopLocalMedia(): void {
@@ -344,16 +356,23 @@ export class GeminiLiveWebRTCClient {
     }
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  async close(): Promise<boolean> {
+    if (this.closed) return this.writer.drain();
     this.closed = true;
+    // Release the mic before waiting for any network round trip.
+    this.stopLocalMedia();
+    this.transcripts.flush();
+    this.stopReview();
     this.callbacks.onAiSpeakingChange(false);
     const conn = this.connection;
     this.connection = null;
     this.transport = null;
     if (conn) {
       try {
-        await conn.complete();
+        await Promise.race([
+          conn.complete(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("Close timed out")), 1500)),
+        ]);
       } catch {
         try {
           conn.detach();
@@ -362,7 +381,7 @@ export class GeminiLiveWebRTCClient {
         }
       }
     }
-    this.stopLocalMedia();
     this.callbacks.onStatus("closed");
+    return this.writer.drain();
   }
 }
