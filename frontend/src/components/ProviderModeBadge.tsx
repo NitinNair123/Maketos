@@ -168,14 +168,14 @@ export function ProviderModeBadge({
             }`}
           >
             {webrtcStatus === "live"
-              ? "WEBRTC LIVE · BARGE-IN READY"
+              ? "MIC ON"
               : webrtcStatus === "connecting"
-                ? "CONNECTING WEBRTC…"
+                ? "CONNECTING…"
                 : webrtcStatus === "muted"
-                  ? "WEBRTC MIC MUTED"
+                  ? "MUTED"
                   : webrtcStatus === "error"
-                    ? "WEBRTC ERROR"
-                    : "WEBRTC ENDED"}
+                    ? "AUDIO ERROR"
+                    : "DISCONNECTED"}
           </span>
         ) : isFallback ? (
           <span className="shrink-0 rounded-full border border-amber-300/45 bg-amber-500/25 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-100">
@@ -187,12 +187,12 @@ export function ProviderModeBadge({
           </span>
         ) : (
           <span className="shrink-0 rounded-full border border-emerald-300/35 bg-emerald-500/18 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-100">
-            LIVE
+            {isWebRTC ? "MIC OFF" : actualProviders ? "IN USE" : "SELECTED"}
           </span>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+      <div className={(isWebRTC ? "hidden sm:flex" : "flex") + " flex-wrap items-center gap-1.5 font-mono text-[10px]"}>
         {[
           { k: "Brain", v: brainLabel, ok: brainLive },
           { k: "STT", v: sttLabel, ok: sttLive },

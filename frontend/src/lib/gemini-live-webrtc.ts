@@ -79,11 +79,6 @@ export class GeminiLiveWebRTCClient {
     this.callbacks.onStatus("connecting", "Connecting your microphone…");
 
     try {
-      const boot = await bootstrapLiveWebRTC(this.sessionId, this.modeOverride);
-      if (this.closed) return;
-      this.bootstrapInfo = boot;
-      this.isDuplex = Boolean(boot.is_duplex);
-
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -97,6 +92,15 @@ export class GeminiLiveWebRTCClient {
         return;
       }
 
+      // A denied mic must not consume a provider session. Keep the track
+      // disabled locally until a scoped connection is actually available.
+      this.mediaStream.getAudioTracks().forEach(track => { track.enabled = false; });
+      const boot = await bootstrapLiveWebRTC(this.sessionId, this.modeOverride);
+      if (this.closed) return;
+      this.bootstrapInfo = boot;
+      this.isDuplex = Boolean(boot.is_duplex);
+
+      this.mediaStream.getAudioTracks().forEach(track => { track.enabled = !this.muted; });
       const audioEl = document.createElement("audio");
       audioEl.autoplay = true;
       audioEl.setAttribute("playsinline", "true");

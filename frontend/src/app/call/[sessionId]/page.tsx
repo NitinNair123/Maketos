@@ -561,10 +561,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   // Live call duration timer
   useEffect(() => {
-    if (callEnded || loadingSession || isRinging) return;
+    if (callEnded || loadingSession || isRinging || (isWebRTCActive && webrtcStatus !== "live" && webrtcStatus !== "muted")) return;
     const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(id);
-  }, [callEnded, loadingSession, isRinging]);
+  }, [callEnded, loadingSession, isRinging, isWebRTCActive, webrtcStatus]);
 
   // Hydrate call from sessionStorage (StrictMode-safe) or backend API
   useEffect(() => {
@@ -2142,6 +2142,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
   function toggleNativeMic() {
     if (!nativeRequested) {
+      stopVoicePlayback();
       setNativeRequested(true);
       return;
     }
@@ -2229,8 +2230,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     }
   }
 
-  const nativeUnavailable = callEnded || loadingSession || endingCall || isRinging || switchingVoice ||
+  const nativeUnavailable = callEnded || loadingSession || endingCall || isRinging || coworkListening || switchingVoice ||
     (nativeRequested && (webrtcStatus === "error" || webrtcStatus === "closed"));
+  const allowText = !isWebRTCActive || (providerModeInfo?.id === "gemini_live_webrtc" &&
+    (webrtcStatus === "live" || webrtcStatus === "muted"));
+  const lineState = !nativeRequested ? "Mic off" : webrtcStatus === "live" ? "Listening" :
+    webrtcStatus === "muted" ? "Mic muted" : webrtcStatus === "closed" || webrtcStatus === "error"
+      ? "Disconnected" : "Connecting…";
   const nativeAction = !nativeRequested ? "Connect mic" : webrtcMuted ? "Unmute mic" : "Mute mic";
   const firstName = leadCard?.full_name?.split(" ")[0] || "Prospect";
   const isPinnedBrowserVoice = pinnedVoice?.provider === "browser_fallback";
@@ -2367,11 +2373,10 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       </div>
 
       {isWebRTCActive && !nativeRequested && !webrtcErrorNote && !callEnded && !endingCall && !loadingSession && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-200/15 bg-sky-950/60 px-4 py-2 text-xs text-sky-100 sm:px-6" role="status">
-          <span>Mic off · Live audio goes to Google. PitchCraft saves the transcript.</span>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-sky-950/60 px-4 py-2 text-xs text-sky-100 sm:px-6" role="status">
+          <span className="min-w-0 flex-1 leading-relaxed">Google processes live audio. PitchCraft saves the transcript.</span>
           <div className="flex gap-2">
-            <button type="button" className="rounded-lg px-2 py-2 text-sky-200 hover:bg-white/10" onClick={() => void switchVoice()} disabled={switchingVoice || isRinging}>Use B1 instead</button>
-            <button type="button" className="rounded-lg bg-sky-300 px-3 py-2 font-semibold text-sky-950 disabled:opacity-50" onClick={toggleNativeMic} disabled={switchingVoice || isRinging}>Connect mic</button>
+            <button type="button" className="rounded-lg px-2 py-2 text-sky-200 hover:bg-white/10" onClick={() => void switchVoice()} disabled={switchingVoice || isRinging}>Use B1 · Sarvam</button>
           </div>
         </div>
       )}
@@ -2703,11 +2708,11 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                   ) : isRecording ? (
                     <span className="text-[11px] font-medium text-rose-300">Listening to you...</span>
                   ) : (
-                    <span className="text-[11px] text-zinc-400">On the line</span>
+                    <span className="text-[11px] text-zinc-400">{isWebRTCActive ? lineState : "On the line"}</span>
                   )}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
-                  {pinnedVoice && <span className="truncate">{pinnedVoice.voice_label}</span>}
+                  {pinnedVoice && <span className="truncate">{isWebRTCActive ? pinnedVoice.voice_id + (providerModeInfo?.id === "gemini_duplex_webrtc" ? " · Duplex" : " · Live") : pinnedVoice.voice_label}</span>}
                   {!isPracticeBranch && (callNumber > 1 || daysElapsed != null) && (
                     <span className="rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
                       Follow-Up Call · Day +{daysElapsed ?? 3}
@@ -2771,7 +2776,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                     ? "Buyer thinking..."
                     : isAiSpeaking
                     ? "Buyer speaking..."
-                    : "Line open · Ready"}
+                    : isWebRTCActive ? lineState : "Line open · Ready"}
                 </span>
               </div>
             </div>
@@ -3104,7 +3109,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                             ? "animate-pulse bg-sky-300"
                             : webrtcStatus === "muted"
                             ? "bg-amber-300"
-                            : "bg-rose-400"
+                            : !nativeRequested ? "bg-slate-400" : "bg-rose-400"
                         }`}
                       />
                       <span>
@@ -3375,9 +3380,9 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 </div>
               )}
 
-              <p className="cowork-tip hidden text-center text-[11px] text-slate-400 sm:block">
+              {!isWebRTCActive && <p className="cowork-tip hidden text-center text-[11px] text-slate-400 sm:block">
                 Tip: Just say <span className="font-semibold text-cyan-300/90">&ldquo;Hey Cowork, share the pricing doc&rdquo;</span> anytime while speaking — no button needed.
-              </p>
+              </p>}
 
               {customerCutInBanner && (
                 <div className="flex justify-center">
@@ -3418,8 +3423,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               {isWebRTCActive ? (
                 <p className="text-center text-[11px] text-sky-300/85">
                   {providerModeInfo?.id === "gemini_duplex_webrtc"
-                    ? "Duplex 1 · Speak over the buyer when needed. Best in English with headphones."
-                    : "Live 1 · You can interrupt the buyer. Use headphones to reduce echo."}
+                    ? "Duplex 1 · Voice only, best in English. Tap Cowork for a private command."
+                    : "Live 1 · Interrupt naturally. Tap Cowork to pause the buyer mic for a private command."}
                 </p>
               ) : micMode === "auto" ? (
                 <p className="text-center text-[11px] text-sky-300/80">
@@ -3430,7 +3435,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               ) : null}
 
               {/* Quick Sales Moves Bar */}
-              {!callEnded && (() => {
+              {allowText && !callEnded && (() => {
                 const testDiscountPrice = Math.round((productInfo?.selling_price || 25000) * 0.6);
                 const quickMoves = [
                   {
@@ -3481,7 +3486,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               })()}
 
               {/* Sleek Text Input Bar */}
-              <form onSubmit={handleTextSubmit} className="relative flex items-center gap-2">
+              {allowText && <form onSubmit={handleTextSubmit} className="relative flex items-center gap-2">
                 <input
                   value={textInput}
                   disabled={processingTurn || callEnded || loadingSession}
@@ -3497,7 +3502,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
                 >
                   Send
                 </button>
-              </form>
+              </form>}
             </div>
           </div>
         </section>

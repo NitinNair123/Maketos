@@ -769,6 +769,7 @@ export default function HomePage() {
                 modeInfo={status.provider_modes?.find((m) => m.id === providerMode) || null}
                 modeKey={providerMode}
                 variant="compact"
+                className="hidden sm:inline-flex"
               />
               <div className="glass-dock">
                 <button
@@ -943,15 +944,26 @@ export default function HomePage() {
                 />
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 font-semibold text-white">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
-                  12 voice modes
+                  <span className="capitalize">{languageStyle}</span>
                 </span>
               </div>
               <h1 className="text-3xl font-bold leading-[1.1] tracking-tight text-white sm:text-5xl">
                 PitchCraft 3.0 <span className="text-gradient-animated">Practice lab</span>
               </h1>
               <p className="max-w-xl text-sm leading-relaxed text-sky-100/80 sm:text-[15px]">
-                Handle objections, defend your price and get feedback after the call.
+                {callType === "cold_call"
+                  ? "They weren’t expecting your call. Earn a minute before you pitch."
+                  : "They asked for information. Find out what prompted the enquiry before you pitch."}
               </p>
+              <div className="inline-flex gap-1 rounded-xl border border-sky-200/15 bg-slate-950/40 p-1" role="group" aria-label="Choose the opening">
+                {(["cold_call", "warm_inbound"] as const).map(kind => (
+                  <button type="button" key={kind} aria-pressed={callType === kind} onClick={() => setCallType(kind)}
+                    className={"rounded-lg px-4 py-2 text-xs font-semibold transition-colors " +
+                      (callType === kind ? "bg-teal-200 text-slate-950" : "text-slate-300 hover:bg-white/10")}>
+                    {kind === "cold_call" ? "Cold call" : "Warm enquiry"}
+                  </button>
+                ))}
+              </div>
               <div className="pitch-shortcuts">
                 <a href="#pitches"><span>Pitch</span><strong>{selectedProduct?.name || "Choose a pitch"}</strong></a>
                 <a href="#setup">Call setup <span aria-hidden="true">↓</span></a>
@@ -959,7 +971,7 @@ export default function HomePage() {
               <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-slate-300">
                 <input type="checkbox" className="mt-1 shrink-0 accent-teal-300" checked={reviewVoice}
                   onChange={e => setReviewVoice(e.target.checked)} />
-                <span><strong className="text-teal-200">Review my delivery.</strong> Send up to 4 minutes of my mic turns from across the call to Google Gemini at hang-up for confidence, modulation and speech flow feedback. PitchCraft saves assessments for personal comparisons. Works with live voice or server audio.</span>
+                <span><strong className="text-teal-200">Review my delivery.</strong> At hang-up, send up to 4 minutes of my speech to Google Gemini for feedback on confidence, modulation and flow. PitchCraft saves my scores.</span>
               </label>
               <div className="hero-actions flex flex-wrap items-center gap-3 pt-2">
                 <button
