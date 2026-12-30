@@ -1360,7 +1360,9 @@ async def process_conversation_turn_stream(
                 return _sse_event("voice_delivered", {"chunk_index": c_idx})
             return _sse_event("audio_chunk", payload)
 
-        def _schedule_chunk(raw_chunk: str) -> str:
+        single_tts_turn = (world_state.pinned_voice.provider == "gemini") and not silent_dev
+
+        def _schedule_chunk(raw_chunk: str, *, schedule_tts: bool = True) -> str:
             nonlocal chunk_index, leak_aborted
             sanitized_tail = " ".join(sanitized_chunks)[-60:] if sanitized_chunks else ""
             safe_chunk, leaked = sanitize_streamed_chunk(
@@ -1376,7 +1378,8 @@ async def process_conversation_turn_stream(
             sanitized_chunks.append(safe_chunk)
             c_idx = chunk_index
             chunk_index += 1
-            pending_tts_tasks.append(asyncio.create_task(_synth_chunk(c_idx, safe_chunk)))
+            if schedule_tts and not single_tts_turn:
+                pending_tts_tasks.append(asyncio.create_task(_synth_chunk(c_idx, safe_chunk)))
             # Captions and synthesis consume exactly the same approved clause.
             return _sse_event("text_delta", {"delta": (" " if c_idx else "") + safe_chunk})
 
@@ -1439,6 +1442,10 @@ async def process_conversation_turn_stream(
             if not sanitized_chunks:
                 if caption := _schedule_chunk(_clean_spoken_reply("", world_state)):
                     yield caption
+
+            if single_tts_turn and sanitized_chunks:
+                # Batch Gemini TTS into 1 request per turn to avoid free-tier per-chunk 429 bursts.
+                pending_tts_tasks.append(asyncio.create_task(_synth_chunk(0, " ".join(sanitized_chunks))))
 
             while pending_tts_tasks:
                 evt = await pending_tts_tasks.pop(0)

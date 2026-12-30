@@ -396,7 +396,7 @@ class LLMRouter:
 
         target_model = model_override or settings.gemini_model
         gen_cfg: dict = {"maxOutputTokens": max_tokens, "temperature": temperature}
-        if target_model.startswith("gemini-2.5"):
+        if target_model.startswith(("gemini-2.5", "gemini-3", "gemini-4", "gemini-helium")):
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:streamGenerateContent?alt=sse"
@@ -638,7 +638,7 @@ class LLMRouter:
 
         target_model = model_override or settings.gemini_model
         gen_cfg: dict = {"maxOutputTokens": max_tokens, "temperature": temperature}
-        if target_model.startswith("gemini-2.5"):
+        if target_model.startswith(("gemini-2.5", "gemini-3", "gemini-4", "gemini-helium")):
             # Disable hidden thinking tokens so fast conversational replies stay low-latency
             gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
         if json_mode:
