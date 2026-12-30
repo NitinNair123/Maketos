@@ -115,7 +115,7 @@ After every call, inspect *What You Did Well*, *Mistakes & Missed Opportunities*
    - Click **Delete Session → Delete Permanently** to verify 1-click DPDP purge (`404`).
 6. Track progress in **Behavioral Gaming & Retention (`/#rewards`)**: climb **6 ranked tiers** (`Bronze Caller` → `Master Closer`), keep **daily practice streaks** with multipliers & **Streak Freeze Shields**, claim **3 daily quests**, arm a **High-Stakes 2× Boost**, unlock **6 player cards**, and compare standings on the privacy-safe org leaderboard.
 7. Open **Deal Calc** from Studio or Live Call to model discounts, 18% GST, EMI, and ROI payback mid-negotiation — and say **"Hey Cowork"** (or tap the button) during a call to share grounded docs from the shared vault (`backend/shared_docs/`).
-8. Visit **Supervisor (`/team`)** to review team KPIs, filter calls by type/outcome/language, spot recurring coaching flags, copy a 1-on-1 brief, export CSV, or assign the next practice drill (with zero raw transcripts or audio exposed), and try the standalone **Web Voice Coach** at **`/voice-coach.html`**.
+8. **Private/assigned accounts only:** Visit **Supervisor (`/team`)** to review team KPIs, filter calls by type/outcome/language, spot recurring coaching flags, copy a 1-on-1 brief, export CSV, or assign the next practice drill (with zero raw transcripts or audio exposed), and try the standalone **Web Voice Coach** at **`/voice-coach.html`**.
 
 ---
 
