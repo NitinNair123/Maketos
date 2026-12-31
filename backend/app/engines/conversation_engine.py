@@ -15,7 +15,7 @@ from app.engines.prism_evaluator import evaluate_turn_with_prism
 from app.engines.rubric_scorer import apply_bounded_rubric_update, heuristic_rubric_fallback
 from app.engines.situational_context import buyer_context, conversation_guidance, situation_prompt
 from app.models.domain import CustomerWorldState
-from app.prompts.registry import RUBRIC_JUDGE_SYSTEM_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
+from app.prompts.registry import PHONE_SPEAKER_TEMPLATE, RUBRIC_JUDGE_SYSTEM_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
 
 
 @dataclass
@@ -342,14 +342,16 @@ class SentenceChunker:
                 break
 
             # 2. For rapid first-chunk audio, flush at a comma/semicolon once we have >= 7 words
-            cm = _CLAUSE_SPLIT_RE.search(self._buf)
-            if cm:
+            # A short lead-in ("Actually, ...") must not hide a later
+            # speakable clause. Never flush the lead-in by itself.
+            for cm in _CLAUSE_SPLIT_RE.finditer(self._buf):
                 candidate = self._buf[: cm.end()].strip()
                 if len(candidate.split()) >= self._clause_min_words:
                     flushed.append(candidate)
                     self._buf = self._buf[cm.end() :]
-                    continue
-            break
+                    break
+            else:
+                break
 
         # A short echo is useful on its own. Suppress it only if the
         # model also gives a substantive follow-up in the same reply.
@@ -474,7 +476,9 @@ def prepare_fast_speaking_turn(
         shared_document_context=shared_document_context,
     )
 
-    system_prompt = SPEAKER_SYSTEM_TEMPLATE.format(
+    phone = state.provider_mode == "gemini_sarvam_voice" and state.psych.language_style in {"hindi", "hinglish"}
+    template = PHONE_SPEAKER_TEMPLATE if phone else SPEAKER_SYSTEM_TEMPLATE
+    system_prompt = template.format(
         persona_summary=sanitized.persona_summary,
         self_memory_summary=sanitized.self_memory_summary,
         relationship_memory_summary=sanitized.relationship_memory_summary,
@@ -510,6 +514,13 @@ def prepare_fast_speaking_turn(
         system_prompt += "\n" + move.instruction
         system_prompt += turn_direction(state.psych, exchange, move)
         system_prompt += "\n" + lead_direction(state.psych, bool(relationship_memory))
+        if phone:
+            system_prompt += (
+                "\nGive ONE short spoken sentence and hand the conversation back. Start with a natural short clause. "
+                "Keep the first thought under 12 words when possible. Never pack a second objection or a list into it. "
+                "If asked about price, react to this offer. Do not volunteer a competitor, quote, or a new concern. "
+                "Only mention details you actually know. Preserve any necessary conditions."
+            )
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]

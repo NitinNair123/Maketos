@@ -45,3 +45,55 @@ async def test_draft_lifetime_is_a_single_speaker_turn():
     channel.begin()
     assert channel.prediction is None
     await channel.close()
+
+
+def test_drafts_keep_all_details_outside_a_known_verb_ending():
+    draft = forecast("दोपहर में मैसेज करें तो दो घंटे में जवाब", final=False)
+    assert draft and draft == forecast("दोपहर में message करें तो 2 घंटे में जवाब मिलता है।", final=True)
+    for change in ("एक घंटे में जवाब मिलता है", "दो घंटे में जवाब नहीं मिलता है",
+                   "दो घंटे में जवाब मिलता है लेकिन हर दिन नहीं"):
+        assert draft != forecast("दोपहर में message करें तो " + change, final=True)
+
+
+def test_short_lead_in_does_not_block_the_next_clause():
+    from app.engines.conversation_engine import SentenceChunker
+
+    chunker = SentenceChunker(clause_min_words=5)
+    assert chunker.feed("Accha, ") == []
+    assert chunker.feed("ye toh mujhe samajh aaya, par ab") == ["Accha, ye toh mujhe samajh aaya,"]
+    assert chunker.flush() == "par ab"
+
+
+@pytest.mark.asyncio
+async def test_stalled_voice_cools_only_that_call_and_never_switches_mid_reply(monkeypatch):
+    import asyncio
+    from app.engines import llm_client
+
+    monkeypatch.setattr(llm_client.settings, "gemini_api_key", "test")
+    monkeypatch.setattr(llm_client.settings, "sarvam_api_key", "test")
+    monkeypatch.setattr(llm_client, "_VOICE_FAILOVER_SECONDS", .01)
+    router = llm_client.LLMRouter()
+    calls = []
+
+    async def slow(**kwargs):
+        calls.append("gemini")
+        if len(calls) == 1:
+            await asyncio.sleep(1)
+        yield "एक बात"
+        raise TimeoutError
+
+    async def quick(**kwargs):
+        calls.append("sarvam")
+        yield "दूसरी बात"
+
+    monkeypatch.setattr(router, "_stream_gemini", slow)
+    monkeypatch.setattr(router, "_stream_sarvam", quick)
+    async def run(call):
+        return [t async for t in router.generate_stream(
+            "prompt", [], session_affinity=call, provider_order_override=["gemini", "sarvam"]
+        )]
+
+    assert await run("one") == [("दूसरी बात", "sarvam")]
+    assert await run("one") == [("दूसरी बात", "sarvam")]
+    assert await run("two") == [("एक बात", "gemini")]
+    assert calls == ["gemini", "sarvam", "sarvam", "gemini"]

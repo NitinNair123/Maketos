@@ -39,6 +39,7 @@ class LLMRouter:
             "fallback_calls": 0,
         }
         self._consecutive_failures: dict[str, int] = {}
+        self._voice_stall_until: dict[str, float] = {}
 
     def get_telemetry_snapshot(self) -> dict[str, int]:
         return dict(self._telemetry)
@@ -201,6 +202,12 @@ class LLMRouter:
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Yields (token_chunk, provider_used) via SSE streaming from Sarvam 105B, Groq, or Gemini with seamless fallback."""
         order = provider_order_override or self._provider_order()
+        # Give another caller a fair first try. A silent provider in this call
+        # should not cost the next few turns another multi-second pause.
+        voice_pair = bool(session_affinity and provider_order_override and order[:2] == ["gemini", "sarvam"]
+                          and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"))
+        if voice_pair and self._voice_stall_until.get(session_affinity, 0) > time.monotonic():
+            order = ["sarvam", "gemini", *order[2:]]
         for position, provider in enumerate(order):
             if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
                 yielded_any = False
@@ -251,14 +258,16 @@ class LLMRouter:
 
             elif provider == "gemini" and settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
                 yielded_any = False
+                can_switch = False
                 try:
                     # When the configured next provider is ready, a slow first
                     # token should fail over directly instead of stacking waits.
                     can_switch = bool(position + 1 < len(order) and order[position + 1] == "sarvam"
                                       and settings.sarvam_api_key.strip()
                                       and not self._in_cooldown("sarvam"))
+                    deadline = min(_VOICE_FAILOVER_SECONDS, .74) if voice_pair else _VOICE_FAILOVER_SECONDS
                     async for chunk in self._gemini_voice_tokens(
-                        first_token_seconds=_VOICE_FAILOVER_SECONDS if can_switch else 3.5,
+                        first_token_seconds=deadline if can_switch else 3.5,
                         retry=not can_switch,
                         system_prompt=system_prompt,
                         messages=messages,
@@ -274,6 +283,10 @@ class LLMRouter:
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
+                    if voice_pair and can_switch and not yielded_any and isinstance(exc, TimeoutError):
+                        if len(self._voice_stall_until) >= 512:
+                            self._voice_stall_until.pop(next(iter(self._voice_stall_until)))
+                        self._voice_stall_until[session_affinity] = time.monotonic() + 25
                     logger.warning("Gemini stream failed (%s)", type(exc).__name__)
                     if yielded_any:
                         return

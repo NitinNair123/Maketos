@@ -214,7 +214,9 @@ def decide(exchange: Exchange, text: str, signals: SyncTurnSignals, *,
         return Move("review", "React to receipt. If reviewing, check one relevant detail against what was said. Do not recite the file.")
     if exchange.promised and not shared and signals.asked_to_close:
         return Move("promise", f"You were promised material about {exchange.promised}. A promise is not delivery. If still needed, ask to see it before deciding.")
-    if _QUESTION.search(text):
+    if _QUESTION.search(text) or re.search(
+        r"(?:आपके|aapke) (?:बजट|budget) (?:में|mein) (?:फिट|fit) (?:होता है|होगा|hota hai|hoga)[।. ]*$", text
+    ):
         return Move("answer", "Answer just the part you'd actually share. For a simple question, stop after the answer. No automatic counterquestion.")
     if busy:
         return Move("limited", "Keep the time limit you set. Let them get to the point or end the exchange.")

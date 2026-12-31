@@ -1043,7 +1043,7 @@ async def live_voice(socket: WebSocket, session_id: str):
         await socket.accept()
         realtime.channels[key] = channel
         await realtime.listen(socket, language, channel, authorize, completed, brand=brand,
-                              anticipate=anticipate if language.bcp47 in ("hi-IN", "en-IN") else None)
+                              anticipate=anticipate if language.code in ("hinglish", "hindi") else None)
     except Exception as exc:
         logger.info("Voice stream closed (%s)", type(exc).__name__)
     finally:
@@ -1277,9 +1277,8 @@ async def process_conversation_turn_stream(
         if (matched_slot is None and predicted.updated_state == world_state
                 and not sync_signals.consecutive_repeat_count and not sync_signals.asked_to_close
                 and not sync_signals.off_topic_or_trolling and not sync_signals.severe_disrespect_or_spam_push
-                and predicted.sync_signals.offered_price == sync_signals.offered_price
-                and predicted.sync_signals.offered_discount_pct == sync_signals.offered_discount_pct
-                and predicted.sync_signals.buyer_move == sync_signals.buyer_move):
+                and world_state.psych.deal_outcome == "in_progress"
+                and predicted.sync_signals == sync_signals):
             matched_slot = predicted
         else:
             predicted.cancel()

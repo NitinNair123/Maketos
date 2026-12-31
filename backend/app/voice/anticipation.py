@@ -84,23 +84,70 @@ def _topic(topic: str) -> str:
     return " ".join(words).replace("प्रेप", "prep")
 
 
+# A recognizer often revises the script of a borrowed word at finalization.
+# The default path preserves the entire utterance. Only predict endings of
+# common Hindi predicates. Later additions, amounts and negations must match.
+_LOANWORDS = {
+    "डाउट": "doubt", "डाउट्स": "doubts", "मेंटोर": "mentor", "मेंटर": "mentor",
+    "प्लीज़": "please", "प्लीज": "please", "सॉरी": "sorry", "पेमेंट": "payment",
+    "मैसेज": "message", "मेसेज": "message", "कॉल": "call", "फोन": "phone",
+    "सपोर्ट": "support", "प्लान": "plan", "ट्रायल": "trial", "डेमो": "demo",
+    "रिफंड": "refund", "प्राइस": "price", "ऑफर": "offer", "सर्विस": "service",
+}
+_PERIODS = {"एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5", "छह": "6"}
+_ENDINGS = (
+    (r"(?:मिलता|मिलती|रहता|रहती|आता|आती|होता|होती|लगता|लगती|सकता|सकती|देता|देती)", " है"),
+    (r"(?:सकते|चाहते|सुनते|बताते|करते|देते|रहते|मिलते|होते|जाते)", " हैं"),
+    (r"(?:ले|देख|बता|भेज)", " दीजिए"),
+    (r"(?:अभी|अब) payment", " कर दीजिए"),
+    (r"(?:मिनट|घंटे|दिन) में (?:जवाब|reply|response)", " मिलता है"),
+)
+_COMPLETE = re.compile(r" (?:मिलेगा|मिलेगी|करेंगे|दीजिए|सकेंगे|सकती है|सकते हैं|मिलता है|मिलती है|करते हैं|सुनते हैं|देते हैं|चाहते हैं|रहता है|रहती है|लगता है|लगती है|होती है|होता है|आती है|आता है)$")
+
+
+def _completion(words: str, final: bool) -> Forecast | None:
+    tokens = words.split()
+    if len(tokens) < 4 or any(mark in words for mark in ("₹", "बजे", "tomorrow", "कल ", "cowork")):
+        return None
+    for i, token in enumerate(tokens):
+        tokens[i] = _LOANWORDS.get(token, token)
+        if token in _PERIODS and i + 1 < len(tokens) and tokens[i+1] in ("घंटे", "मिनट", "दिन"):
+            tokens[i] = _PERIODS[token]
+    phrase = " ".join(tokens)
+    if not final:
+        for verb, ending in _ENDINGS:
+            if re.search(" " + verb + "$", phrase):
+                phrase += ending
+                break
+    return Forecast("completion", phrase) if _COMPLETE.search(phrase) else None
+
+
 def forecast(text: str, *, final: bool) -> Forecast | None:
     if len(text) > 230 or any(c in text for c in "/%+-=;"):
         return None
     words = _words(text)
+    if not final:
+        # Start after enough letters to identify a weekday. Validate the entire
+        # list on the final, including any extra days or exceptions.
+        for day in ("सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार"):
+            prefix, _, last = words.rpartition(" ")
+            if prefix.endswith(" और") and len(last) >= 3 and day.startswith(last):
+                words = prefix + " " + day
+                break
     window = _WINDOW.fullmatch(words)
     if window:
-        days = window["days"].replace("वीकेंड", "weekend").replace("्स", "s").replace("वीकडेज़", "weekdays")
+        days = {"वीकेंड्स": "weekends", "वीकेंड": "weekend",
+                "वीकडेज़": "weekdays"}.get(window["days"], window["days"])
         service = "classes" if window["service"].startswith(("कक्षा", "क्लास")) else window["service"]
         return Forecast("restriction", f"{window['lead']}{service} सिर्फ {days} को हैं।")
-    if not words or _NEGATIVE.search(words):
+    if not words or _NEGATIVE.search(words.replace("पहले आपकी ", "आपकी ")):
         return None
     if _PERMISSION.fullmatch(words) or (
         not final and re.match(_GREET + r" (?:मैं|i am|this is) ", words)
     ):
-        return Forecast("permission", "I am calling from our company. Can we talk for a minute?")
+        return Forecast("permission", "I am calling from my company. Can we talk briefly now?")
     if not final and re.search(r"(?:अभी|क्या आप) (?:एक|दो|1|2) मिन", words):
-        return Forecast("permission", "I am calling from our company. Can we talk for a minute?")
+        return Forecast("permission", "I am calling from my company. Can we talk briefly now?")
 
     # Keep the subject of discovery, including the product or exam, verbatim.
     parts = _TOPIC.fullmatch(words)
@@ -116,6 +163,8 @@ def forecast(text: str, *, final: bool) -> Forecast | None:
         term = price["term"] or ""
         return Forecast("price", f"{term} फीस ₹{price['amount']} है। क्या ये आपके लिए ठीक रहेगा?".strip())
 
+    if not final:
+        words = re.sub(r" (?:ब|बज)$", " बजे", words)
     if not final and re.search(r"मैं आपको (?:कल|आज) (?:शाम|सुबह|दोपहर) [^ ]+ बजे", words):
         words = re.sub(r"( बजे).*", r"\1", words) + " फोन करूँ"
     if _CALL.fullmatch(words) and re.search(r"(?:call|phone|कॉल|फोन|फ़ोन)", words):
@@ -125,4 +174,4 @@ def forecast(text: str, *, final: bool) -> Forecast | None:
             return None
         day = "tomorrow" if "tomorrow" in words or "कल" in words else "today"
         return Forecast("callback", f"Can I call you back {day} at {slot:%I:%M %p} IST?")
-    return None
+    return _completion(words, final)

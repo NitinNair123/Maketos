@@ -226,7 +226,9 @@ async def listen(browser, language, channel, authorize, completed, *, brand="", 
                 await browser.send_json(dict(type="final" if final else "partial", text=text, capture=channel.capture_id))
                 # The private draft survives "resume" (a pause within the same
                 # utterance). It never contains audio and has no commit authority.
-                if anticipate and not channel.prediction and not warmed and combined:
+                if anticipate and not channel.prediction and not warmed and combined and (
+                    not final or (not future.cancelled() and channel.final is future)
+                ):
                     guess = forecast(combined, final=False)
                     if guess:
                         await anticipate(guess, key, interrupted)
