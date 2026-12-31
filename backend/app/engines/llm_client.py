@@ -199,6 +199,7 @@ class LLMRouter:
         model_override: str | None = None,
         session_affinity: str | None = None,
         provider_order_override: list[str] | None = None,
+        early_voice: bool = False,
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Yields (token_chunk, provider_used) via SSE streaming from Sarvam 105B, Groq, or Gemini with seamless fallback."""
         order = provider_order_override or self._provider_order()
@@ -206,7 +207,7 @@ class LLMRouter:
         # should not cost the next few turns another multi-second pause.
         voice_pair = bool(session_affinity and provider_order_override and order[:2] == ["gemini", "sarvam"]
                           and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"))
-        if voice_pair and self._voice_stall_until.get(session_affinity, 0) > time.monotonic():
+        if voice_pair and not early_voice and self._voice_stall_until.get(session_affinity, 0) > time.monotonic():
             order = ["sarvam", "gemini", *order[2:]]
         for position, provider in enumerate(order):
             if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
@@ -265,7 +266,10 @@ class LLMRouter:
                     can_switch = bool(position + 1 < len(order) and order[position + 1] == "sarvam"
                                       and settings.sarvam_api_key.strip()
                                       and not self._in_cooldown("sarvam"))
-                    deadline = min(_VOICE_FAILOVER_SECONDS, .74) if voice_pair else _VOICE_FAILOVER_SECONDS
+                    # A forecast started during an introduction or price quote
+                    # can afford more time without making the caller wait.
+                    budget = 1.45 if early_voice else .74
+                    deadline = min(_VOICE_FAILOVER_SECONDS, budget) if voice_pair else _VOICE_FAILOVER_SECONDS
                     async for chunk in self._gemini_voice_tokens(
                         first_token_seconds=deadline if can_switch else 3.5,
                         retry=not can_switch,

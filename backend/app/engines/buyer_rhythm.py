@@ -118,12 +118,18 @@ def resume_direction(history: list[dict]) -> str:
     return "\n" + "\n".join(lines)
 
 
-def yield_after_thought(text: str, move: str) -> bool:
+def yield_after_thought(text: str, move: str, *, focus: str = "") -> bool:
     """Conversational floor, only at a completed thought during open discovery."""
     if move not in {"answer", "evaluate", "react", "listen", "pending", "absorb", "permission"}:
         return False
     if not text.endswith(("?", "!", "।", ".")) or text.endswith(("...", "…")):
         return False
+    # Grade, age and schedule numbers often occur in a complete answer.
+    # This scope excludes negotiations, time bookings, conditions and exits.
+    if (focus in {"discovery", "restriction"} and len(text.split()) >= 7
+            and not re.search(r"₹|\b(?:if|unless|provided|pay|buy|only if|agar|kal|callback|tomorrow|i agree|rs)\b"
+                              r"|अगर|लेकिन अगर|पेमेंट|रुपये|खरीद|कल |बजे", text.casefold())):
+        return True
     if re.search(
         r"\d|₹|\b(?:if|unless|only|agree|buy|pay|enrol|enroll|yes|but|except|nahi|agar|lekin|"
         r"kal|callback|call|tomorrow|later|pehle|before|instead)\b|अगर|लेकिन|पहले|कल |बजे|फोन|कॉल|खरीद|पेमेंट",

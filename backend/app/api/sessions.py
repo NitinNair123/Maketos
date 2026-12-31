@@ -936,7 +936,7 @@ async def speculate_conversation_turn(
     return await _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause)
 
 
-async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False, *, registry=speculator):
+async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False, *, registry=speculator, focus=''):
     if is_micro_pause and len(rolling.split()) >= 4 and not is_cowork_wake_command(rolling):
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -955,8 +955,10 @@ async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, 
             interrupted_customer=interrupted,
             relationship_memory=rel_memory,
             competitor_names=_collect_competitor_names(product_row, world_state),
+            phone_focus=focus,
         )
         registry.start_speculation(
+            focus=focus,
             session_id=session_id,
             utterance_id=utterance_id,
             transcript=rolling,
@@ -1019,7 +1021,7 @@ async def live_voice(socket: WebSocket, session_id: str):
             if guess.kind == "restriction" and guess.request.startswith(("रुक", "wait", "1 second", "एक सेकंड")):
                 interrupted = True
             result = await _prewarm(db, session_id, call, customer, state, guess.request,
-                                    utterance_id, True, interrupted, registry=channel.drafts)
+                                    utterance_id, True, interrupted, registry=channel.drafts, focus=guess.kind)
             if result["status"] == "prewarming":
                 channel.prediction = guess
 
@@ -1245,6 +1247,7 @@ async def process_conversation_turn_stream(
     # A prediction is private to the authenticated capture. It can contribute
     # tokens only. Always rebuild the state, gates and scoring from the final.
     predicted = None
+    focus = ""
     if from_server_stt and source and source.prediction:
         guess = source.prediction
         if (not customer_interrupted_trainee and not rag_context
@@ -1280,6 +1283,7 @@ async def process_conversation_turn_stream(
                 and world_state.psych.deal_outcome == "in_progress"
                 and predicted.sync_signals == sync_signals):
             matched_slot = predicted
+            focus = guess.kind
         else:
             predicted.cancel()
     speculative_hit = matched_slot is not None
@@ -1438,7 +1442,7 @@ async def process_conversation_turn_stream(
             if leaked:
                 leak_aborted = True
             sanitized_chunks.append(safe_chunk)
-            if short_turn and yield_after_thought(" ".join(sanitized_chunks), sync_signals.buyer_move):
+            if short_turn and yield_after_thought(" ".join(sanitized_chunks), sync_signals.buyer_move, focus=focus):
                 yielded_floor = True
             c_idx = chunk_index
             chunk_index += 1

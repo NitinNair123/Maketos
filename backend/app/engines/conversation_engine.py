@@ -403,6 +403,18 @@ def sanitize_streamed_chunk(
     return cleaned, False
 
 
+# Fixed directions for predicted requests. Only confirmed speech can use these
+# drafts. Giving a model every possible quote and concern on a small phone
+# turn encourages a sales monologue, even when told to keep it brief.
+_PHONE_FOCUS = {
+    "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
+    "discovery": "Give ONE specific difficulty that matters to you. Start with the difficulty, not your biography. Stop there.",
+    "restriction": "React to how the restricted schedule affects you. Focus on the gap in availability. No switch of subject.",
+    "price": "Say how affordable the amount feels in one short thought. Keep the reason personal. No market comparisons.",
+    "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. No backstory.",
+}
+
+
 def prepare_fast_speaking_turn(
     state: CustomerWorldState,
     conversation_history: list[dict[str, str]],
@@ -412,6 +424,7 @@ def prepare_fast_speaking_turn(
     customer_interrupted_trainee: bool = False,
     shared_document_context: str = "",
     competitor_names: list[str] | None = None,
+    phone_focus: str = "",
 ) -> tuple[CustomerWorldState, SyncTurnSignals, str, list[dict[str, str]]]:
     """Shared <5ms pre-speech gate + DisclosurePolicy compiler used by both /turn and /turn/stream."""
     # Strict mutual exclusion: if the customer cut in on the trainee, never penalize the trainee for interrupting
@@ -478,14 +491,19 @@ def prepare_fast_speaking_turn(
 
     phone = state.provider_mode == "gemini_sarvam_voice" and state.psych.language_style in {"hindi", "hinglish"}
     template = PHONE_SPEAKER_TEMPLATE if phone else SPEAKER_SYSTEM_TEMPLATE
+    focus = _PHONE_FOCUS.get(phone_focus) if phone and state.psych.deal_outcome == "in_progress" else None
+    if focus:
+        # Preserve all decision limits and prior commitments. Omit optional
+        # pitches, comparison figures and alternatives unless actually requested.
+        template = "On this phone turn: " + focus + "\n" + template
     system_prompt = template.format(
         persona_summary=sanitized.persona_summary,
         self_memory_summary=sanitized.self_memory_summary,
         relationship_memory_summary=sanitized.relationship_memory_summary,
         communication_rules=sanitized.communication_rules,
         current_emotion_and_tone=sanitized.current_emotion_and_tone,
-        budget_instruction=sanitized.budget_instruction,
-        competitor_claim_instruction=sanitized.competitor_claim_instruction,
+        budget_instruction=("Do not disclose a budget." if focus and phone_focus != "price" else sanitized.budget_instruction),
+        competitor_claim_instruction=("No competitor claims." if focus else sanitized.competitor_claim_instruction),
         active_objections="; ".join(sanitized.active_objections_to_press) or "None remaining",
         prior_claims="; ".join(sanitized.prior_claims_you_must_not_contradict) or "None yet",
         shared_document_context=sanitized.shared_document_context,
@@ -523,6 +541,8 @@ def prepare_fast_speaking_turn(
             )
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
+    if focus:
+        system_prompt += "\n" + focus + " Finish ONE natural sentence, then stop and listen."
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]
     return state, sync_signals, system_prompt, recent_msgs
 

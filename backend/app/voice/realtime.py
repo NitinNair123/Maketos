@@ -18,6 +18,8 @@ from app.voice.sarvam_provider import _to_v4_speaker, emotion_to_bulbul_prosody
 
 logger = logging.getLogger(__name__)
 channels = {}
+# Once the first audio packet has arrived the stream must never be replayed.
+_WARM_FIRST_AUDIO_SECONDS = .85
 
 
 def trim_leading_quiet(audio: str) -> str:
@@ -87,7 +89,7 @@ class VoiceChannel:
 
     async def warm(self):
         async with self.lock:
-            if self.output is None and not self.closed:
+            if not self.closed and (self.output is None or self.output.close_code is not None):
                 try:
                     self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
                                                       send_completion_event="true")
@@ -112,7 +114,8 @@ class VoiceChannel:
             first = None
             try:
                 # A silent socket must not block all subsequent speech behind this lock.
-                async with asyncio.timeout(3.5) as deadline:
+                ready = self.output is not None and self.output.close_code is None
+                async with asyncio.timeout(_WARM_FIRST_AUDIO_SECONDS if ready else 3.5) as deadline:
                     if self.output is None or self.output.close_code is not None:
                         self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
                                                           send_completion_event="true")
@@ -177,7 +180,7 @@ async def listen(browser, language, channel, authorize, completed, *, brand="", 
     warmed = ""
 
     async def upload():
-        nonlocal active, ending, started, size, interrupted, warmed
+        nonlocal active, ending, started, size, interrupted, warmed, warm
         while True:
             msg = await asyncio.wait_for(browser.receive(), timeout=90)
             if msg["type"] == "websocket.disconnect":
@@ -193,6 +196,8 @@ async def listen(browser, language, channel, authorize, completed, *, brand="", 
                 channel.muted_turn = msg["text"][5:]
             elif msg.get("text") in ("start", "resume") and not active:
                 await authorize()
+                if warm.done() and (channel.output is None or channel.output.close_code is not None):
+                    warm = asyncio.create_task(channel.warm())
                 active = (secrets.token_hex(12), channel.begin(msg["text"] == "resume"))
                 started, size = time.monotonic(), 0
                 interrupted, warmed = False, ""

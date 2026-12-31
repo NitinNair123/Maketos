@@ -145,9 +145,9 @@ def forecast(text: str, *, final: bool) -> Forecast | None:
     if _PERMISSION.fullmatch(words) or (
         not final and re.match(_GREET + r" (?:मैं|i am|this is) ", words)
     ):
-        return Forecast("permission", "I am calling from my company. Can we talk briefly now?")
+        return Forecast("permission", "नमस्ते, क्या अभी बात कर सकते हैं?")
     if not final and re.search(r"(?:अभी|क्या आप) (?:एक|दो|1|2) मिन", words):
-        return Forecast("permission", "I am calling from my company. Can we talk briefly now?")
+        return Forecast("permission", "नमस्ते, क्या अभी बात कर सकते हैं?")
 
     # Keep the subject of discovery, including the product or exam, verbatim.
     parts = _TOPIC.fullmatch(words)

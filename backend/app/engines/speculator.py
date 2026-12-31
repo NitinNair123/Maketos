@@ -144,6 +144,7 @@ class SpeculatorRegistry:
         recent_msgs: list[dict[str, str]],
         interrupted: bool = False,
         history_size: int | None = None,
+        focus: str = "",
     ) -> SpeculativeSlot:
         self._prune_expired()
         skey = (self._loop_id(), session_id)
@@ -172,6 +173,7 @@ class SpeculatorRegistry:
                     temperature=0.78,
                     provider_order_override=get_llm_order(slot.updated_state.provider_mode),
                     session_affinity=session_id,
+                    **({"early_voice": True} if focus in {"permission", "price"} else {}),
                 ):
                     slot.tokens.append((delta, prov))
                     slot.notify.set()

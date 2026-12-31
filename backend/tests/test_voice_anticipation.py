@@ -97,3 +97,39 @@ async def test_stalled_voice_cools_only_that_call_and_never_switches_mid_reply(m
     assert await run("one") == [("दूसरी बात", "sarvam")]
     assert await run("two") == [("एक बात", "gemini")]
     assert calls == ["gemini", "sarvam", "sarvam", "gemini"]
+
+
+def test_finish_one_concrete_detail_without_clipping_terms():
+    from app.engines.buyer_rhythm import yield_after_thought
+
+    fact = "My daughter has been in class 12 since April."
+    assert yield_after_thought(fact, "answer", focus="discovery")
+    assert not yield_after_thought(fact, "answer")
+    assert not yield_after_thought("I will pay only if we agree on ₹15000.", "answer", focus="restriction")
+    assert not yield_after_thought("She is in class 12 and needs help,", "answer", focus="discovery")
+
+
+@pytest.mark.asyncio
+async def test_warm_synthesis_stall_releases_socket_before_standard_fallback(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from app.voice import realtime
+
+    class SilentSocket:
+        close_code = None
+
+        async def send(self, data):
+            pass
+
+        async def recv(self):
+            await asyncio.sleep(5)
+
+        async def close(self):
+            self.close_code = 1000
+
+    channel = VoiceChannel(None)
+    channel.output = socket = SilentSocket()
+    monkeypatch.setattr(realtime, "_WARM_FIRST_AUDIO_SECONDS", .02)
+    voice = SimpleNamespace(voice_id="shubh", language_code="hi-IN")
+    assert await asyncio.wait_for(channel.speak("first", "एक बात", voice, "calm"), .3) is None
+    assert socket.close_code and channel.output is None and "first" in channel.disabled
