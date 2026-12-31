@@ -205,6 +205,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [turns, setTurns] = useState<TurnItem[]>([]);
   const [liveMood, setLiveMood] = useState<string>("guarded");
   const [callEnded, setCallEnded] = useState<boolean>(false);
+  const finishVoiceReply = useRef(false);
   const [callOutcome, setCallOutcome] = useState<string>("in_progress");
   const [callType, setCallType] = useState<"cold_call" | "warm_inbound">("cold_call");
   const [isRinging, setIsRinging] = useState<boolean>(false);
@@ -1230,6 +1231,7 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
               setCoachWhisper(payload.coach_whisper.trim());
             }
             if (payload.call_ended) {
+              finishVoiceReply.current = !!link && link === voiceLink.current && !suppressOutput.current;
               setCallEnded(true);
               setCallOutcome(typeof payload.outcome === "string" ? payload.outcome : "completed");
             }
@@ -1942,7 +1944,8 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       duplex?.close();
       voiceLink.current?.close();
       voiceLink.current = null;
-      player.disablePCM();
+      player.disablePCM(finishVoiceReply.current);
+      finishVoiceReply.current = false;
       stream?.getTracks().forEach(track => track.stop());
       if (context) void context.close();
     };

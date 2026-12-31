@@ -1295,6 +1295,13 @@ async def process_conversation_turn_stream(
     events = asyncio.Queue(maxsize=32)
 
     first_frame = True
+    # A closing turn can tear down the voice socket as soon as SSE reports
+    # completion. Send its tail on the same ordered channel as that event.
+    closing_audio = (
+        is_callback_offer(rep_text, world_state.psych.language_style)
+        or world_state.psych.deal_outcome != "in_progress"
+        or sync_signals.final_farewell or sync_signals.asked_to_close
+    )
 
     async def emit_audio(frame):
         nonlocal first_frame
@@ -1313,7 +1320,7 @@ async def process_conversation_turn_stream(
                 except (RuntimeError, WebSocketDisconnect):
                     pass
             return
-        if fast_start is True:
+        if fast_start is True and not closing_audio:
             channel = realtime.channels.get((user_id_str, session_id, voice_channel))
             if channel:
                 await channel.browser.send_json(frame)

@@ -29,16 +29,33 @@ export class AudioPlayerQueue {
   private sources = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
 
+  private finalAudioTimer?: ReturnType<typeof setTimeout>;
+
   enablePCM() {
+    if (this.pcm) this.disablePCM();
     const ctx = this.pcm = new AudioContext();
     this.gain = ctx.createGain();
     this.gain.connect(ctx.destination);
     void ctx.resume();
   }
 
-  disablePCM() {
+  disablePCM(finishReply = false) {
+    const ctx = this.pcm;
+    if (finishReply && ctx && this.sources.size && ctx.state !== "closed") {
+      // Mic teardown must be immediate. Output has its own clock: the server
+      // can finish while several seconds of audio are already queued locally.
+      this.duck(false);
+      clearTimeout(this.finalAudioTimer);
+      const remaining = Math.max(0, this.nextTime - ctx.currentTime);
+      this.finalAudioTimer = setTimeout(() => {
+        if (this.pcm === ctx) this.disablePCM();
+      }, Math.min(60000, remaining * 1000 + 1500));
+      return;
+    }
+    clearTimeout(this.finalAudioTimer);
+    this.finalAudioTimer = undefined;
     this.stopPCM();
-    if (this.pcm) void this.pcm.close();
+    if (ctx && ctx.state !== "closed") void ctx.close();
     this.pcm = undefined;
     this.gain = undefined;
   }
@@ -73,6 +90,9 @@ export class AudioPlayerQueue {
     source.connect(this.gain);
     source.onended = () => {
       this.sources.delete(source);
+      if (!this.sources.size && this.finalAudioTimer !== undefined && this.pcm === ctx) {
+        this.disablePCM();
+      }
       if (!this.sources.size && !this.draining) this.notifySpeaking(false);
     };
     this.playingText = text;
@@ -181,7 +201,8 @@ export class AudioPlayerQueue {
   }
 
   stop(): void {
-    this.stopPCM();
+    if (this.finalAudioTimer !== undefined) this.disablePCM();
+    else this.stopPCM();
     if (this.reduced && this.currentUtterance) window.speechSynthesis.resume();
     this.held = null;
     this.reduced = false;
