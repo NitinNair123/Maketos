@@ -87,3 +87,25 @@ def test_confirmed_time_with_followup_agenda():
     assert agreement(offer, reply, NOW)["agenda"] == "refund terms"
     assert not agreement(offer, "Fine, 6 pm works only if you send the refund terms first.", NOW)
     assert not agreement(offer, "Fine, 7 pm works but bring the brochure on that call.", NOW)
+
+
+@pytest.mark.parametrize("offer,answer", [
+    ("अच्छा, तो क्या मैं आपको कल शाम 5:00 बजे फिर फ़ोन करूं?", "हाँ, ठीक है। उस समय मैं फ्री रहूँगा, बात करते हैं।"),
+    ("क्या मैं आपको कल शाम पाँच बजे फिर फोन करूँ?", "हाँ, ठीक है। कल शाम पाँच बजे कर लीजिये।"),
+    ("Okay, can I call you back tomorrow evening 5:00 baje?", "Haan, theek hai. Kal paanch baje call kar lijiye."),
+    ("Kal shaam paanch baje call karun?", "Haan, theek hai."),
+    ("कल शाम ५ बजे फिर फ़ोन करूँ?", "हाँ, कल शाम ५ बजे बात करते हैं।"),
+])
+def test_spoken_callback(offer, answer):
+    from app.engines.conversation_engine import is_callback_offer
+    assert is_callback_offer(offer, "hindi")
+    assert agreement(offer, answer, NOW)["start"].endswith("T17:00:00+05:30")
+
+
+@pytest.mark.parametrize("answer", [
+    "हाँ", "हाँ, लेकिन पहले फीस बताइए।", "हाँ, कल शाम छह बजे बात करते हैं।",
+    "Haan theek hai, kal subah paanch baje call kar lena", "ठीक है?", "नहीं, कल मत करना",
+    "ठीक है। कल शाम 5:30 बजे बात करते हैं।", "आज शाम पाँच बजे कर लीजिये।",
+])
+def test_uncertain_or_changed_spoken_time(answer):
+    assert agreement("कल शाम पाँच बजे कॉल करूँ?", answer, NOW) is None

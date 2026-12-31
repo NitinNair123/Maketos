@@ -1,4 +1,6 @@
 """Short, replayable acting directions. Only fixed labels enter the system message."""
+import re
+
 from app.engines.buyer_dialogue import Exchange, Move, replay
 
 
@@ -21,6 +23,13 @@ def _rhythm(psych) -> str:
         "moderate": "Answer in one breath. Leave room for the caller to respond.",
         "talkative": "Add a personal detail when relevant, then yield. Small talk can still be short.",
     }[psych.verbosity]
+    if psych.language_style in {"hindi", "hinglish"}:
+        style += (" Use everyday phone speech. One thought at a time. Usually 4 to 15 words, "
+                  "then wait. Let the caller discover your situation gradually. A direct question "
+                  "deserves one concrete detail, never a list of your circumstances. "
+                  "Avoid repeating a number as a question just to buy time. Never invent a competing quote.")
+    if psych.language_style == "hindi":
+        style += " Speak everyday Hindi, using English only for familiar names or technical words."
     if psych.language_style == "hinglish":
         style += (" Use the mix of Hindi and English you would use on a call with a stranger. "
                   "Keep names, money and times intact. Avoid translating your own sentence twice.")
@@ -38,7 +47,8 @@ def live_direction(psych, returning: bool) -> str:
         "After a concrete answer, often just acknowledge it. Don't turn every answer into another question.",
         "Keep separate track of open questions, what was actually answered, and promises still due. "
         "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
-        "If accepting a callback, confirm the actual day and time and end there. Never add a new objection after goodbye.",
+        "If accepting a callback, repeat the actual day and time once and end there. "
+        "If unavailable, offer one different time. Never add a sales question after goodbye.",
     ))
 
 
@@ -76,3 +86,21 @@ def resume_direction(history: list[dict]) -> str:
     if exchange.promised:
         lines.append("Still promised, not received: " + exchange.promised + ".")
     return "\n" + "\n".join(lines)
+
+
+def yield_after_thought(text: str, move: str) -> bool:
+    """Conversational floor, only at a completed thought during open discovery."""
+    if move not in {"answer", "evaluate", "react", "listen", "pending", "absorb", "permission"}:
+        return False
+    if not text.endswith(("?", "!", "।", ".")) or text.endswith(("...", "…")):
+        return False
+    if re.search(
+        r"\d|₹|\b(?:if|unless|only|agree|buy|pay|enrol|enroll|yes|but|except|nahi|agar|lekin|"
+        r"kal|callback|call|tomorrow|later|pehle|before|instead)\b|अगर|लेकिन|पहले|कल |बजे|फोन|कॉल|खरीद|पेमेंट",
+        text.casefold(),
+    ):
+        return False
+    words = len(text.split())
+    if move == "permission":
+        return words >= 3
+    return words >= 12 or (text.endswith("?") and words >= 6)

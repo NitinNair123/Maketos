@@ -313,15 +313,17 @@ _FINANCE_KEYWORDS_RE = re.compile(
 )
 
 _COLD_CALL_DAILY_CONTEXTS = (
-    "Stuck in bumper-to-bumper traffic heading to a client meeting; picked up on Bluetooth with limited patience.",
-    "Just stepped out of a daily standup with literally 2 minutes before the next review call.",
-    "Reviewing GST invoices at the shop counter while staff keep waiting for sign-off.",
-    "Between back-to-back calls during a rushed lunch break at your desk.",
-    "Wrapping up a tense vendor follow-up call; picked up thinking this might be a delivery or callback.",
-    "In the middle of school drop-off / family errand in a noisy parking lot, short on time.",
-    "Clearing urgent WhatsApp approvals and month-end emails before a 4 PM deadline.",
-    "Stepped into the office corridor between meetings; can only spare a minute if it's genuinely relevant.",
+    "Stepping out for lunch. Can spare a moment if the call is relevant.",
+    "Waiting for a delivery. You picked up because you thought it was the courier.",
+    "In the middle of an errand. Speak briefly if the caller gets to the point.",
+    "On the way home, stopped in a noisy parking lot.",
+    "Checking messages during a short break. You have a couple of minutes.",
+    "At home between tasks. No particular rush, but you weren't expecting this call.",
 )
+
+
+def native_voice_name(gender: str) -> str:
+    return "Achird" if gender == "male" else "Fola"
 
 
 def _infer_product_domain(
@@ -485,10 +487,11 @@ def select_pinned_voice(gender: str, language_style: str, preferred_strategy: st
             language_code=lang_spec.bcp47,
         )
     if strategy == "gemini_live" and has_gemini:
+        preset = native_voice_name(gender)
         return PinnedVoiceProfile(
             provider="gemini_live",
-            voice_id="Fola",
-            voice_label="Fola · Gemini Live WebRTC",
+            voice_id=preset,
+            voice_label=f"{preset} · Gemini Live WebRTC",
             gender=gender,  # type: ignore[arg-type]
             language_code=lang_spec.bcp47,
         )
@@ -701,6 +704,7 @@ def generate_customer_world_state(
         known_requirement_value = (
             "Unsolicited cold call — prospect has NOT inquired and does not know your company or product yet."
         )
+        self_memory.usual_schedule = self_memory.daily_context
         self_memory.daily_context = rng.choice(_COLD_CALL_DAILY_CONTEXTS)
         initial_trust = max(20, arch["trust"] - 10)
         initial_patience = max(45, max(25, min(95, arch["patience"] + diff_patience_mod)) - 10)

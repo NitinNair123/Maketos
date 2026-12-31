@@ -311,7 +311,7 @@ def _record_spoken_budget_claim(state: CustomerWorldState, reply: str) -> None:
             break
 
 
-_SENTENCE_SPLIT_RE = re.compile(r"(?:(?<!\d)\.(?!\d)|(?<=\d)\.(?=\s|$)|[!?।]+|—)(?:\s+|$)")
+_SENTENCE_SPLIT_RE = re.compile(r"(?:(?<!\d)\.(?!\d)|(?<=\d)\.(?=\s)|[!?।]+|—)(?:\s+|$)")
 _CLAUSE_SPLIT_RE = re.compile(r"(?<!\d)[,;:]\s+")
 
 

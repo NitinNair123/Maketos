@@ -67,6 +67,7 @@ def compile_disclosure_policy(
         f"Name: {_safe_prompt_text(identity.full_name, 80)}, {identity.age}, "
         f"{_safe_prompt_text(identity.profession, 100)} in {_safe_prompt_text(identity.city, 60)}. "
         f"{enquiry_clause}"
+        f"Use {state.pinned_voice.gender} grammatical agreement when referring to yourself. "
         f"Personality: {', '.join(psych.permanent_personality)}. "
         f"Speaking style: {_safe_prompt_text(identity.speaking_style, 140)}. "
         f"Category familiarity: {psych.knowledge_profile.replace('_', ' ')}. "
@@ -83,6 +84,8 @@ def compile_disclosure_policy(
         mem_parts.append(f"Main pain point: {_safe_prompt_text(self_mem.specific_pain_point, 180)}")
     if self_mem.daily_context:
         mem_parts.append(f"Daily schedule: {_safe_prompt_text(self_mem.daily_context, 160)}")
+    if self_mem.usual_schedule:
+        mem_parts.append(f"Usual routine, separate from right now: {_safe_prompt_text(self_mem.usual_schedule, 160)}")
     if self_mem.family_or_team_context:
         mem_parts.append(f"Family/team context: {_safe_prompt_text(self_mem.family_or_team_context, 160)}")
     if self_mem.current_alternative_used:

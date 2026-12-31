@@ -1,5 +1,6 @@
 "use client";
 
+import { LiveFloor } from "./live-floor";
 import { LiveReview } from "./live-review";
 import { prepareInput, connectInput } from "./voice-input";
 import { downsampleTo16k, encodeWav16BitMono } from "./audio-recorder";
@@ -43,7 +44,8 @@ export class GeminiLiveWebRTCClient {
   private audioElement: HTMLAudioElement | null = null;
   private transport: InteractionWebRTCTransport | null = null;
   private connection: InteractionWebRTCConnection | null = null;
-  private reviewContext: AudioContext | null = null;
+  private inputContext: AudioContext | null = null;
+  private floor?: LiveFloor;
   private review?: LiveReview;
   private readonly writer = new TurnWriter();
   private readonly transcripts = new LiveTranscript(
@@ -149,8 +151,8 @@ export class GeminiLiveWebRTCClient {
     }
 
     this.connection = conn;
-    if (this.callbacks.onReview && !this.reviewContext && !this.reviewStopped) {
-      void this.attachReview(this.mediaStream);
+    if (!this.inputContext && (!this.isDuplex || (this.callbacks.onReview && !this.reviewStopped))) {
+      void this.attachInput(this.mediaStream);
     }
     this.callbacks.onStatus(this.muted ? "muted" : "live");
     void this.consumeEvents(conn, interactionId, authToken);
@@ -281,26 +283,50 @@ export class GeminiLiveWebRTCClient {
 
   private reviewStopped = false;
 
-  private async attachReview(stream: MediaStream) {
+  private async attachInput(stream: MediaStream) {
     const failed = () => {
-      if (this.closed || this.reviewStopped) return;
-      this.stopReview();
-      this.callbacks.onReviewUnavailable?.();
+      if (this.closed) return;
+      const report = this.callbacks.onReview && !this.reviewStopped;
+      this.detachInput();
+      if (report) this.callbacks.onReviewUnavailable?.();
     };
     try {
-      const ctx = this.reviewContext = new AudioContext();
+      const ctx = this.inputContext = new AudioContext();
       await Promise.all([ctx.resume(), prepareInput(ctx)]);
-      if (this.closed || ctx !== this.reviewContext) return;
-      const review = this.review = new LiveReview(ctx.sampleRate, frames => {
-        if (this.reviewStopped) return;
-        try {
-          this.callbacks.onReview?.(encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)));
-        } catch { failed(); }
-      });
-      this.transcripts.review = review;
-      review.setMuted(this.muted);
-      connectInput(ctx, stream, review, failed);
+      if (this.closed || ctx !== this.inputContext) return;
+      // Duplex intentionally allows simultaneous speech. A1 yields locally.
+      if (!this.isDuplex) {
+        this.floor = new LiveFloor(ctx.sampleRate, held => {
+          if (this.audioElement) this.audioElement.muted = held;
+        });
+      }
+      if (this.callbacks.onReview && !this.reviewStopped) {
+        this.review = new LiveReview(ctx.sampleRate, frames => {
+          if (this.reviewStopped) return;
+          try {
+            this.callbacks.onReview?.(encodeWav16BitMono(downsampleTo16k(frames, ctx.sampleRate)));
+          } catch {
+            this.stopReview();
+            this.callbacks.onReviewUnavailable?.();
+          }
+        });
+        this.transcripts.review = this.review;
+        this.review.setMuted(this.muted);
+      }
+      connectInput(ctx, stream, { push: frame => {
+        if (this.closed || this.muted) return;
+        this.floor?.push(frame);
+        this.review?.push(frame);
+      } }, failed);
     } catch { failed(); }
+  }
+
+  private detachInput() {
+    this.floor?.reset();
+    this.floor = undefined;
+    this.stopReview();
+    void this.inputContext?.close().catch(() => {});
+    this.inputContext = null;
   }
 
   stopReview() {
@@ -308,11 +334,10 @@ export class GeminiLiveWebRTCClient {
     this.review?.setMuted(true);
     this.review = undefined;
     this.transcripts.review = undefined;
-    void this.reviewContext?.close().catch(() => {});
-    this.reviewContext = null;
   }
 
   setMuted(nextMuted: boolean): boolean {
+    this.floor?.reset();
     this.review?.setMuted(nextMuted);
     this.muted = nextMuted;
     if (this.transport) {
@@ -366,7 +391,7 @@ export class GeminiLiveWebRTCClient {
     // Release the mic before waiting for any network round trip.
     this.stopLocalMedia();
     this.transcripts.flush();
-    this.stopReview();
+    this.detachInput();
     this.callbacks.onAiSpeakingChange(false);
     const conn = this.connection;
     this.connection = null;

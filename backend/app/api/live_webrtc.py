@@ -35,7 +35,7 @@ from app.engines.languages import get_language_spec
 from app.engines.offer_parser import SyncTurnSignals
 from app.engines.followup import agreement
 from app.engines.buyer_rhythm import live_direction, resume_direction
-from app.engines.generator_engine import select_pinned_voice
+from app.engines.generator_engine import native_voice_name, select_pinned_voice
 from app.providers_modes import describe_provider_mode
 from app.engines.skill_progression import compute_coach_whisper, invalidate_skill_summary_cache
 from app.http_pool import get_shared_http_client
@@ -207,7 +207,7 @@ async def bootstrap_live_webrtc_session(
     # Duplex 1 is English-optimized; Live 1 supports 70+ languages incl. regional Indian BCP-47
     lang_code = "en-US" if is_duplex else lang_spec.bcp47
     thinking_level = "low" if is_duplex else "minimal"
-    voice_name = "Fola"
+    voice_name = native_voice_name(world_state.pinned_voice.gender)
 
     system_instruction = _build_live_buyer_system_instruction(
         state=world_state,
@@ -227,6 +227,16 @@ async def bootstrap_live_webrtc_session(
             "speech_config": [{"voice": voice_name, "language": lang_code}],
         },
     }
+
+    if not is_duplex:
+        # Duplex owns its endpointer. Live benefits from a shorter silence
+        # window, while preserving the onset of Hindi consonants.
+        create_payload["generation_config"]["audio_config"] = {
+            "start_of_speech_sensitivity": "high",
+            "end_of_speech_sensitivity": "high",
+            "silence_duration_ms": 300,
+            "prefix_padding_ms": 120,
+        }
 
     # If resuming mid-call with prior exchanges beyond Turn 0, seed silent context summary
     if len(turns) > 1:

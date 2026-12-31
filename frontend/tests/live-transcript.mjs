@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LiveTranscript, TurnWriter } from "../src/lib/live-transcript.ts";
+import { LiveFloor } from "../src/lib/live-floor.ts";
 import { LiveReview } from "../src/lib/live-review.ts";
 import { streamPause, takesFloor } from "../src/lib/duplex.ts";
 
@@ -120,4 +121,21 @@ test("optional mic review captures only confirmed local turns and clears the buf
   t.delta("d","uncertain","interim");
   t.stream.flush();
   assert.deepEqual(saved, [[2, 3, 4]]);
+});
+
+
+test("local talk takes the A1 floor without waiting for the transcript", () => {
+  const events = [];
+  const floor = new LiveFloor(16000, held => events.push(held));
+  const feed = (ms, v) => {
+    for(let t=0;t<ms;t+=10) floor.push(new Float32Array(160).fill(v));
+  };
+  feed(100,.1); feed(400,.002);
+  assert.deepEqual(events, []);
+  feed(200,.12); feed(180,.001); feed(90,.13);
+  assert.deepEqual(events, [true]);
+  feed(320,.002);
+  assert.deepEqual(events, [true,false]);
+  feed(200,.09); floor.reset();
+  assert.deepEqual(events, [true,false,true,false]);
 });

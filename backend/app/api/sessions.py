@@ -55,6 +55,7 @@ from app.engines.rag_engine import (
     verify_vocal_claim_against_docs,
 )
 from app.engines.buyer_dialogue import shape_reply
+from app.engines.buyer_rhythm import yield_after_thought
 from app.engines.conversation_engine import (
     SentenceChunker,
     _clean_spoken_reply,
@@ -1365,8 +1366,19 @@ async def process_conversation_turn_stream(
 
         single_tts_turn = (world_state.pinned_voice.provider == "gemini") and not silent_dev
 
+        short_turn = (
+            world_state.provider_mode == "gemini_sarvam_voice"
+            and world_state.psych.language_style in {"hindi", "hinglish"}
+            and world_state.psych.deal_outcome == "in_progress"
+            and not (sync_signals.asked_to_close or sync_signals.offered_price or rag_context)
+            and not is_callback_offer(rep_text, world_state.psych.language_style)
+        )
+        yielded_floor = False
+
         def _schedule_chunk(raw_chunk: str, *, schedule_tts: bool = True) -> str:
-            nonlocal chunk_index, leak_aborted
+            nonlocal chunk_index, leak_aborted, yielded_floor
+            if yielded_floor:
+                return ""
             sanitized_tail = " ".join(sanitized_chunks)[-60:] if sanitized_chunks else ""
             safe_chunk, leaked = sanitize_streamed_chunk(
                 raw_chunk,
@@ -1379,6 +1391,8 @@ async def process_conversation_turn_stream(
             if leaked:
                 leak_aborted = True
             sanitized_chunks.append(safe_chunk)
+            if short_turn and yield_after_thought(" ".join(sanitized_chunks), sync_signals.buyer_move):
+                yielded_floor = True
             c_idx = chunk_index
             chunk_index += 1
             if schedule_tts and not single_tts_turn:
@@ -1408,7 +1422,7 @@ async def process_conversation_turn_stream(
             callback_buffer = is_callback_offer(rep_text, world_state.psych.language_style) or bool(sync_signals.reply_scope)
             async for delta, prov in token_stream:
                 provider_used = prov
-                if leak_aborted:
+                if leak_aborted or yielded_floor:
                     break
                 raw_parts.append(delta)
                 if callback_buffer:
@@ -1436,7 +1450,7 @@ async def process_conversation_turn_stream(
                     if leak_aborted:
                         break
 
-            if not leak_aborted:
+            if not leak_aborted and not yielded_floor:
                 trailing = chunker.flush()
                 if trailing:
                     if caption := _schedule_chunk(trailing):

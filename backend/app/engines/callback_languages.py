@@ -27,12 +27,17 @@ _ENGLISH_SALES = ("price", "pricing", "fee", "cost", "discount", "product", "pro
 
 
 def _normalized(text: str) -> str:
-    return unicodedata.normalize("NFC", text or "").casefold()
+    return unicodedata.normalize("NFC", text or "").casefold().replace("फ़ोन", "फोन")
 
 
 def has_native_callback_offer(text: str, language: str) -> bool:
     cues = _CUES.get(language)
     normalized = _normalized(text)
+    if language in ("hindi", "hinglish") and re.search(
+        r"(?:कल|tomorrow|टुमॉरो|kal)[^.!?।]{0,42}(?:कॉल|फोन|call|phone)|"
+        r"(?:कॉल|फोन|call|phone)[^.!?।]{0,36}(?:कल|tomorrow|टुमॉरो|kal)", normalized
+    ):
+        return True
     if not cues:
         return False
     for phrase in cues[0]:

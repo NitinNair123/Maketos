@@ -37,6 +37,7 @@ export function streamPause(text: string, pending: boolean) {
   const words = clean(text);
   // Incomplete thoughts need another beat, even during a quick correction.
   if (/(?:^| )(?:but|because|and|actually|i mean|lekin|aur|kyunki|kyonki|mera matlab|matlab|nahi mera matlab|लेकिन|और|क्योंकि|मेरा मतलब|दरअसल)$/u.test(words)) return 900;
+  if (/(?:^| )(?:classes|क्लासेज|क्लासेज़|fees|फीस|sirf|सिर्फ|सिर्फ़|main clear kar doon|मैं क्लियर कर दूँ)$/u.test(words)) return 750;
   if (/[?？]$/.test(text.trim())) return 205;
   if (/(?:^| )(?:kitne baje|kitna hai|kya hai|baat kar sakte hain|theek hai na|कितने बजे|कितना है|क्या है|बात कर सकते हैं|ठीक है ना)$/u.test(words)) return 220;
   if (/^(?:rukiye|rukiyega|ek minute|ek second|suniye|रुकिए|रुकिये|एक मिनट|एक सेकंड|सुनिए)(?: |$)/u.test(words)
@@ -206,7 +207,7 @@ export class Duplex {
         this.shortReleased = false;
         this.h.duck(true);
       }
-      if (!this.held && (this.version * ms >= 360 || (this.age >= 500 && voiced && this.version * ms >= 200))) {
+      if (!this.held && (this.version * ms >= 215 || (this.age >= 340 && voiced && this.version * ms >= 170))) {
         this.held = true;
         this.h.hold?.();
       }
@@ -249,8 +250,10 @@ export class Duplex {
       const correction = this.interrupted && spokenMs >= 1400 &&
         /\b(not|never|wrong|incorrect|isn.t|don.t|didn.t)\b/i.test(partial) && !/\b(let me|clarify|explain)\b/i.test(partial);
       const pause = streamPause(partial, true);
-      const threshold = correction && pause < 850 ? 205 :
-        (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? 205 : pause);
+      // Starting recognition early is safe. Committing an unfinished clause
+      // after only 205 ms lost "sirf weekends" and the end of a price question.
+      const threshold = Math.max(380, correction && pause <= 560 ? 380 :
+        (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? 380 : pause));
       if (this.streaming && stream?.capture && this.version === this.sentVersion &&
           this.quiet >= threshold && spokenMs >= 950 &&
           (this.playback === null || this.interrupted) &&
@@ -275,7 +278,7 @@ export class Duplex {
     }
     if (this.checked === this.version) {
       const pause = this.h.pause(this.text);
-      if (this.quiet >= (this.fastFinal && pause <= 1100 ? streamPause(this.text, false) : pause)) this.finish();
+      if (this.quiet >= (this.fastFinal && pause <= 1100 ? Math.max(380, streamPause(this.text, false)) : pause)) this.finish();
       return;
     }
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;

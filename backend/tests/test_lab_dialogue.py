@@ -83,3 +83,16 @@ def test_permission_does_not_launch_a_second_interview_or_lose_a_time_limit():
     assert shape_reply("Haan, boliye. Kya product hai?", "permission", "hinglish") == "Haan, boliye."
     for phrase in ["बोलिए। बस दो मिनट हैं।", "Boliye. Lekin abhi time nahi hai.", "हाँ, बताइए। कल कॉल करना।"]:
         assert shape_reply(phrase, "permission", "hinglish") == phrase
+
+
+def test_complete_thought_boundaries_protect_conditions_and_decimal_prices():
+    from app.engines.buyer_rhythm import yield_after_thought
+    from app.engines.conversation_engine import SentenceChunker
+
+    assert yield_after_thought("क्लास के बाद मेरे सवाल कौन समझाएगा?", "answer")
+    assert not yield_after_thought("Haan, agar aap ye sab de sakte hain toh...", "answer")
+    assert not yield_after_thought("Kal shaam paanch baje call kar lijiye.", "schedule")
+    assert not yield_after_thought("क्या आपको यकीन है कि ये ₹25000 में होगा?", "answer")
+    stream = SentenceChunker()
+    assert not stream.feed("वहाँ तो 1.")
+    assert stream.feed("2 लाख है।") == ["वहाँ तो 1.2 लाख है।"]

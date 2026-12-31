@@ -222,8 +222,9 @@ async def test_session_persists_all_four_modes_and_pins_webrtc_voice_without_tur
 
             if mode_id == "gemini_live_webrtc":
                 assert body["pinned_voice"]["provider"] == "gemini_live"
-                assert body["pinned_voice"]["voice_id"] == "Fola"
-                assert body["pinned_voice"]["voice_label"] == "Fola · Gemini Live WebRTC"
+                expected = "Achird" if body["pinned_voice"]["gender"] == "male" else "Fola"
+                assert body["pinned_voice"]["voice_id"] == expected
+                assert body["pinned_voice"]["voice_label"] == f"{expected} · Gemini Live WebRTC"
                 assert body["opening_turn"]["audio_base64"] is None
                 assert body["opening_turn"]["audio_mime_type"] == "audio/webrtc"
                 assert body["opening_turn"]["use_browser_speech_fallback"] is False
@@ -236,7 +237,7 @@ async def test_session_persists_all_four_modes_and_pins_webrtc_voice_without_tur
             assert fetched_body["provider_mode_info"]["id"] == mode_id
             if mode_id == "gemini_live_webrtc":
                 assert fetched_body["pinned_voice"]["provider"] == "gemini_live"
-                assert fetched_body["pinned_voice"]["voice_label"] == "Fola · Gemini Live WebRTC"
+                assert fetched_body["pinned_voice"]["voice_label"] == f"{expected} · Gemini Live WebRTC"
 
             await client.delete(f"/api/sessions/{sid}")
 
@@ -325,7 +326,7 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         boot_a1_data = boot_a1.json()
         assert boot_a1_data["model"] == "gemini-live-1"
         assert boot_a1_data["is_duplex"] is False
-        assert boot_a1_data["voice"] == "Fola"
+        assert boot_a1_data["voice"] == start_a1.json()["pinned_voice"]["voice_id"]
         assert boot_a1_data["provider_mode"] == "gemini_live_webrtc"
         assert boot_a1_data["auth_token"].startswith("auth_tokens/")
 
@@ -336,6 +337,7 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert create_headers.get("x-goog-api-key") == secret_key
         assert create_json["model"] == "gemini-live-1"
         assert create_json["store"] is False
+        assert create_json["generation_config"]["audio_config"]["silence_duration_ms"] == 300
         assert create_json["generation_config"]["thinking_level"] == "minimal"
         tool_names = [t.get("name") for t in (create_json.get("tools") or [])]
         assert "check_buyer_deal_state" in tool_names
@@ -381,6 +383,7 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         _, _, duplex_json = captured_calls[0]
         assert duplex_json["model"] == "gemini-live-duplex-1"
         assert duplex_json["store"] is False
+        assert "audio_config" not in duplex_json["generation_config"]
         assert duplex_json["input_mode"] == "silent"
         assert "this is Anil" in duplex_json["input"][0]["text"]
         assert "Skip greetings" in duplex_json["system_instruction"]

@@ -10,12 +10,84 @@ _DURATION = re.compile(r"\b(\d+)[ -]*(?:minutes?|mins?|m)\b", re.I)
 _DAY = re.compile(r"\b(today|tomorrow|\d{4}-\d{2}-\d{2})\b", re.I)
 
 
+_HOURS = {
+    word: str(hour)
+    for hour, names in enumerate((
+        "one ek एक", "two do दो", "three teen तीन", "four chaar char चार",
+        "five paanch panch पांच पाँच", "six chhe che chhah छह छः", "seven saat सात",
+        "eight aath आठ", "nine nau नौ", "ten das दस", "eleven gyarah ग्यारह", "twelve barah बारह",
+    ), 1) for word in names.split()
+}
+_HOUR = r"(?:\d{1,2}(?::[0-5]\d)?|" + "|".join(_HOURS) + r")"
+_LOCAL_TIME = re.compile(
+    r"(?<!\w)(शाम|shaam|sham|evening|மாலை|सुबह|subah|morning|दोपहर|afternoon)"
+    r"[\s,]+(?:at )?(" + _HOUR + r")(?![\w:])(?:\s*(?:बजे|baje|மணிக்கு))?"
+)
+_AMBIGUITY = re.compile(
+    r"\b(?:ya|instead|between|after|before|or|ke baad|se pehle|maybe|agar)\b"
+    r"|(?<!\S)या(?=\s)|के बाद|से पहले|साढ़े|सवा |पौने |नहीं|मत कर|अगर|शायद|बदले"
+)
+
+
+def _normal_time(text: str) -> str:
+    """Normalize explicit dayparts and numbers without guessing an unspecified meridiem."""
+    text = text.casefold().replace("’", "'").translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+    text = re.sub(r"(?<!\w)(?:कल|kal|tomorrow)(?!\w)", "tomorrow", text)
+    text = text.replace("टुमॉरो", "tomorrow").replace("इवनिंग", "evening")
+
+    def repl(m):
+        part, value = m.groups()
+        hour = _HOURS.get(value, value)
+        period = "am" if part in ("सुबह", "morning", "subah") else "pm"
+        return hour + " " + period
+
+    return _LOCAL_TIME.sub(repl, text)
+
+
+def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
+    """Accept only whole, affirmative clauses. A repeated hour must match the proposal."""
+    normalized = _normal_time(answer)
+    if re.search(r"[?？]", normalized) or _AMBIGUITY.search(normalized):
+        return False
+    if "tomorrow" in normalized and "tomorrow" not in _normal_time(offered):
+        return False
+    normalized = re.sub(r"[,!।.\s]+", " ", normalized).strip()
+    normalized = re.sub(r"\btomorrow\b\s*", "", normalized)
+    # A spoken restatement can omit AM/PM only when it repeats the agreed hour.
+    def check_clock(m):
+        value, period = m.groups()
+        value = _HOURS.get(value, value)
+        h, _, mins = value.partition(":")
+        if int(h) != (slot.hour % 12 or 12) or int(mins or '0') != slot.minute:
+            return " OTHER "
+        if period in ("am", "pm") and period != ("pm" if slot.hour >= 12 else "am"):
+            return " OTHER "
+        return " TIME "
+
+    normalized = re.sub(r"(?<!\w)(" + _HOUR + r")\s*(am|pm|बजे|baje)(?!\w)", check_clock, normalized)
+    normalized = " ".join(normalized.split())
+    if normalized.count("TIME") > 1:
+        return False
+    yes = r"(?:ठीक है|ठीक रहेगा|चलेगा|theek hai|thik hai|theek rahega|thik rahega|sahi hai|okay|ok|works for me|that works)"
+    confirm = (r"(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:लीजिए|लीजिये|लेना|दीजिए|दीजिये|देना)|"
+               r"kar (?:lijiye|lena|dena|dijiye|lijiyega)|करना|karna|करिए|करिये)|"
+               r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|baat karte hain|"
+               r"(?:please )?call (?:me|then)|speak then")
+    # "haan" by itself can be just a listening cue.
+    main = rf"(?:{yes}|{confirm})"
+    return bool(re.fullmatch(
+        rf"(?:(?:हाँ|हां|जी|haan|han|ji|yes) )?(?:TIME )?{main}"
+        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:thanks|thank you|bye|धन्यवाद|बाय|tab tak main baaki options bhi dekh (?:leta|leti) hoon))*", normalized
+    ))
+
+
 def parse_slot(text: str, anchor: datetime) -> datetime:
     """Require a day and an unambiguous clock. Never infer AM vs PM."""
-    text = text.lower()
+    text = _normal_time(text)
+    if _AMBIGUITY.search(text):
+        raise ValueError("Give one definite callback time.")
     for word in ("कल", "நாளை", "రేపు", "ನಾಳೆ", "আগামীকাল", "उद्या", "કાલે", "നാളെ", "ਕੱਲ੍ਹ", "କାଲି", "kal"):
         text = re.sub(r"(?<!\S)" + word + r"(?=\s|$)", "tomorrow", text)
-    text = re.sub(r"(?:शाम|shaam|மாலை)\s+(\d{1,2})(?:\s*(?:बजे|baje|மணிக்கு))?", r"\1 pm", text)
     days = _DAY.findall(text)
     clocks = list(_CLOCK.finditer(_DAY.sub("", _DURATION.sub("", text))))
     if (len(days) != 1 or len(clocks) != 1 or
@@ -56,7 +128,7 @@ def agreement(offer: str, reply: str, now: datetime) -> dict | None:
     if slot <= now or re.search(r"\b(?:not|never|don't|can't|if|unless|maybe|won't|cannot)\b", offer, re.I):
         return None
     answer = reply.lower().strip(" .!,।").replace("’", "'")
-    if explicit_native_acceptance(answer):
+    if explicit_native_acceptance(answer) or _spoken_confirmation(answer, slot, offer):
         answer = "yes"
     if "?" in answer:
         return None

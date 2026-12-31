@@ -175,6 +175,7 @@ class PersonaSelfMemory(BaseModel):
     current_situation: str = ""
     specific_pain_point: str = ""
     daily_context: str = ""
+    usual_schedule: str = ""
     family_or_team_context: str = ""
     current_alternative_used: str = ""
     personal_facts_disclosed: list[str] = Field(default_factory=list)

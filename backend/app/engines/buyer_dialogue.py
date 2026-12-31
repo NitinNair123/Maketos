@@ -17,7 +17,7 @@ _TOPICS = {
 }
 _QUESTION = re.compile(r"[?？]|कितन[ेीा]|क्या|कब|कैसे|कौन|कहाँ|\b(?:tell me|what|when|how|which|why|please explain|show me|kitna)\b")
 _PRESSURE = re.compile(r"\b(?:buy now|sign up|pay now|abhi kharid|abhi payment|aaj hi le lo|bharosa rakho|last chance|limited time|enroll now|trust me|best in|guaranteed success|act now|only today)\b|अभी खरीद|अभी पेमेंट|आज ही ले लो|भरोसा रख")
-_PERMISSION = re.compile(r"\b(?:good time|bad time|can (?:i|we) (?:take|have|talk|speak|explain)|do you have (?:a |one |\d+ )?(?:minute|second|moment)|got a (?:minute|moment)|free to talk|baat kar sakte|ek minute milega|abhi free|time hai)\b|बात कर सकते|समय है|मिनट मिलेगा")
+_PERMISSION = re.compile(r"\b(?:good time|bad time|can (?:i|we) (?:take|have|talk|speak|explain)|do you have (?:a |one |\d+ )?(?:minute|second|moment)|got a (?:minute|moment)|free to talk|baat kar sakte|ek minute milega|abhi free|time hai|(?:do|two|2) minutes? (?:free|hain|hai))\b|बात कर सकते|समय है|मिनट मिलेगा|मिनट (?:फ्री|बात)|minute (?:फ्री|बात|free)")
 _ACK = re.compile(r"(?:ok(?:ay)?|right|sure|yes|no|go on|i see|got it|h+m+|uh huh|haan|ji|accha|ठीक है|हाँ|சரி)[.! ,…]*")
 _REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|correction|i misspoke|sorry that was|i got that wrong|mera matlab|galti se|sahi daam|sorry mera)\b|मेरा मतलब|गलती से|माफ़ कीजिए")
 _RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from|se (?:bol|baat) (?:raha|rahi))\b|से (?:बोल|बात कर) रह")
