@@ -1,5 +1,6 @@
 "use client";
 
+import { canFailOver, type FailureStage } from "./voice-failover";
 import { LiveFloor } from "./live-floor";
 import { LiveReview } from "./live-review";
 import { prepareInput, connectInput } from "./voice-input";
@@ -11,6 +12,7 @@ import {
   InteractionWebRTCTransport,
 } from "@google/genai";
 import {
+  ApiError,
   LiveWebRTCBootstrapResponse,
   LiveWebRTCSyncResponse,
   bootstrapLiveWebRTC,
@@ -28,7 +30,7 @@ export interface GeminiLiveWebRTCCallbacks {
   onInterrupted?: () => void;
   onReview?: (sample: Blob) => void;
   onReviewUnavailable?: () => void;
-  onQuotaOrError: (message: string, isQuota: boolean) => void;
+  onQuotaOrError: (message: string, isQuota: boolean, recoverable: boolean) => void;
 }
 
 export class GeminiLiveWebRTCClient {
@@ -60,7 +62,7 @@ export class GeminiLiveWebRTCClient {
       if (!this.closed) this.callbacks.onFinalizedTurn(synced);
     }, () => {
       if (this.closed) return;
-      this.callbacks.onQuotaOrError("The transcript stopped saving. Your review may be incomplete.", false);
+      this.callbacks.onQuotaOrError("The transcript stopped saving. Your review may be incomplete.", false, false);
       void this.close();
     });
   }
@@ -80,6 +82,7 @@ export class GeminiLiveWebRTCClient {
     if (this.closed) return;
     this.callbacks.onStatus("connecting", "Connecting your microphone…");
 
+    let stage: FailureStage = "microphone";
     try {
       this.mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -97,6 +100,7 @@ export class GeminiLiveWebRTCClient {
       // A denied mic must not consume a provider session. Keep the track
       // disabled locally until a scoped connection is actually available.
       this.mediaStream.getAudioTracks().forEach(track => { track.enabled = false; });
+      stage = "bootstrap";
       const boot = await bootstrapLiveWebRTC(this.sessionId, this.modeOverride);
       if (this.closed) return;
       this.bootstrapInfo = boot;
@@ -110,13 +114,14 @@ export class GeminiLiveWebRTCClient {
       document.body.appendChild(audioEl);
       this.audioElement = audioEl;
 
+      stage = "transport";
       await this.connectToInteraction(boot.interaction_id, boot.auth_token);
     } catch (err) {
       if (this.closed) return;
       const msg = err instanceof Error ? err.message : "Could not connect Gemini Live WebRTC.";
       const isQuota = /429|quota|rate.?limit|exceeded/i.test(msg);
       this.callbacks.onStatus("error", msg);
-      this.callbacks.onQuotaOrError(msg, isQuota);
+      this.callbacks.onQuotaOrError(msg, isQuota, canFailOver(stage, msg, err instanceof ApiError ? err.status : undefined));
       await this.close();
     }
   }
@@ -227,7 +232,7 @@ export class GeminiLiveWebRTCClient {
           const message = String(errObj.message || code || "Gemini Live stream error");
           const isQuota = /rate_limit|quota|too_many_requests|429/i.test(`${code} ${message}`);
           this.callbacks.onStatus("error", message);
-          this.callbacks.onQuotaOrError(message, isQuota);
+          this.callbacks.onQuotaOrError(message, isQuota, canFailOver("transport", message));
           await this.close();
           return;
         }
@@ -238,7 +243,7 @@ export class GeminiLiveWebRTCClient {
       const msg = err instanceof Error ? err.message : "Live WebRTC stream disconnected.";
       const isQuota = /429|quota|rate_limit|too_many_requests/i.test(msg);
       this.callbacks.onStatus("error", msg);
-      this.callbacks.onQuotaOrError(msg, isQuota);
+      this.callbacks.onQuotaOrError(msg, isQuota, canFailOver("transport", msg));
       await this.close();
     }
   }

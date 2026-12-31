@@ -195,34 +195,12 @@ export default function HomePage() {
         })
         .catch(() => {});
 
-      if (!userPickedModeRef.current) {
-        const hasGeminiAll = Boolean(
-          sys.provider_modes?.some((m) => m.id === "gemini_all")
-        );
-        const normalizeProviderMode = (mode: ProviderModeKey): ProviderModeKey =>
-          mode === "gemini_all" && !hasGeminiAll ? "gemini_live_webrtc" : mode;
-
-        try {
-          const savedMode = window.localStorage.getItem("pitchcraft_provider_mode");
-          if (
-            savedMode === "gemini_live_webrtc" ||
-            savedMode === "gemini_duplex_webrtc" ||
-            savedMode === "gemini_sarvam_voice" ||
-            savedMode === "hybrid_cf_gemini" ||
-            savedMode === "gemini_all"
-          ) {
-            setProviderMode(normalizeProviderMode(savedMode));
-          } else if (
-            sys.default_provider_mode &&
-            sys.default_provider_mode !== "legacy"
-          ) {
-            setProviderMode(normalizeProviderMode(sys.default_provider_mode));
-          }
-        } catch {
-          if (sys.default_provider_mode && sys.default_provider_mode !== "legacy") {
-            setProviderMode(normalizeProviderMode(sys.default_provider_mode));
-          }
-        }
+      // A route selection is for this practice setup. An experiment or a
+      // previous fallback should never change the next call's starting route.
+      if (!userPickedModeRef.current && sys.provider_modes?.length) {
+        const modes = sys.provider_modes;
+        setProviderMode(modes.find(m => m.id === "gemini_live_webrtc")?.id ??
+          modes.find(m => m.id === sys.default_provider_mode)?.id ?? modes[0].id);
       }
 
       const defaultStrat = sys.providers_configured.default_voice_strategy;
@@ -1393,11 +1371,6 @@ export default function HomePage() {
                   onChange={(nextMode) => {
                     userPickedModeRef.current = true;
                     setProviderMode(nextMode);
-                    try {
-                      window.localStorage.setItem("pitchcraft_provider_mode", nextMode);
-                    } catch {
-                      // ignore storage failures in private browsing
-                    }
                   }}
                 />
               )}

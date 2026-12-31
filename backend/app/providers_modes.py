@@ -29,7 +29,7 @@ _MODE_SPECS: dict[ProviderModeKey, dict] = {
         "route_group": "Route A · Direct voice",
         "badge": "A1 · GEMINI LIVE 1",
         "label": "Gemini Live 1",
-        "tagline": "Practise interruptions and language switches in a direct conversation with Gemini.",
+        "tagline": "Default for practice. Gemini + Sarvam can take over if Live disconnects.",
         "accent": "sky",
         "transport": "webrtc",
         "live_model_attr": "gemini_live_model",

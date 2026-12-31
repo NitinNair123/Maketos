@@ -797,6 +797,7 @@ export async function bootstrapLiveWebRTC(
   const res = await apiFetch(`${API_BASE}/api/sessions/${sessionId}/live-webrtc/bootstrap`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(14000),
     body: JSON.stringify(modeOverride ? { mode_override: modeOverride } : {}),
   });
   if (!res.ok) await throwApiError(res, "Failed to bootstrap Gemini Live WebRTC session");

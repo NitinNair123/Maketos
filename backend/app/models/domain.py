@@ -141,6 +141,7 @@ class DynamicPsychologicalState(BaseModel):
     call_type: Literal["cold_call", "warm_inbound"] = "warm_inbound"
     verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
     directness: Literal["direct", "indirect_polite"] = "direct"
+    response_style: Literal["practical", "reflective", "reserved", "inquisitive"] = "practical"
     initial_mood: str = "cautious"
     current_emotion: str = "guarded"
     trust_score: int = Field(default=42, ge=0, le=100)

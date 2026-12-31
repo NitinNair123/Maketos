@@ -254,7 +254,7 @@ async def bootstrap_live_webrtc_session(
         create_payload["generation_config"]["audio_config"] = {
             "start_of_speech_sensitivity": "high",
             "end_of_speech_sensitivity": "high",
-            "silence_duration_ms": 300,
+            "silence_duration_ms": 220,
             "prefix_padding_ms": 120,
         }
 
@@ -336,7 +336,7 @@ async def fallback_live_voice(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Switch only after the user chooses B1 and the browser finishes its native writes."""
+    """Preserve this call when manual or automatic handoff drains the native writer."""
     session = await _get_owned_session(db, session_id, current_user)
     async with _get_session_lock(session_id):
         await db.refresh(session)

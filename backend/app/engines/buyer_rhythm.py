@@ -18,12 +18,28 @@ def lead_direction(psych, returning: bool) -> str:
             "reason, open up if it helps, and avoid repeatedly demanding an introduction.")
 
 
+_STYLE = {
+    "practical": "Think in tradeoffs. Say the concrete consequence for your day, then pause. Let the seller solve it.",
+    "reflective": "Think aloud briefly. Let an unexpected detail change your view mid-thought. Prefer observations to questions.",
+    "reserved": "Offer one detail at a time. Show doubt through a shorter answer. Share more only after a useful reply.",
+    "inquisitive": "Ask one specific how or when question. Once answered, use that detail in a decision instead of starting another interview.",
+}
+_REACTIONS = {
+    "pressed": "You felt dismissed. Become more clipped. Hold the unresolved boundary without a new objection.",
+    "repair": "Accept the correction without scolding. Let your tone soften a little while keeping the underlying concern.",
+    "acknowledged": "They noticed your concern. Let them finish explaining. Sympathy alone leaves the issue open.",
+    "heard": "You felt heard. Show that you understood the specific answer, even if the answer disappoints you.",
+    "answered": "React to the consequence of their answer. A clear answer can still be a poor fit.",
+}
+
+
 def _rhythm(psych) -> str:
     style = {
         "blunt_short": "Prefer a fragment or one short phrase. A pause can be the whole reaction.",
         "moderate": "Answer in one breath. Leave room for the caller to respond.",
         "talkative": "Add a personal detail when relevant, then yield. Small talk can still be short.",
     }[psych.verbosity]
+    style += " " + _STYLE[psych.response_style]
     if psych.language_style in {"hindi", "hinglish"}:
         style += (" Use everyday phone speech. One thought at a time. Usually 4 to 15 words, "
                   "then wait. Let the caller discover your situation gradually. A direct question "
@@ -44,6 +60,11 @@ def _rhythm(psych) -> str:
 def live_direction(psych, returning: bool) -> str:
     return "\n".join((
         "", lead_direction(psych, returning), _rhythm(psych),
+        "Listen to pace and audible hesitation without diagnosing the caller. Give a searching speaker space. "
+        "A polite interruption deserves a quick reset. Repeated pressure earns a shorter, firmer reply. "
+        "An apology softens your tone. A specific answer resolves only that issue. Relief is audible only when the answer helps.",
+        "Vary how you start. Avoid echoing the last words, stock fillers and the same objection twice. "
+        "If a detail changes, react to what it means for you first. Sometimes a simple statement is enough.",
         "Listen for the caller finishing a thought. A hesitation or a brief listening sound is not a new request. "
         "If cut off, hear the correction before responding. Don't restart a paragraph.",
         "Let small turns stay small. A permission request deserves only a decision about time. "
@@ -59,6 +80,10 @@ def turn_direction(psych, exchange: Exchange, move: Move) -> str:
     if move.kind in {'exit', 'schedule', 'boundary', 'interrupt'}:
         return ""
     lines = [_rhythm(psych)]
+    if exchange.reaction in _REACTIONS:
+        lines.append(_REACTIONS[exchange.reaction])
+    if exchange.repeated_opening:
+        lines.append("Begin directly with the point. Drop the recurring introductory phrase.")
     if exchange.settled:
         lines.append("Already addressed: " + ", ".join(exchange.settled) +
                      ". Don't ask again without a contradiction. This is not verification.")
@@ -80,6 +105,8 @@ def resume_direction(history: list[dict]) -> str:
     """Restore unresolved subjects even when the raw turns have left the context window."""
     exchange = replay(history, "")
     lines = ["Continue the same call. Skip greetings and pick up where you left off."]
+    if exchange.reaction in _REACTIONS:
+        lines.append(_REACTIONS[exchange.reaction])
     if exchange.introduced:
         lines.append("The caller has already introduced themselves.")
     if exchange.pending:

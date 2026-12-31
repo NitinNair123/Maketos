@@ -54,6 +54,16 @@ export function streamPause(text: string, pending: boolean) {
   return pending ? 560 : 520;
 }
 
+// Fast endpoints are reserved for complete questions. A recognizer may insert
+// punctuation mid-sentence, especially after a price or during a correction.
+export function minimumQuiet(text: string, interrupted: boolean, spokenMs: number) {
+  if (interrupted || spokenMs < 1200 || streamPause(text, true) > 250) return 380;
+  const words = clean(text);
+  return words.split(/\s+/).length >= 5 &&
+    /(?:^| )(?:hain|hai|hoga|karun|karoon|chahiye|चाहिए|है|हैं|होगा|करूँ|करूं|रहेगा|work for you|do you think|is that okay)$/u.test(words)
+    ? 285 : 380;
+}
+
 // All timing uses samples, so slow rendering doesn't count as a pause.
 export class Duplex {
   private h: Hooks;
@@ -207,12 +217,13 @@ export class Duplex {
         this.shortReleased = false;
         this.h.duck(true);
       }
-      if (!this.held && (this.version * ms >= 215 || (this.age >= 340 && voiced && this.version * ms >= 170))) {
+      if (!this.held && !this.shortReleased && (this.version * ms >= 180 || (this.age >= 340 && voiced && this.version * ms >= 170))) {
         this.held = true;
         this.h.hold?.();
       }
       // Never leave a short acknowledgment holding the queue during a network stall.
-      if (!this.held && !this.shortReleased && this.quiet >= 520) {
+      if ((!this.held || this.version * ms < 215) && !this.shortReleased && this.quiet >= 520) {
+        this.held = false;
         this.shortReleased = true;
         this.h.duck(false);
       }
@@ -234,7 +245,7 @@ export class Duplex {
         !/\b(let me|clarify|explain|finish)\b/i.test(clean(partial)) && this.age - this.quiet > 1200;
       const continuing = !onsetOnly && streamPause(partial, true) >= 850;
       const fast = streamPause(partial, true) <= 250 || this.interrupted || !!this.prefix;
-      if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 110 : 165) || cut) void this.check();
+      if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 85 : 135) || cut) void this.check();
       return;
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {
@@ -252,8 +263,9 @@ export class Duplex {
       const pause = streamPause(partial, true);
       // Starting recognition early is safe. Committing an unfinished clause
       // after only 205 ms lost "sirf weekends" and the end of a price question.
-      const threshold = Math.max(380, correction && pause <= 560 ? 380 :
-        (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? 380 : pause));
+      const minimum = minimumQuiet(partial, this.interrupted, spokenMs);
+      const threshold = Math.max(minimum, correction && pause <= 560 ? 380 :
+        (pause <= 560 && spokenMs >= 1500 && partial.split(/\s+/).length >= 4 ? minimum : pause));
       if (this.streaming && stream?.capture && this.version === this.sentVersion &&
           this.quiet >= threshold && spokenMs >= 950 &&
           (this.playback === null || this.interrupted) &&
@@ -278,7 +290,7 @@ export class Duplex {
     }
     if (this.checked === this.version) {
       const pause = this.h.pause(this.text);
-      if (this.quiet >= (this.fastFinal && pause <= 1100 ? Math.max(380, streamPause(this.text, false)) : pause)) this.finish();
+      if (this.quiet >= (this.fastFinal && pause <= 1100 ? Math.max(minimumQuiet(this.text, this.interrupted, this.age - this.quiet), streamPause(this.text, false)) : pause)) this.finish();
       return;
     }
     const probe = this.playback !== null && this.lastCheck < 0 && this.age >= 650;

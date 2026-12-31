@@ -35,12 +35,12 @@ class SyncTurnSignals:
 _POLITE_INTERRUPT_RE = re.compile(
     r"\b(?:sorry|excuse\s+me|pardon|my\s+bad|apologies|maaf|ek\s+second|one\s+second|"
     r"quick\s+point|just\s+to\s+clarify|good\s+point|fair\s+point|aapki\s+baat\s+sahi|"
-    r"bilkul|totally\s+understand|i\s+hear\s+you|makes\s+sense)\b",
+    r"bilkul|totally\s+understand|i\s+hear\s+you|makes\s+sense)\b|माफ़? (?:करें|कीजिए)|एक सेकंड|ज़रा सुनिए",
     re.I,
 )
 _ABRUPT_INTERRUPT_RE = re.compile(
     r"\b(?:listen\s+to\s+me|no\s+no|forget\s+that|just\s+buy|sign\s+up\s+now|pay\s+now|"
-    r"don'?t\s+worry\s+about|chhodo|bas\s+suno|suno\s+pehle|shut\s+up|you'?re\s+wrong|wrong)\b",
+    r"don'?t\s+worry\s+about|chhodo|bas\s+suno|suno\s+pehle|shut\s+up|you'?re\s+wrong|wrong)\b|बस सुनो|चुप रहो|पहले मेरी सुनो",
     re.I,
 )
 

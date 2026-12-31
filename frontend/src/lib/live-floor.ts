@@ -24,7 +24,7 @@ export class LiveFloor {
     if (rms > Math.max(.015, this.level * 3.5)) {
       this.talk += ms;
       this.quiet = 0;
-      if (!this.held && this.talk >= 185) {
+      if (!this.held && this.talk >= 155) {
         this.held = true;
         this.hold(true);
       }
@@ -32,7 +32,7 @@ export class LiveFloor {
       this.level += 0.04 * (rms - this.level);
       this.quiet += ms;
       if (this.quiet >= 105) this.talk = 0;
-      if (this.held && this.quiet >= 310) this.reset();
+      if (this.held && this.quiet >= 265) this.reset();
     }
   }
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from app.engines.offer_parser import SyncTurnSignals
 
 _TOPICS = {
+    "support": r"\b(?:doubts?|mentors?|support|tutors?|madad|sawaal)\b|डाउट|सवाल|सहायता|मदद|सपोर्ट|मेंटर",
     "refund": r"\b(?:refunds?|money back|cancellation)\b|रिफंड|रिफ़ंड|पैसे वापस|பணம் திரும்ப",
     "warranty": r"\b(?:warranty|replacement|repair)\b|वारंटी",
     "fees": r"\b(?:price|pricing|fees?|cost|charges?|how much(?! (?:time|longer))|kitna paisa|kitna hoga|kitna(?=\s*[?？]*$)|daam|keemat)\b|कीमत|फ़ीस|फीस|दाम|விலை|ధర|വില|দাম|કિંમત|ಬೆಲೆ|किंमत|ਕੀਮਤ|ଦାମ",
@@ -22,6 +23,12 @@ _ACK = re.compile(r"(?:ok(?:ay)?|right|sure|yes|no|go on|i see|got it|h+m+|uh hu
 _REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|correction|i misspoke|sorry that was|i got that wrong|mera matlab|galti se|sahi daam|sorry mera)\b|मेरा मतलब|गलती से|माफ़ कीजिए")
 _RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from|se (?:bol|baat) (?:raha|rahi))\b|से (?:बोल|बात कर) रह")
 _DETAIL = {
+    "support": (
+        r"\b(?:no (?:live )?support|(?:no|without) (?:mentors?|tutors?)|(?:answers?|reply|replies|respond) (?:within|in) \d+ (?:minutes?|hours?)|"
+        r"(?:daily|every (?:day|evening)|roz|24/7) (?:live )?(?:mentors?|tutors?|doubt|support)|"
+        r"(?:mentors?|tutors?) (?:will )?(?:answer|respond|reply|call)|(?:live|daily) doubt[- ]solving)\b"
+        r"|(?:हर दिन|रोज़?|प्रतिदिन) (?:लाइव )?(?:डाउट|मेंटर|सवाल)|(?:घंटे|मिनट) में (?:जवाब|उत्तर)"
+    ),
     "fees": (
         r"(?:₹|rs\.?|inr)\s*\d|\d[\d,]*\s*(?:rupees|k\b|per month|a month|रुपये|रुपए)"
         r"|\b(?:free of charge|no charge|no extra fee)\b"
@@ -30,7 +37,7 @@ _DETAIL = {
         r"एक|दो|तीन|पांच|पाँच|दस|बीस|पच्चीस|पचास|सौ))[\s-]+"
         r"(?:हज़ार|हजार|लाख|रुपये|रुपए|hazaar|hazar|lakh|thousand|rupees)"
     ),
-    "schedule": r"शनिवार|रविवार|सुबह|शाम|\d+\s*बजे|\b(?:subah|shaam|\d+ baje|\d{1,2}(?::\d\d)?\s*[ap]\.?m|mornings?|evenings?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
+    "schedule": r"शनिवार|रविवार|वीकेंड|\bweekends?\b|सुबह|शाम|\d+\s*बजे|\b(?:subah|shaam|\d+ baje|\d{1,2}(?::\d\d)?\s*[ap]\.?m|mornings?|evenings?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b",
     "refund": r"\b(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|fifteen|thirty|सात|चौदह|पंद्रह|तीस)[ -]*(?:days?|hours?|weeks?|दिन|घंटे|हफ्ते)|non-refundable|no refunds?|cannot refund|full refund if|only if)\b",
     "warranty": r"\d+\s*(?:साल|महीने)|\b(?:\d+[ -]*(?:years?|months?|days?)|not covered|covers|excluded)\b",
     "evidence": r"\b(?:report|audit|verified|sample|published|study|certificate)\b|\d+\s*%",
@@ -67,6 +74,8 @@ class Exchange:
     promised: str | None = None
     pending: tuple[str, ...] = ()
     settled: tuple[str, ...] = ()
+    reaction: str = "neutral"
+    repeated_opening: bool = False
 
 
 _PROMISE = re.compile(
@@ -78,6 +87,16 @@ _DROP = re.compile(r"\b(?:never mind|leave it|forget that|got it)\b|रहने
 _QUERY_CLAUSE = re.compile(r"(?<=[.!?।？])\s+")
 
 
+_UNDERSTANDING = re.compile(
+    r"\b(?:i (?:hear|understand|see) (?:you|why|your)|that makes sense|fair point|"
+    r"samajh (?:gaya|gayi|raha|rahi)|aapki (?:baat|chinta)|sahi keh rahe)\b"
+    r"|समझ (?:गया|गई|रहा|रही)|आपकी (?:बात|चिंता)|सही कह रहे"
+)
+_DISMISS = re.compile(r"\b(?:forget (?:that|it)|ignore that|just trust me|stop asking|chhodo|bas suno)\b|छोड़िए|बस सुनिए")
+_APOLOGY = re.compile(r"\b(?:sorry|apologies|maaf|my mistake)\b|माफ़?|क्षमा")
+_OPENING = re.compile(r"^(?:haan|han|ji|dekhiye|achha|accha|sirf|okay|well|हाँ|हां|जी|देखिए|अच्छा|सिर्फ़?)(?=[^\w]|$)")
+
+
 def replay(history: list[dict], current: str) -> Exchange:
     """Rebuild from public speech so rewind, reconnect and retries stay consistent."""
     pending: dict[str, int] = {}
@@ -85,9 +104,13 @@ def replay(history: list[dict], current: str) -> Exchange:
     promises: dict[str, None] = {}
     introduced, streak = False, 0
     answered: list[str] = []
+    openings: list[str] = []
+    reaction = "neutral"
     for message in [*history, {"role": "user", "content": current}]:
         text = (message.get("content") or "").casefold().replace("’", "'").strip()
         if message.get("role") == "assistant":
+            opening = _OPENING.match(text)
+            openings.append(opening[0] if opening else "")
             if _RECEIVED.search(text) and not re.search(
                 r"\b(?:not|never|haven't|hadn't|didn't|nahi|nahin)\b|नहीं|नही", text
             ):
@@ -116,6 +139,8 @@ def replay(history: list[dict], current: str) -> Exchange:
             for key in list(pending):
                 if _answered(key, text):
                     # A promise to send the evidence is not evidence itself.
+                    if key == "support" and _PROMISE.search(text):
+                        continue
                     if key == "evidence" and (_PROMISE.search(text) or re.search(r"\b(?:no|without|not|nahi)\b|नहीं", text)):
                         continue
                     answered.append(key)
@@ -123,11 +148,24 @@ def replay(history: list[dict], current: str) -> Exchange:
                     del pending[key]
                 elif _PRESSURE.search(text):
                     pending[key] += 1
+            # Empathy, a useful answer, and sales pressure have different effects.
+            # Only fixed cues leave this replay. They never change eligibility or scores.
+            if _DISMISS.search(text) or (_PRESSURE.search(text) and pending):
+                reaction = "pressed"
+            elif answered and not _PROMISE.search(text):
+                reaction = "heard" if _UNDERSTANDING.search(text) else "answered"
+            elif _APOLOGY.search(text) or _REPAIR.search(text):
+                reaction = "repair"
+            elif _UNDERSTANDING.search(text) and pending:
+                reaction = "acknowledged"
+            elif text:
+                reaction = "neutral"
     topic = answered[-1] if answered else next(reversed(pending), None)
     if pending and _PRESSURE.search(current.casefold()):
         topic = next(reversed(pending))
     return Exchange(topic, pending.get(topic, 0), topic in answered, introduced, streak,
-                    next(reversed(promises), None), tuple(pending), tuple(settled))
+                    next(reversed(promises), None), tuple(pending), tuple(settled), reaction,
+                    len(openings) >= 2 and bool(openings[-1]) and openings[-1] == openings[-2])
 
 
 @dataclass(frozen=True)

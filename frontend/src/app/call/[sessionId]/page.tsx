@@ -1,5 +1,6 @@
 "use client";
 
+import { mayResumeMic } from "@/lib/voice-failover";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LiveVoice } from "@/lib/realtime";
@@ -252,6 +253,14 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
   const [nativeRequested, setNativeRequested] = useState(false);
   const [switchingVoice, setSwitchingVoice] = useState(false);
   const switchPending = useRef(false);
+  const [backupEnabled, setBackupEnabled] = useState(true);
+  const [backupNotice, setBackupNotice] = useState("");
+  const callLifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const lifetime = new AbortController();
+    callLifetime.current = lifetime;
+    return () => lifetime.abort();
+  }, [sessionId]);
   const [webrtcStatus, setWebrtcStatus] = useState<WebRTCConnectionStatus | null>(null);
   const [webrtcMuted, setWebrtcMuted] = useState<boolean>(false);
   const [webrtcFallbackToCascaded, setWebrtcFallbackToCascaded] = useState<boolean>(false);
@@ -1882,8 +1891,13 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
             setCallOutcome(synced.outcome);
           }
         },
-        onQuotaOrError: (msg) => {
-          if (webrtcClientRef.current === client) setWebrtcErrorNote(msg);
+        onQuotaOrError: (msg, _quota, recoverable) => {
+          if (webrtcClientRef.current !== client || switchPending.current) return;
+          if (recoverable && backupEnabled && modeOverride === "gemini_live_webrtc") {
+            void switchVoice(true);
+          } else {
+            setWebrtcErrorNote(msg);
+          }
         },
       },
       modeOverride
@@ -2152,25 +2166,32 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
     webrtcClientRef.current?.setMuted(next);
   }
 
-  async function switchVoice() {
+  async function switchVoice(automatic = false) {
     if (switchPending.current || endingCallRef.current || callEnded) return;
+    const signal = callLifetime.current?.signal;
+    if (!signal || signal.aborted) return;
+    const wasMuted = webrtcMutedRef.current || coworkListeningRef.current;
     switchPending.current = true;
     setSwitchingVoice(true);
+    if (automatic) setBackupNotice("Live connection lost. Switching to Gemini + Sarvam…");
     try {
       const client = webrtcClientRef.current;
       const synced = await client?.close();
+      if (signal.aborted) return;
       webrtcClientRef.current = null;
       setNativeRequested(false);
       setWebrtcStatus(null);
       setWebrtcCustomerInterim("");
       setLiveDraft("");
+      autoListenActiveRef.current = false;
       setAutoListenActive(false);
       setMicMode("toggle");
       const response = await apiFetch(API_BASE + "/api/sessions/" + sessionId + "/live-webrtc/fallback", {
-        method: "POST", signal: AbortSignal.timeout(12000),
+        method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
       });
       if (!response.ok) throw new Error("Switch failed. Check your connection and retry, or reload the call.");
       const result: {pinned_voice: PinnedVoice; provider_mode_info: ProviderModeInfo} = await response.json();
+      if (signal.aborted) return;
       setPinnedVoice(result.pinned_voice);
       setSilentDevVoice(result.pinned_voice.provider === "browser_fallback");
       setProviderModeInfo(result.provider_mode_info);
@@ -2180,8 +2201,27 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
       if (synced === false) setErrorBanner("Some live words could not be saved. The debrief may be incomplete.");
       // Include the last fragment drained during close. A refresh failure cannot undo the switch.
       const snapshot = await fetchSessionState(sessionId).catch(() => null);
+      if (signal.aborted) return;
       if (snapshot?.turns) setTurns(snapshot.turns);
+      if (automatic) {
+        const resume = mayResumeMic({
+          automatic, synced: synced === true, hidden: document.hidden,
+          muted: wasMuted || webrtcMutedRef.current, cowork: coworkListeningRef.current,
+          sarvam: result.pinned_voice.provider === "sarvam", ended: endingCallRef.current || callEnded,
+        });
+        setBackupNotice(resume ? "Gemini + Sarvam took over. Continue with the same buyer." :
+          "Backup selected. Your microphone is off.");
+        if (resume) {
+          setSttCaptureMode("server_audio");
+          setMicMode("auto");
+          setDuplexStatus("Starting");
+          autoListenActiveRef.current = true;
+          setAutoListenActive(true);
+        }
+      }
     } catch (err) {
+      if (signal.aborted) return;
+      setBackupNotice("");
       setWebrtcErrorNote(err instanceof Error ? err.message : "Could not switch voice. Please retry.");
     } finally {
       switchPending.current = false;
@@ -2374,10 +2414,25 @@ export default function LiveCallPage({ params }: { params: Promise<{ sessionId: 
 
       {isWebRTCActive && !nativeRequested && !webrtcErrorNote && !callEnded && !endingCall && !loadingSession && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-sky-200/15 bg-sky-950/60 px-4 py-2 text-xs text-sky-100 sm:px-6" role="status">
-          <span className="min-w-0 flex-1 leading-relaxed">Google processes live audio. PitchCraft saves the transcript.</span>
+          <div className="min-w-0 flex-1 leading-relaxed">
+            Google processes live audio. PitchCraft saves the transcript.
+            {providerModeInfo?.id === "gemini_live_webrtc" && (
+              <label className="mt-1 flex cursor-pointer items-center gap-2 text-sky-200">
+                <input type="checkbox" className="accent-sky-300" checked={backupEnabled}
+                  disabled={switchingVoice} onChange={event => setBackupEnabled(event.target.checked)} />
+                Use Gemini + Sarvam for audio if Live disconnects
+              </label>
+            )}
+          </div>
           <div className="flex gap-2">
             <button type="button" className="rounded-lg px-2 py-2 text-sky-200 hover:bg-white/10" onClick={() => void switchVoice()} disabled={switchingVoice || isRinging}>Use B1 · Sarvam</button>
           </div>
+        </div>
+      )}
+      {backupNotice && !callEnded && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 border-b border-teal-300/20 bg-teal-950/60 px-4 py-2 text-xs text-teal-100">
+          {backupNotice}
+          {!switchingVoice && <button type="button" className="px-2 underline" onClick={() => setBackupNotice("")}>Dismiss</button>}
         </div>
       )}
       {webrtcErrorNote && (

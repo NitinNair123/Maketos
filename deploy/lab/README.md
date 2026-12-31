@@ -33,8 +33,14 @@ DISABLE_API_DOCS=true
 ADMIN_USERNAME=admin
 ADMIN_EMAIL=admin@lab.rezyona.cv
 LIMITED_EMAIL=demo@lab.rezyona.cv
+DEFAULT_PROVIDER_MODE=gemini_live_webrtc
 DEFAULT_VOICE_STRATEGY=silent_dev
 ```
+
+Set the lab Gemini and Sarvam credentials in the protected API environment.
+New practice starts on Gemini Live 1. Users can disable automatic backup before connecting.
+A provider failure switches the existing call to Gemini + Sarvam after draining the
+transcript. Mic access failures and account limits stay on the selected route.
 
 Keep data, backend/shared_docs and frontend/.next/cache writable by the lab user.
 Install the service, target and slice files in /etc/systemd/system and enable

@@ -778,6 +778,8 @@ def generate_customer_world_state(
             verbosity=verbosity,  # type: ignore[arg-type]
             directness=rng.choice(["direct", "indirect_polite"]),  # type: ignore[arg-type]
             initial_mood=rng.choice(["cautious", "slightly_rushed", "skeptical", "focused"]),
+            # Keep the conversational style stable across reconnects and provider changes.
+            response_style=rng.choice(["practical", "reflective", "reserved", "inquisitive"]),
             current_emotion="guarded",
             trust_score=initial_trust,
             patience_score=initial_patience,
