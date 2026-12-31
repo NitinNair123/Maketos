@@ -43,7 +43,7 @@ from app.engines.skill_progression import compute_coach_whisper, invalidate_skil
 from app.http_pool import get_shared_http_client
 from app.models.domain import CustomerWorldState
 from app.models.entities import Customer, Product, SessionTurn, SimulationSession, User
-from app.prompts.registry import SPEAKER_SYSTEM_TEMPLATE
+from app.prompts.registry import PHONE_SPEAKER_TEMPLATE, SPEAKER_SYSTEM_TEMPLATE
 from app.voice.router import log_credit_usage
 
 live_webrtc_router = APIRouter()
@@ -170,7 +170,10 @@ def _build_live_buyer_system_instruction(
         current_rep_offer=state.price.lowest_rep_offered_price,
         relationship_memory=relationship_memory,
     )
-    base_prompt = SPEAKER_SYSTEM_TEMPLATE.format(
+    # Native audio already has speech style, turn-taking and tool instructions.
+    # Keep the same disclosure fields without a second list of example replies.
+    template = PHONE_SPEAKER_TEMPLATE if state.provider_mode == "gemini_live_webrtc" else SPEAKER_SYSTEM_TEMPLATE
+    base_prompt = template.format(
         persona_summary=sanitized.persona_summary,
         self_memory_summary=sanitized.self_memory_summary,
         relationship_memory_summary=sanitized.relationship_memory_summary,
@@ -273,12 +276,12 @@ async def bootstrap_live_webrtc_session(
     }
 
     if not is_duplex:
-        # Duplex owns its endpointer. Live benefits from a shorter silence
-        # window, while preserving the onset of Hindi consonants.
+        # Retain the onset of Hindi consonants and let the provider's speech
+        # detector release a completed turn sooner. Duplex owns its endpointer.
         create_payload["generation_config"]["audio_config"] = {
             "start_of_speech_sensitivity": "high",
             "end_of_speech_sensitivity": "high",
-            "silence_duration_ms": 220,
+            "silence_duration_ms": 100,
             "prefix_padding_ms": 120,
         }
 

@@ -337,7 +337,8 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert create_headers.get("x-goog-api-key") == secret_key
         assert create_json["model"] == "gemini-live-1"
         assert create_json["store"] is False
-        assert create_json["generation_config"]["audio_config"]["silence_duration_ms"] == 220
+        assert create_json["generation_config"]["audio_config"]["silence_duration_ms"] == 100
+        assert create_json["generation_config"]["audio_config"]["prefix_padding_ms"] == 120
         assert create_json["generation_config"]["thinking_level"] == "minimal"
         tool_names = [t.get("name") for t in (create_json.get("tools") or [])]
         assert "check_buyer_deal_state" in tool_names

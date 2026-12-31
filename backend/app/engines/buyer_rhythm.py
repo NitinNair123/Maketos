@@ -72,8 +72,9 @@ def live_direction(psych, returning: bool) -> str:
         "If a detail changes, react to what it means for you first. Sometimes a simple statement is enough.",
         "Listen for the caller finishing a thought. A hesitation or a brief listening sound is not a new request. "
         "If cut off, hear the correction before responding. Don't restart a paragraph.",
-        "Let small turns stay small. A permission request deserves only a decision about time. "
-        "After a concrete answer, often just acknowledge it. Don't turn every answer into another question.",
+        "Speak one short thought, then give up the floor. Permission takes a few words. "
+        "Give one personal detail OR ask one question. Stop once you've answered. "
+        "When given options, pick one or decline without a speech. Keep conditions that matter.",
         "Keep separate track of open questions, what was actually answered, and promises still due. "
         "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
         "When accepting a callback, your entire answer is a brief yes with the agreed day and time. No explanation. "
