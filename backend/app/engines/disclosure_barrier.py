@@ -7,6 +7,7 @@ true_competitor_price, unconvertible_reason, raw internal scores) NEVER enter th
 import re
 from app.engines.calibration import get_friction_anchors
 from app.engines.languages import get_language_spec
+from app.engines.spoken_brief import concern_cue, enquiry_cue
 from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
 
 
@@ -37,6 +38,7 @@ def compile_disclosure_policy(
     interruption_style: str = "none",
     customer_interrupted_trainee: bool = False,
     shared_document_context: str = "",
+    caller_utterance: str = "",
 ) -> SanitizedSpeakerPromptState:
     identity = state.identity
     self_mem = state.self_memory
@@ -44,6 +46,8 @@ def compile_disclosure_policy(
     truth = state.truth
     authority = state.authority
     psych = state.psych
+
+    native_voice = state.provider_mode in {"gemini_live_webrtc", "gemini_duplex_webrtc"}
 
     # 1. Persona Summary (Public & experiential traits + product list price, NO raw financial ceilings)
     list_price_int = int(round(price.product_selling_price))
@@ -59,8 +63,9 @@ def compile_disclosure_policy(
     elif psych.call_type == "cold_call":
         enquiry_clause = "This began as an unsolicited call. You did not enquire. Remember what the caller has since explained. "
     else:
+        cue = enquiry_cue(identity.known_requirement, caller=caller_utterance, live=native_voice)
         enquiry_clause = (
-            f"What you enquired about: {_safe_prompt_text(identity.known_requirement, 180)}. Source: {_safe_prompt_text(identity.lead_source, 140)} "
+            f"What you enquired about: {_safe_prompt_text(cue, 180)} Source: {_safe_prompt_text(identity.lead_source, 140)} "
             f"(public list price: ₹{list_price_int:,}). "
         )
     persona_summary = (
@@ -81,7 +86,7 @@ def compile_disclosure_policy(
     if self_mem.current_situation:
         mem_parts.append(f"Current situation: {_safe_prompt_text(self_mem.current_situation, 180)}")
     if self_mem.specific_pain_point:
-        mem_parts.append(f"Main pain point: {_safe_prompt_text(self_mem.specific_pain_point, 180)}")
+        mem_parts.append(f"Main pain point: {_safe_prompt_text(concern_cue(self_mem.specific_pain_point), 180)}")
     if self_mem.daily_context:
         mem_parts.append(f"Daily schedule: {_safe_prompt_text(self_mem.daily_context, 160)}")
     if self_mem.usual_schedule:
@@ -129,10 +134,15 @@ def compile_disclosure_policy(
     # The phone speaker was repeating example objections verbatim, even
     # after the caller had already answered them. Use the buyer's own facts.
     phone = state.provider_mode == "gemini_sarvam_voice" and psych.language_style in {"hindi", "hinglish"}
-    if anchors and not is_cold_call_opening and not phone:
+    if anchors and not is_cold_call_opening and not phone and not native_voice:
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
-    communication_rules = f"{lang_directive} RHYTHM (personal): {len_directive}{anchor_cue}"
+    communication_rules = (
+        f"{lang_directive} RHYTHM (personal): {len_directive}{anchor_cue} "
+        "Use your own everyday words. Leave the product name out, even when the caller says it. "
+        "Use a pronoun or a short common noun. Name it only to identify or distinguish options when asked. "
+        "These private notes explain your reactions. Never read them out."
+    )
     if is_cold_call_opening:
         communication_rules += (
             " UNSOLICITED COLD CALL: You did NOT request this call and do NOT know the caller's product until they tell you. "
@@ -211,9 +221,9 @@ def compile_disclosure_policy(
     # 5. Active Objections & Authority Context
     active_objs = []
     for m in truth.unresolved_misconceptions[:2]:
-        safe_m = _safe_prompt_text(m, 160)
+        safe_m = _safe_prompt_text(concern_cue(m), 160)
         if truth.objection_progress.get(m, 0) >= 1:
-            safe_m += " (they started addressing this, so probe once more for concrete written proof before dropping it)"
+            safe_m += " (they started addressing this, so probe once more about where to see it in writing before dropping it)"
         active_objs.append(safe_m)
     decision_maker = _safe_prompt_text(authority.final_decision_maker, 80)
     if authority.approval_required and not authority.approval_addressed:
@@ -248,18 +258,18 @@ def compile_disclosure_policy(
         if not flags.need_discovered:
             reasons.append("they haven't genuinely understood your real situation or goal yet")
         if not flags.value_proven:
-            reasons.append("they haven't proven concrete value beyond generic claims yet")
+            reasons.append("you can't tell yet how this would help you")
         if effective_offer > price.current_reservation_price:
-            reasons.append("the price still feels higher than the value proven so far")
+            reasons.append("it feels expensive for what you'd get")
         if truth.unresolved_misconceptions:
-            reasons.append("your core doubts haven't been proven with concrete facts yet")
+            reasons.append("you still have unanswered questions")
         if authority.approval_required and not authority.approval_addressed:
             reasons.append(f"you still need to consult {decision_maker}")
         if (
             truth.convertibility == "hard_convertible"
             or psych.archetype_key in ("burned_past_buyer", "hostile_cold_call", "committee_deferrer")
         ) and not flags.risk_addressed:
-            reasons.append("they haven't reduced your risk with clear terms, proof, or a safe trial/refund")
+            reasons.append("you need to know what happens if it doesn't work out")
         reason_clause = "; ".join(reasons) if reasons else "you are not fully convinced yet"
         closing_perm = (
             f"STRICT SYSTEM RULE: You are FORBIDDEN from agreeing to buy, confirming enrollment/order, "

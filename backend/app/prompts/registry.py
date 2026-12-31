@@ -1,6 +1,6 @@
 """Versioned prompt registry so every session records exact prompt provenance."""
 
-PROMPT_SUITE_VERSION = "v3.0.0-buyer-dialogue"
+PROMPT_SUITE_VERSION = "v3.1.0-spoken-brief"
 
 # The streaming backup already adds the current exchange and acting directions.
 # Retain all fields from the disclosure barrier, avoid a second long style guide.

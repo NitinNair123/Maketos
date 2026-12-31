@@ -327,6 +327,18 @@ def pickup(psych, first_name: str, gender: str, *, days: int | None = None,
             return _SHORT_HELLO[lang]
         if lang == "english" and psych.verbosity == "talkative":
             return "Hello, who's calling, please?"
+    elif lang in {"hindi", "hinglish"}:
+        # A warm buyer may still wait for the caller to identify themselves.
+        if lang == "hindi":
+            verb = "बोल रही हूँ" if gender == "female" else "बोल रहा हूँ"
+            hello = f"हाँ जी, {first_name} {verb}।"
+            if psych.verbosity == "blunt_short":
+                return hello
+            return hello + (" कौन बोल रहे हैं?" if psych.response_style == "reserved" else " बताइए।")
+        hello = f"Hello, {first_name} here."
+        if psych.verbosity == "blunt_short":
+            return hello
+        return hello + (" Kahaan se bol rahe hain?" if psych.response_style == "reserved" else " Haan ji, boliye.")
     elif lang == "english" and psych.verbosity == "blunt_short":
         return f"Hi, {first_name} here. Calling about the pricing?"
     return get_opening_greeting(lang, first_name, gender, call_type=psych.call_type)

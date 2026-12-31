@@ -26,7 +26,7 @@ _STYLE = {
 }
 _REACTIONS = {
     "pressed": "You felt dismissed. Become more clipped. Hold the unresolved boundary without a new objection.",
-    "repair": "Accept the correction without scolding. Let your tone soften a little while keeping the underlying concern.",
+    "repair": "Soften a little. Continue from what bothered you before the apology. No fresh demands.",
     "acknowledged": "They noticed your concern. Let them finish explaining. Sympathy alone leaves the issue open.",
     "heard": "You felt heard. Show that you understood the specific answer, even if the answer disappoints you.",
     "answered": "React to the consequence of their answer. A clear answer can still be a poor fit.",
@@ -41,16 +41,16 @@ def _rhythm(psych) -> str:
     }[psych.verbosity]
     style += " " + _STYLE[psych.response_style]
     if psych.language_style in {"hindi", "hinglish"}:
-        style += (" Use everyday phone speech. One thought at a time. Usually 4 to 15 words, "
-                  "then wait. Let the caller discover your situation gradually. A direct question "
+        style += (" Talk to one stranger using aap. A fragment is fine. Usually 4 to 15 words, "
+                  "then wait. Say what happens to you or who would help, in plain words. A direct question "
                   "deserves one concrete detail, never a list of your circumstances. "
                   "React to the effect of a correction without parroting the corrected words. "
                   "For a price question, give your reaction to the amount first, within your disclosure limits. "
                   "Avoid stock deflections about budget. Never invent a competing quote.")
     if psych.language_style == "hindi":
-        style += " Speak everyday Hindi, using English only for familiar names or technical words."
+        style += " Think in conversational Hindi. Keep ordinary words like फीस and क्लास. Avoid corporate English and textbook Hindi."
     if psych.language_style == "hinglish":
-        style += (" Use the mix of Hindi and English you would use on a call with a stranger. "
+        style += (" Use Hindi sentence rhythm with everyday English words. Avoid office jargon. "
                   "Keep names, money and times intact. Avoid translating your own sentence twice.")
     if psych.conversational_friction:
         style += " Let the previous tension carry over. Ease up when they repair a mistake."

@@ -5,6 +5,7 @@ import re
 from typing import Literal
 from app.config import settings
 from app.engines.languages import get_language_spec
+from app.engines.spoken_brief import ENQUIRY_PREFIX, ENQUIRY_SUFFIX, STUDY_CONCERN, SUPPORT_CONCERN
 from app.models.domain import (
     CustomerPublicIdentity,
     CustomerWorldState,
@@ -177,7 +178,7 @@ ARCHETYPES = {
     },
     "quality_skeptic": {
         "personality": ["analytical", "skeptical", "quality-driven"],
-        "speaking_style": "calm, probing evaluator who distrusts hype and asks for exact proof",
+        "speaking_style": "calm, asks how they can check big promises for themselves",
         "orientation": "quality_conscious",
         "disclosure": "guarded",
         "expected_mult": 0.90,
@@ -389,7 +390,7 @@ def _build_persona_self_memory(
         return PersonaSelfMemory(
             buying_for=f"{child_desc} preparing for competitive exams",
             current_situation=f"School marks are decent (~85%), but coaching mock scores are stuck around {mock_pct} in {city}.",
-            specific_pain_point="Offline coaching wastes 2 hours daily in traffic, yet I worry online batches lack personal accountability.",
+            specific_pain_point=STUDY_CONCERN,
             daily_context=f"Busy workdays (9:30 AM-6:30 PM) as {profession}; can mostly monitor study progress evenings and weekends.",
             family_or_team_context=(
                 f"Household in {city}; usually discuss major fee commitments with my {stakeholder}."
@@ -589,7 +590,7 @@ def generate_customer_world_state(
     )
 
     raw_misconceptions = verified_facts.get("common_misconceptions") or [
-        f"{product_name} won't deliver personalized support after payment is made",
+        product_name + SUPPORT_CONCERN,
         "Cheaper alternatives offer the exact same core value without paying a premium",
     ]
     chosen_misconceptions = rng.sample(raw_misconceptions, k=min(2, len(raw_misconceptions)))
@@ -711,7 +712,7 @@ def generate_customer_world_state(
     else:
         lead_source_value = rng.choice(lead_sources) + " · Requested more information"
         background_summary_value = f"{persona['profession']} based in {persona['city']} evaluating {product_name}."
-        known_requirement_value = f"Inquired about {product_name} pricing and outcome track record."
+        known_requirement_value = ENQUIRY_PREFIX + product_name + ENQUIRY_SUFFIX
         initial_trust = arch["trust"]
         initial_patience = max(25, min(95, arch["patience"] + diff_patience_mod))
 

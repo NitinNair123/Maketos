@@ -162,27 +162,27 @@ def _unconvinced_pushback(state: CustomerWorldState) -> str:
     is_hi = state.psych.language_style in ("hinglish", "hindi")
     if not flags.need_discovered:
         return (
-            "Rukiye, abhi aapne meri real requirement samjhi hi nahi — seedha bechne ki jaldi kyun hai?"
+            "Rukiye, pehle meri baat toh sun lijiye."
             if is_hi
             else "Hold on, you haven't even understood my actual situation yet — why rush me to sign up?"
         )
     if state.truth.unresolved_misconceptions or not flags.value_proven:
         return (
-            "Abhi tak concrete proof nahi mila hai, toh main abhi haan nahi bol sakta."
+            "Pehle dekh toh loon ki ye kaam kaise karega."
             if is_hi
-            else "I still haven't seen concrete proof that this works, so I'm not saying yes yet."
+            else "Can I see how it works before I decide?"
         )
     if state.authority.approval_required and not state.authority.approval_addressed:
         dm = state.authority.final_decision_maker
         return (
-            f"Abhi final decision se pehle mujhe {dm} se baat karni hogi."
+            f"Pehle {dm} se baat kar loon."
             if is_hi
             else f"I can't confirm anything until I run this by {dm} first."
         )
     return (
-        "Abhi bhi main fully convinced nahi hoon — pehle price aur risk clarity dijiye."
+        "Abhi pakka nahi hai. Itna kharch karke fayda nahi hua toh?"
         if is_hi
-        else "I'm still not convinced enough to commit right now — let's be clear on value and risk first."
+        else "That's a lot to spend. What if it doesn't work out?"
     )
 
 
@@ -408,9 +408,9 @@ def sanitize_streamed_chunk(
 # turn encourages a sales monologue, even when told to keep it brief.
 _PHONE_FOCUS = {
     "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
-    "discovery": "Give ONE specific difficulty that matters to you. Start with the difficulty, not your biography. Stop there.",
+    "discovery": "Describe ONE thing that goes wrong in your day. Use your own words. Skip the profile, lists and statistics unless asked.",
     "restriction": "How does this availability help or leave a gap in your stated need? Days outside the offered window remain FREE. Never invent conflicts, hours, or bookings. If days differ, there is no clash.",
-    "price": "Say how affordable the amount feels in one short thought. Keep the reason personal. No market comparisons.",
+    "price": "React to the cost in a few words. No need to repeat the figure, explain your whole situation or compare prices.",
     "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. Stop at the time agreement. No invitation to keep talking.",
 }
 
@@ -481,6 +481,7 @@ def prepare_fast_speaking_turn(
             sync_signals.reply_scope = "short_answer" if move.kind == "answer" else move.kind
     sanitized = compile_disclosure_policy(
         state,
+        caller_utterance=rep_transcript,
         current_rep_offer=sync_signals.offered_price,
         relationship_memory=relationship_memory,
         interrupted_this_turn=interrupted_customer,
@@ -495,7 +496,7 @@ def prepare_fast_speaking_turn(
     if phone and not focus and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule"}:
         focus = {
             "pressed": "Respond to the pressure itself. No approval or praise. State a boundary in your own words.",
-            "repair": "Let the apology soften your tone. Return to the same unresolved need. No switch of subject.",
+            "repair": "Ease up. Pick up your last worry in a few words or let them continue. Never restart the enquiry.",
             "answered": "Say how the specific answer affects you. Avoid stock challenges. Don't reopen a settled question.",
             "heard": "Acknowledge the specific help you were just offered. Mention its impact on you.",
         }.get(exchange.reaction)
