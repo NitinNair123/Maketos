@@ -237,7 +237,10 @@ async def listen(browser, language, channel, authorize, completed, *, brand="", 
                 ):
                     guess = forecast(combined, final=False)
                     if guess:
-                        await anticipate(guess, key, interrupted)
+                        # A pause can split an offer from its time or amount.
+                        # When the decisive fragment arrives at speech_end there
+                        # is no remaining speech to hide a slower text draft.
+                        await anticipate(guess, key, interrupted, at_endpoint=ending or final)
                 if channel.prediction:
                     if final and text:
                         await completed(combined, key, interrupted, True, False)

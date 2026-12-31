@@ -19,18 +19,31 @@ def lead_direction(psych, returning: bool) -> str:
 
 
 _STYLE = {
-    "practical": "Think in tradeoffs. Say the concrete consequence for your day, then pause. Let the seller solve it.",
+    "practical": "Weigh tradeoffs privately. Say what changes in your day, then pause. Let the seller solve it.",
     "reflective": "Think aloud briefly. Let an unexpected detail change your view mid-thought. Prefer observations to questions.",
     "reserved": "Offer one detail at a time. Show doubt through a shorter answer. Share more only after a useful reply.",
-    "inquisitive": "Ask one specific how or when question. Once answered, use that detail in a decision instead of starting another interview.",
+    "inquisitive": "If you have a question, ask how or when. A direct question from them just needs an answer.",
 }
 _REACTIONS = {
     "pressed": "You felt dismissed. Become more clipped. Hold the unresolved boundary without a new objection.",
-    "repair": "Soften a little. Continue from what bothered you before the apology. No fresh demands.",
+    "repair": "Soften a little. Say what bothered you before the apology in your own words. No fresh demands.",
     "acknowledged": "They noticed your concern. Let them finish explaining. Sympathy alone leaves the issue open.",
     "heard": "You felt heard. Show that you understood the specific answer, even if the answer disappoints you.",
     "answered": "React to the consequence of their answer. A clear answer can still be a poor fit.",
 }
+
+
+def phone_register(language: str) -> str:
+    if language == "hindi":
+        return (
+            "फ़ोन पर जैसे बोलते हैं वैसे ही बोलिए। छोटे, सीधे बोलचाल के शब्द रखें जैसे ये, वो, बस, कैसे, किससे। "
+            "पहले उसी बात का जवाब दें जो सामने वाले ने पूछी है। अपनी बात एक साँस में, दस शब्दों के अंदर कहें। "
+            "जो चीज़ रोज़ होती है वो बताइए। भाषण, किताबी शब्द और दफ़्तर की भाषा से बचिए।"
+        )
+    if language == "hinglish":
+        return ("Phone pe jaise bolte hain, waise hi. Use Roman script. Short, casual, usually under ten words. "
+                "Stick to what they just asked. Everyday Hindi with only the English words you'd actually use.")
+    return ""
 
 
 def _rhythm(psych) -> str:
@@ -41,17 +54,9 @@ def _rhythm(psych) -> str:
     }[psych.verbosity]
     style += " " + _STYLE[psych.response_style]
     if psych.language_style in {"hindi", "hinglish"}:
-        style += (" Talk to one stranger using aap. A fragment is fine. Usually 4 to 15 words, "
-                  "then wait. Say what happens to you or who would help, in plain words. A direct question "
-                  "deserves one concrete detail, never a list of your circumstances. "
-                  "React to the effect of a correction without parroting the corrected words. "
-                  "For a price question, give your reaction to the amount first, within your disclosure limits. "
-                  "Avoid stock deflections about budget. Never invent a competing quote.")
-    if psych.language_style == "hindi":
-        style += " Think in conversational Hindi. Keep ordinary words like फीस and क्लास. Avoid corporate English and textbook Hindi."
-    if psych.language_style == "hinglish":
-        style += (" Use Hindi sentence rhythm with everyday English words. Avoid office jargon. "
-                  "Keep names, money and times intact. Avoid translating your own sentence twice.")
+        style += (" Address them as aap. One detail is enough. React to the effect of a correction "
+                  "without parroting it. For a price question, say how it feels, within your disclosure limits. "
+                  "Avoid stock budget deflections or invented quotes. Keep money and times intact.")
     if psych.conversational_friction:
         style += " Let the previous tension carry over. Ease up when they repair a mistake."
     return style
@@ -59,7 +64,7 @@ def _rhythm(psych) -> str:
 
 def live_direction(psych, returning: bool) -> str:
     return "\n".join((
-        "", lead_direction(psych, returning), _rhythm(psych),
+        "", lead_direction(psych, returning), _rhythm(psych), phone_register(psych.language_style),
         "Listen to pace and audible hesitation without diagnosing the caller. Give a searching speaker space. "
         "A polite interruption deserves a quick reset. Repeated pressure earns a shorter, firmer reply. "
         "An apology softens your tone. A specific answer resolves only that issue. Relief is audible only when the answer helps.",

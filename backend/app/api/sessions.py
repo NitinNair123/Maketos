@@ -1009,7 +1009,7 @@ async def live_voice(socket: WebSocket, session_id: str):
             brand = (product.name.split() or [""])[0] if product and product.is_builtin_template else ""
             return user.id, get_language_spec(state.psych.language_style), brand
 
-    async def anticipate(guess, utterance_id, interrupted):
+    async def anticipate(guess, utterance_id, interrupted, *, at_endpoint):
         async with AsyncSessionLocal() as db:
             user = await get_current_user(request, db)
             call = await _get_owned_session(db, session_id, user)
@@ -1022,7 +1022,8 @@ async def live_voice(socket: WebSocket, session_id: str):
             if guess.kind == "restriction" and guess.request.startswith(("रुक", "wait", "1 second", "एक सेकंड")):
                 interrupted = True
             result = await _prewarm(db, session_id, call, customer, state, guess.request,
-                                    utterance_id, True, interrupted, registry=channel.drafts, focus=guess.kind)
+                                    utterance_id, True, interrupted, registry=channel.drafts, focus=guess.kind,
+                                    at_endpoint=at_endpoint)
             if result["status"] == "prewarming":
                 channel.prediction = guess
 

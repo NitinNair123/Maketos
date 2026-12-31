@@ -143,3 +143,53 @@ async def test_voice_routes_stalled_gemini_to_available_sarvam_without_retry(mon
     stream = router.generate_stream("prompt", [], provider_order_override=["gemini", "sarvam"])
     assert [item async for item in stream] == [("ठीक है", "sarvam")]
     assert calls == ["gemini", "cancelled", "sarvam"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late", [True, False])
+async def test_resumed_slot_draft_knows_if_speech_has_ended(monkeypatch, late):
+    """The same slot can arrive during speech or after a mid-sentence pause."""
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.voice import realtime
+
+    heard = []
+    incoming = asyncio.Queue()
+    browser = SimpleNamespace(receive=incoming.get, send_json=AsyncMock())
+    channel = VoiceChannel(browser)
+    channel.begin().set_result("Okay, can I call you back tomorrow evening?")
+    monkeypatch.setattr(channel, "warm", AsyncMock())
+    incoming.put_nowait({"type": "websocket.receive", "text": "resume"})
+    incoming.put_nowait({"type": "websocket.receive", "bytes": bytes(640)})
+    if late:
+        incoming.put_nowait({"type": "websocket.receive", "text": "end"})
+
+    class Speech:
+        def __init__(self):
+            self.ready = asyncio.Event()
+
+        async def send(self, payload):
+            if json.loads(payload)["event"] == ("speech_end" if late else "audio_input"):
+                self.ready.set()
+
+        async def __aiter__(self):
+            await self.ready.wait()
+            yield json.dumps({"event": "transcript.partial", "text": "पाँच बज"})
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(realtime, "open_provider", AsyncMock(return_value=Speech()))
+
+    async def anticipate(guess, key, interrupted, *, at_endpoint):
+        heard.append((guess.kind, at_endpoint))
+
+    await asyncio.wait_for(realtime.listen(
+        browser, SimpleNamespace(bcp47="hi-IN", stt_mode="codemix"), channel,
+        AsyncMock(), AsyncMock(), anticipate=anticipate,
+    ), timeout=2)
+    assert heard == [("callback", late)]
+    assert not channel.final.done()
+    await channel.close()

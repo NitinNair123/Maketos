@@ -376,7 +376,7 @@ def _build_persona_self_memory(
             return PersonaSelfMemory(
                 buying_for="Myself — preparing for next year's JEE Main & Advanced attempt",
                 current_situation=f"Drop-year aspirant in {city}; scored {attempt_pct} last attempt and studying 8-9 hours daily at home.",
-                specific_pain_point=f"Get stuck on {weak_subj} late in the evening with nobody to clear doubts live.",
+                specific_pain_point=f"When I get stuck on {weak_subj} late in the evening, I have nobody to ask right then.",
                 daily_context="Self-study 7 AM to 1 PM, mock test analysis 4 PM to 6 PM, free for live classes after 6 PM.",
                 family_or_team_context=(
                     f"Living with parents in {city}; {stakeholder} funds the fees and reviews refund and value terms carefully."
@@ -389,9 +389,9 @@ def _build_persona_self_memory(
         mock_pct = rng.choice(["74-78 percentile", "78-82 percentile", "70-75 percentile"])
         return PersonaSelfMemory(
             buying_for=f"{child_desc} preparing for competitive exams",
-            current_situation=f"School marks are decent (~85%), but coaching mock scores are stuck around {mock_pct} in {city}.",
+            current_situation=f"School marks are fine (~85%). In {city} the mock test result hardly changes ({mock_pct}).",
             specific_pain_point=STUDY_CONCERN,
-            daily_context=f"Busy workdays (9:30 AM-6:30 PM) as {profession}; can mostly monitor study progress evenings and weekends.",
+            daily_context=f"Busy workdays (9:30 AM-6:30 PM) as {profession}; I mostly get to check how my child is doing in the evenings and on weekends.",
             family_or_team_context=(
                 f"Household in {city}; usually discuss major fee commitments with my {stakeholder}."
                 if stakeholder != "self"

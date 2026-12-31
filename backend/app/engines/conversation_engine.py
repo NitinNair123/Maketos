@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.buyer_dialogue import decide, replay, shape_reply
-from app.engines.buyer_rhythm import lead_direction, repeats_restriction, turn_direction
+from app.engines.buyer_rhythm import lead_direction, phone_register, repeats_restriction, turn_direction
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -408,8 +408,8 @@ def sanitize_streamed_chunk(
 # turn encourages a sales monologue, even when told to keep it brief.
 _PHONE_FOCUS = {
     "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
-    "discovery": "Describe ONE thing that goes wrong in your day. Use your own words. Skip the profile, lists and statistics unless asked.",
-    "restriction": "How does this availability help or leave a gap in your stated need? Days outside the offered window remain FREE. Never invent conflicts, hours, or bookings. If days differ, there is no clash.",
+    "discovery": "One simple statement of what goes wrong in your day. 6 to 12 words. No biography or numbers unless asked. No question.",
+    "restriction": "How does this affect you? The restriction applies ONLY to the service named. Other services are unknown. Never invent conflicts. Different days do not clash.",
     "price": "React to the cost in a few words. No need to repeat the figure, explain your whole situation or compare prices.",
     "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. Stop at the time agreement. No invitation to keep talking.",
 }
@@ -496,7 +496,7 @@ def prepare_fast_speaking_turn(
     if phone and not focus and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule"}:
         focus = {
             "pressed": "Respond to the pressure itself. No approval or praise. State a boundary in your own words.",
-            "repair": "Ease up. Pick up your last worry in a few words or let them continue. Never restart the enquiry.",
+            "repair": "Ease up. Say what bothered you in everyday words, in one short breath. No new question. No restarting the enquiry.",
             "answered": "Say how the specific answer affects you. Avoid stock challenges. Don't reopen a settled question.",
             "heard": "Acknowledge the specific help you were just offered. Mention its impact on you.",
         }.get(exchange.reaction)
@@ -551,6 +551,9 @@ def prepare_fast_speaking_turn(
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     if focus:
         system_prompt += "\n" + focus + " Finish ONE natural sentence, then stop and listen."
+    if phone and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule", "permission"}:
+        # Last instruction uses the desired register. No sample lines to echo.
+        system_prompt += "\n" + phone_register(state.psych.language_style)
     recent_msgs = [*conversation_history[-24:], {"role": "user", "content": rep_transcript}]
     return state, sync_signals, system_prompt, recent_msgs
 

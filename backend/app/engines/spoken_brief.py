@@ -34,7 +34,7 @@ def enquiry_cue(requirement: str, *, caller: str = "", live: bool = False) -> st
         return requirement
     title = requirement[len(ENQUIRY_PREFIX):-len(ENQUIRY_SUFFIX)].strip()
     if _NAME_REQUEST.search(caller):
-        return f"They asked which one. Identify it briefly if needed: {title}"
+        return f"You wanted costs and results. Identify it briefly if needed: {title}"
     short = re.split(r"\s+[—–|]\s+", title, maxsplit=1)[0]
     topic = next((label for pattern, label in _TOPICS if re.search(pattern, title, re.I)), None)
     if not topic:
@@ -49,7 +49,7 @@ def enquiry_cue(requirement: str, *, caller: str = "", live: bool = False) -> st
 
 def concern_cue(text: str) -> str:
     if text == STUDY_CONCERN:
-        return "Two hours lost in traffic every day. Online, who'll notice if my child stops studying?"
+        return "Two hours lost in traffic every day. If we switch to online classes, who'll notice if my child skips studying?"
     if text.endswith(SUPPORT_CONCERN):
         return "Once I've paid, will anyone still take my calls if I get stuck?"
     if text == "Cheaper alternatives offer the exact same core value without paying a premium":
