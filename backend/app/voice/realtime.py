@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 from websockets.asyncio.client import connect
 
 from app.config import settings
+from app.engines.speculator import SpeculatorRegistry
+from app.voice.anticipation import forecast
 from app.voice.base import TTSResult
 from app.voice.sarvam_provider import _to_v4_speaker, emotion_to_bulbul_prosody
 
@@ -48,6 +50,12 @@ class VoiceChannel:
         self.capture_id = 0
         self.final = None
         self.prefix = ""
+        self.prediction = None
+        self.drafts = SpeculatorRegistry()
+
+    def clear_draft(self):
+        self.prediction = None
+        self.drafts.shutdown()
 
     def begin(self, resume=False):
         if resume:
@@ -56,6 +64,7 @@ class VoiceChannel:
             self.prefix = self.final.result()
         else:
             self.prefix = ""
+            self.clear_draft()
         self.capture_id += 1
         self.final = asyncio.get_running_loop().create_future()
         return self.final
@@ -88,6 +97,7 @@ class VoiceChannel:
 
     async def close(self):
         self.closed = True
+        self.clear_draft()
         if self.output:
             await self.output.close()
 
@@ -156,7 +166,7 @@ def normalize_introduction(text: str, brand: str) -> str:
     )
 
 
-async def listen(browser, language, channel, authorize, completed, *, brand=""):
+async def listen(browser, language, channel, authorize, completed, *, brand="", anticipate=None):
     provider = await open_provider("speech-to-text-realtime/ws", model="saaras:v4",
                                    language_code=language.bcp47, mode=language.stt_mode,
                                    stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000)
@@ -214,8 +224,17 @@ async def listen(browser, language, channel, authorize, completed, *, brand=""):
                     active, ending = None, False
                     future.set_result(combined)
                 await browser.send_json(dict(type="final" if final else "partial", text=text, capture=channel.capture_id))
-                # At most one provisional LLM draft, and only after an explicit
-                # end marker. The exact final is still required for playback.
+                # The private draft survives "resume" (a pause within the same
+                # utterance). It never contains audio and has no commit authority.
+                if anticipate and not channel.prediction and not warmed and combined:
+                    guess = forecast(combined, final=False)
+                    if guess:
+                        await anticipate(guess, key, interrupted)
+                if channel.prediction:
+                    if final and text:
+                        await completed(combined, key, interrupted, True, False)
+                    continue
+                # Retain ordinary exact speculation for free-form turns.
                 if not final and ending and not warmed and len(text.split()) >= 4:
                     warmed = text
                     await completed(combined, key, interrupted, False, True)

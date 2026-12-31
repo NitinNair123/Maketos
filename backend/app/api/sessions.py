@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import StreamingResponse
 from fastapi import WebSocket, WebSocketDisconnect
 from app.voice import realtime
+from app.voice.anticipation import forecast
 from app.engines.languages import get_language_spec
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
@@ -935,7 +936,7 @@ async def speculate_conversation_turn(
     return await _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause)
 
 
-async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False):
+async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False, *, registry=speculator):
     if is_micro_pause and len(rolling.split()) >= 4 and not is_cowork_wake_command(rolling):
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -955,7 +956,7 @@ async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, 
             relationship_memory=rel_memory,
             competitor_names=_collect_competitor_names(product_row, world_state),
         )
-        speculator.start_speculation(
+        registry.start_speculation(
             session_id=session_id,
             utterance_id=utterance_id,
             transcript=rolling,
@@ -1005,6 +1006,23 @@ async def live_voice(socket: WebSocket, session_id: str):
             brand = (product.name.split() or [""])[0] if product and product.is_builtin_template else ""
             return user.id, get_language_spec(state.psych.language_style), brand
 
+    async def anticipate(guess, utterance_id, interrupted):
+        async with AsyncSessionLocal() as db:
+            user = await get_current_user(request, db)
+            call = await _get_owned_session(db, session_id, user)
+            if call.status == "completed":
+                return
+            customer = await db.get(Customer, call.customer_id)
+            state = CustomerWorldState.model_validate(customer.world_state_json)
+            if state.provider_mode != "gemini_sarvam_voice" or state.psych.deal_outcome != "in_progress":
+                return
+            if guess.kind == "restriction" and guess.request.startswith(("रुक", "wait", "1 second", "एक सेकंड")):
+                interrupted = True
+            result = await _prewarm(db, session_id, call, customer, state, guess.request,
+                                    utterance_id, True, interrupted, registry=channel.drafts)
+            if result["status"] == "prewarming":
+                channel.prediction = guess
+
     async def completed(text, utterance_id, interrupted, final, prepare):
         async with AsyncSessionLocal() as db:
             user = await get_current_user(request, db)
@@ -1024,7 +1042,8 @@ async def live_voice(socket: WebSocket, session_id: str):
             raise HTTPException(409)
         await socket.accept()
         realtime.channels[key] = channel
-        await realtime.listen(socket, language, channel, authorize, completed, brand=brand)
+        await realtime.listen(socket, language, channel, authorize, completed, brand=brand,
+                              anticipate=anticipate if language.bcp47 in ("hi-IN", "en-IN") else None)
     except Exception as exc:
         logger.info("Voice stream closed (%s)", type(exc).__name__)
     finally:
@@ -1223,7 +1242,17 @@ async def process_conversation_turn_stream(
         else speculator.claim_matching_slot(session_id, rep_text, utterance_id=utterance_id,
                                             interrupted=interrupted_customer, history_size=len(history))
     )
-    speculative_hit = matched_slot is not None
+    # A prediction is private to the authenticated capture. It can contribute
+    # tokens only. Always rebuild the state, gates and scoring from the final.
+    predicted = None
+    if from_server_stt and source and source.prediction:
+        guess = source.prediction
+        if (not customer_interrupted_trainee and not rag_context
+                and guess == forecast(rep_text, final=True)):
+            predicted = source.drafts.claim_matching_slot(
+                session_id, guess.request, interrupted=interrupted_customer, history_size=len(history)
+            )
+        source.clear_draft()
     if customer_interrupted_trainee or rag_context:
         speculator.clear_session(session_id)
 
@@ -1243,6 +1272,18 @@ async def process_conversation_turn_stream(
             shared_document_context=rag_context,
             competitor_names=competitor_names,
         )
+
+    if predicted is not None:
+        if (matched_slot is None and predicted.updated_state == world_state
+                and not sync_signals.consecutive_repeat_count and not sync_signals.asked_to_close
+                and not sync_signals.off_topic_or_trolling and not sync_signals.severe_disrespect_or_spam_push
+                and predicted.sync_signals.offered_price == sync_signals.offered_price
+                and predicted.sync_signals.offered_discount_pct == sync_signals.offered_discount_pct
+                and predicted.sync_signals.buyer_move == sync_signals.buyer_move):
+            matched_slot = predicted
+        else:
+            predicted.cancel()
+    speculative_hit = matched_slot is not None
 
     # Deliver speech alongside text on the turn response. The independent
     # producer prevents waiting for another LLM token before flushing audio.
@@ -1641,6 +1682,7 @@ async def process_conversation_turn_stream(
                     "tts": voice_provider_used,
                 },
                 "speculative_hit": speculative_hit,
+                "anticipated": predicted is not None and matched_slot is predicted,
             },
         )
 
