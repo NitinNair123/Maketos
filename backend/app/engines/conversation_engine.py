@@ -409,9 +409,9 @@ def sanitize_streamed_chunk(
 _PHONE_FOCUS = {
     "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
     "discovery": "Give ONE specific difficulty that matters to you. Start with the difficulty, not your biography. Stop there.",
-    "restriction": "React to how the restricted schedule affects you. Use the practical effect on your routine. No invented bookings, timings or switch of subject.",
+    "restriction": "How does this availability help or leave a gap in your stated need? Days outside the offered window remain FREE. Never invent conflicts, hours, or bookings. If days differ, there is no clash.",
     "price": "Say how affordable the amount feels in one short thought. Keep the reason personal. No market comparisons.",
-    "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. No backstory.",
+    "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. Stop at the time agreement. No invitation to keep talking.",
 }
 
 

@@ -49,8 +49,10 @@ it. The final determines the actual turn, price, emotional state, safety checks
 and callback. A changed request may cost another text generation. No speculative
 audio is sent to the speech provider.
 
-The backup prefers Gemini. If it stalls before the first token, the configured
-Sarvam text model can take over. For 45 seconds the same call prefers Sarvam on
+Early drafts prefer Gemini. When the first opportunity to draft arrives at
+the speech endpoint, the Hindi and Hinglish backup tries Sarvam text first
+for in-progress buyers without purchase permission. Either model can fall
+back to the other before the first token. If Gemini stalls, Sarvam takes over. For 45 seconds the same call prefers Sarvam on
 time-sensitive turns. Earlier forecasts can try Gemini again during this window.
 Check the stream's done event for actual_providers.brain and anticipated.
 Measure latency from the end of the microphone input to audible browser playback.

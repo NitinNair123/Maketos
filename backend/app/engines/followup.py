@@ -118,7 +118,7 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     # "haan" by itself can be just a listening cue.
     main = rf"(?:{yes}|{confirm})"
     return bool(re.fullmatch(
-        rf"(?:(?:हाँ|हां|जी|haan|han|ji|yes) )?(?:TIME )?{main}"
+        rf"(?:(?:हाँ जी|हां जी|haan ji|han ji|हाँ|हां|जी|haan|han|ji|yes) )?(?:TIME )?{main}"
         rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
     ))
 

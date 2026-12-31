@@ -20,6 +20,19 @@ logger = logging.getLogger(__name__)
 SPECULATION_TTL_SECONDS = 20.0
 
 
+def voice_order(state: CustomerWorldState, *, at_endpoint: bool = False) -> list[str]:
+    """Only reorder the two existing B1 providers when recognition has already
+    ended. Keep Gemini first for early drafts and decisions about a purchase.
+    """
+    order = get_llm_order(state.provider_mode)
+    if (at_endpoint and state.provider_mode == "gemini_sarvam_voice"
+            and state.psych.language_style in {"hindi", "hinglish"}
+            and state.psych.deal_outcome == "in_progress"
+            and not state.psych.can_purchase_gate and order[:2] == ["gemini", "sarvam"]):
+        return ["sarvam", "gemini", *order[2:]]
+    return order
+
+
 def voice_token_limit(state: CustomerWorldState) -> int:
     return {"blunt_short": 85, "moderate": 130, "talkative": 175}.get(state.psych.verbosity, 130)
 
@@ -145,6 +158,7 @@ class SpeculatorRegistry:
         interrupted: bool = False,
         history_size: int | None = None,
         focus: str = "",
+        at_endpoint: bool = False,
     ) -> SpeculativeSlot:
         self._prune_expired()
         skey = (self._loop_id(), session_id)
@@ -171,7 +185,7 @@ class SpeculatorRegistry:
                     messages=recent_msgs,
                     max_tokens=voice_token_limit(slot.updated_state),
                     temperature=0.78,
-                    provider_order_override=get_llm_order(slot.updated_state.provider_mode),
+                    provider_order_override=voice_order(slot.updated_state, at_endpoint=at_endpoint),
                     session_affinity=session_id,
                     **({"early_voice": True} if focus in {"permission", "price"} else {}),
                 ):

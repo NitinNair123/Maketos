@@ -77,7 +77,7 @@ from app.engines.offer_parser import SyncTurnSignals
 from app.engines.pricing_decision import derive_emotion_from_psych, evaluate_pricing_and_gates
 from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper, invalidate_skill_summary_cache
-from app.engines.speculator import speculator, voice_token_limit
+from app.engines.speculator import speculator, voice_order, voice_token_limit
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
@@ -936,7 +936,7 @@ async def speculate_conversation_turn(
     return await _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause)
 
 
-async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False, *, registry=speculator, focus=''):
+async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, utterance_id, is_micro_pause, interrupted=False, *, registry=speculator, focus='', at_endpoint=False):
     if is_micro_pause and len(rolling.split()) >= 4 and not is_cowork_wake_command(rolling):
         turns_res = await db.execute(
             select(SessionTurn).where(SessionTurn.session_id == session_id).order_by(SessionTurn.turn_index.asc())
@@ -959,6 +959,7 @@ async def _prewarm(db, session_id, sim_session, customer, world_state, rolling, 
         )
         registry.start_speculation(
             focus=focus,
+            at_endpoint=at_endpoint,
             session_id=session_id,
             utterance_id=utterance_id,
             transcript=rolling,
@@ -1035,7 +1036,7 @@ async def live_voice(socket: WebSocket, session_id: str):
             if prepare and call.status != "completed" and len(text.split()) >= 4:
                 customer = await db.get(Customer, call.customer_id)
                 state = CustomerWorldState.model_validate(customer.world_state_json)
-                await _prewarm(db, session_id, call, customer, state, text, utterance_id, True, interrupted)
+                await _prewarm(db, session_id, call, customer, state, text, utterance_id, True, interrupted, at_endpoint=True)
 
     try:
         uid, language, brand = await authorize(start=True)
@@ -1462,7 +1463,9 @@ async def process_conversation_turn_stream(
                 max_tokens=verbosity_max_tokens,
                 temperature=0.78,
                 session_affinity=session_id,
-                provider_order_override=get_llm_order(world_state.provider_mode),
+                provider_order_override=voice_order(
+                    world_state, at_endpoint=bool(from_server_stt and channel and not rag_context)
+                ),
             )
         )
         try:

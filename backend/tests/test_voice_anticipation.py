@@ -146,3 +146,29 @@ def test_spoken_hindi_preserves_names_and_other_languages():
     assert normalize_introduction("मैं रीमा Rank Goose से बोल रही हूँ", "RankBoost") == "मैं रीमा RankBoost से बोल रही हूँ"
     assert normalize_introduction("Rank Goose का offer", "RankBoost") == "Rank Goose का offer"
     assert normalize_introduction("मैं Rank Goose से हूँ", "Elsewhere") == "मैं Rank Goose से हूँ"
+
+
+def test_endpoint_routing_is_limited_to_uncommitted_backup_speech():
+    from types import SimpleNamespace
+    from app.engines.speculator import voice_order
+
+    psych = SimpleNamespace(language_style="hindi", can_purchase_gate=False, deal_outcome="in_progress")
+    call = SimpleNamespace(provider_mode="gemini_sarvam_voice", psych=psych)
+    assert voice_order(call)[:2] == ["gemini", "sarvam"]
+    assert voice_order(call, at_endpoint=True)[:2] == ["sarvam", "gemini"]
+    psych.can_purchase_gate = True
+    assert voice_order(call, at_endpoint=True)[0] == "gemini"
+    psych.can_purchase_gate = False
+    psych.language_style = "tamil"
+    assert voice_order(call, at_endpoint=True)[0] == "gemini"
+
+
+def test_polite_confirmation_still_requires_exact_agreement():
+    from datetime import datetime, timezone
+    from app.engines.followup import agreement
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    offer = "Can I call you back tomorrow evening at 7?"
+    assert agreement(offer, "Haan ji, kal shaam 7 baje theek rahega.", now)
+    assert not agreement(offer, "Haan ji", now)
+    assert not agreement(offer, "Haan ji, kal shaam 6 baje theek rahega.", now)
+    assert not agreement(offer, "Haan ji, kal shaam 7 baje theek rahega agar main free hoon", now)
