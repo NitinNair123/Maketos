@@ -28,6 +28,7 @@ class SyncTurnSignals:
     prior_polite_exit_count: int = 0
     ignored_buyer_question: int = 0
     buyer_move: str = ""
+    buyer_reaction: str = "neutral"
     reply_scope: str = ""
     final_farewell: bool = False
 

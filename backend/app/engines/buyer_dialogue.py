@@ -24,6 +24,7 @@ _REPAIR = re.compile(r"\b(?:i meant|sorry i meant|my mistake|let me correct|corr
 _RECOGNITION = re.compile(r"\b(?:calling from|i am .{1,30} from|i'm .{1,30} from|this is .{1,30} from|speaking from|here from|se (?:bol|baat) (?:raha|rahi))\b|से (?:बोल|बात कर) रह")
 _DETAIL = {
     "support": (
+        r"(?:हर दिन|रोज़?) (?:mentor|tutor|support|doubt)|"
         r"\b(?:no (?:live )?support|(?:no|without) (?:mentors?|tutors?)|(?:answers?|reply|replies|respond) (?:within|in) \d+ (?:minutes?|hours?)|"
         r"(?:daily|every (?:day|evening)|roz|24/7) (?:live )?(?:mentors?|tutors?|doubt|support)|"
         r"(?:mentors?|tutors?) (?:will )?(?:answer|respond|reply|call)|(?:live|daily) doubt[- ]solving)\b"
@@ -92,6 +93,11 @@ _UNDERSTANDING = re.compile(
     r"samajh (?:gaya|gayi|raha|rahi)|aapki (?:baat|chinta)|sahi keh rahe)\b"
     r"|समझ (?:गया|गई|रहा|रही)|आपकी (?:बात|चिंता)|सही कह रहे"
 )
+_IMMEDIATE_PAYMENT = re.compile(
+    r"(?:अभी|abhi|right now)\s+(?:पेमेंट|payment|भुगतान)\s+(?:कर|करें|करो|karo|kar|karein)"
+    r"|\b(?:just pay now|pay right now)\b"
+)
+_NO_PRESSURE = re.compile(r"नहीं|मत |ज़रूरी नहीं|\b(?:nahi|nahin|mat|not|no need|don't|do not|no pressure)\b")
 _DISMISS = re.compile(r"\b(?:forget (?:that|it)|ignore that|just trust me|stop asking|chhodo|bas suno)\b|छोड़िए|बस सुनिए")
 _APOLOGY = re.compile(r"\b(?:sorry|apologies|maaf|my mistake)\b|माफ़?|क्षमा")
 _OPENING = re.compile(r"^(?:haan|han|ji|dekhiye|achha|accha|sirf|okay|well|हाँ|हां|जी|देखिए|अच्छा|सिर्फ़?)(?=[^\w]|$)")
@@ -146,11 +152,12 @@ def replay(history: list[dict], current: str) -> Exchange:
                     answered.append(key)
                     settled[key] = None
                     del pending[key]
-                elif _PRESSURE.search(text):
+                elif _PRESSURE.search(text) and not _NO_PRESSURE.search(text):
                     pending[key] += 1
             # Empathy, a useful answer, and sales pressure have different effects.
             # Only fixed cues leave this replay. They never change eligibility or scores.
-            if _DISMISS.search(text) or (_PRESSURE.search(text) and pending):
+            if (_DISMISS.search(text) or _IMMEDIATE_PAYMENT.search(text) or (
+                    _PRESSURE.search(text) and pending)) and not _NO_PRESSURE.search(text):
                 reaction = "pressed"
             elif answered and not _PROMISE.search(text):
                 reaction = "heard" if _UNDERSTANDING.search(text) else "answered"

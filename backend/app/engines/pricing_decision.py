@@ -251,8 +251,12 @@ def evaluate_pricing_and_gates(
         friction = psych.conversational_friction
         if signals.ignored_buyer_question or signals.buyer_move == "boundary":
             friction += 2 if signals.ignored_buyer_question >= 2 else 1
+        elif signals.buyer_reaction == "pressed":
+            friction += 1
         elif signals.interrupted_customer and signals.interruption_style == "abrupt":
             friction += 1
+        elif signals.buyer_reaction == "repair":
+            friction -= 1
         elif signals.buyer_move == "absorb":
             friction -= 2
         elif signals.buyer_move in ("repair", "answer", "evaluate", "review"):
@@ -268,6 +272,9 @@ def evaluate_pricing_and_gates(
                                            warmth.index(psych.current_emotion))]
     if (psych.deal_outcome == "in_progress" and not psych.can_purchase_gate
             and psych.current_emotion in warmth):
+        # A push to pay cannot itself make a guarded buyer warmer.
+        if signals.buyer_reaction == "pressed" and previous_emotion in warmth:
+            psych.current_emotion = warmth[min(warmth.index(previous_emotion), warmth.index(psych.current_emotion))]
         if psych.conversational_friction >= 2:
             psych.current_emotion = "mildly_annoyed"
         elif psych.conversational_friction:
@@ -285,6 +292,7 @@ def evaluate_pricing_and_gates(
         and psych.trust_score >= initial_trust
         and psych.patience_score >= initial_patience
         and not signals.asked_to_close
+        and signals.buyer_reaction != "pressed"
         and not signals.interrupted_customer
         and signals.offered_price is None
         and not signals.off_topic_or_trolling

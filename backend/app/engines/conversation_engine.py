@@ -453,6 +453,7 @@ def prepare_fast_speaking_turn(
         buyer_cut_in=customer_interrupted_trainee, shared=shared_document_context,
     )
     sync_signals.buyer_move = move.kind
+    sync_signals.buyer_reaction = exchange.reaction
     sync_signals.ignored_buyer_question = move.ignored
     prior_friction = state.psych.conversational_friction
     state = evaluate_pricing_and_gates(state, sync_signals)

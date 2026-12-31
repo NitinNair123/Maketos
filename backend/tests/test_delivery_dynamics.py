@@ -72,3 +72,20 @@ def test_recheck_copied_tone_only_with_disagreeing_evidence():
 
     result.sections.append(result.sections[0])
     assert needs_second_listen([low, high, low], result)
+
+
+def test_payment_pressure_and_repair_have_different_emotional_effects():
+    from app.engines.buyer_dialogue import replay
+    state = _build_state()
+    p = state.psych
+    p.current_emotion = "skeptical_and_probing"
+    p.trust_score = p.perceived_value_score = 70
+    pressure = replay([], "सीटें कम हैं। Please अभी payment कर दीजिए।")
+    assert pressure.reaction == "pressed"
+    assert replay([], "अभी payment करने की ज़रूरत नहीं है।").reaction != "pressed"
+    evaluate_pricing_and_gates(state, SyncTurnSignals(buyer_reaction=pressure.reaction, buyer_move="evaluate"))
+    assert p.conversational_friction == 1
+    assert p.current_emotion in ("skeptical_and_probing", "suspicious_and_defensive")
+    apology = replay([], "Sorry, मैंने जल्दी की। आपकी बात समझ गया।")
+    evaluate_pricing_and_gates(state, SyncTurnSignals(buyer_reaction=apology.reaction))
+    assert p.conversational_friction == 0
