@@ -155,7 +155,8 @@ def _build_live_buyer_system_instruction(
         f"- You ALREADY picked up the phone and said: {opening_greeting!r}. Wait for the caller or reply naturally to what they say next.\n"
         "- Vary the length of your reply. A few words are often enough. Give the caller room to speak.\n"
         "- Whenever the caller quotes a price, offers a discount, or asks to close/enroll/pay, call `check_buyer_deal_state` "
-        "with their utterance and strictly obey its `closing_permission` and `budget_instruction` before agreeing to any deal."
+        "before speaking. Wait for the result, then give a single answer. A tool result is not a new caller turn. "
+        "Pass their utterance and strictly obey its `closing_permission` and `budget_instruction` before agreeing to any deal."
     )
     return base_prompt + live_voice_addendum + live_direction(state.psych, bool(relationship_memory))
 

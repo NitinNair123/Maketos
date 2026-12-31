@@ -96,3 +96,14 @@ def test_complete_thought_boundaries_protect_conditions_and_decimal_prices():
     stream = SentenceChunker()
     assert not stream.feed("वहाँ तो 1.")
     assert stream.feed("2 लाख है।") == ["वहाँ तो 1.2 लाख है।"]
+
+
+def test_speech_hints_are_limited_to_template_names():
+    from types import SimpleNamespace
+    from app.voice.realtime import product_keyterms
+
+    template = SimpleNamespace(name="RankBoost Live — 1-Year Online JEE Main", is_builtin_template=True)
+    assert product_keyterms(template) == ("RankBoost", "JEE")
+    template.is_builtin_template = False
+    assert product_keyterms(template) == ()
+    assert product_keyterms(None) == ()

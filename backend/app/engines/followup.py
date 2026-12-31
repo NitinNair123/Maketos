@@ -21,7 +21,7 @@ _HOURS = {
 _HOUR = r"(?:\d{1,2}(?::[0-5]\d)?|" + "|".join(_HOURS) + r")"
 _LOCAL_TIME = re.compile(
     r"(?<!\w)(शाम|shaam|sham|evening|மாலை|सुबह|subah|morning|दोपहर|afternoon)"
-    r"[\s,]+(?:at )?(" + _HOUR + r")(?![\w:])(?:\s*(?:बजे|baje|மணிக்கு))?"
+    r"[\s,?？]+(?:(?:at|को|ko)\s+)?(" + _HOUR + r")(?![\w:])(?:\s*(?:बजे|baje|மணிக்கு))?"
 )
 _AMBIGUITY = re.compile(
     r"\b(?:ya|instead|between|after|before|or|ke baad|se pehle|maybe|agar)\b"
@@ -49,9 +49,9 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     normalized = _normal_time(answer)
     if re.search(r"[?？]", normalized) or _AMBIGUITY.search(normalized):
         return False
-    if "tomorrow" in normalized and "tomorrow" not in _normal_time(offered):
+    if normalized.count("tomorrow") > 1 or ("tomorrow" in normalized and "tomorrow" not in _normal_time(offered)):
         return False
-    normalized = re.sub(r"[,!।.\s]+", " ", normalized).strip()
+    normalized = re.sub(r"[,!।.…\s]+", " ", normalized).strip()
     normalized = re.sub(r"\btomorrow\b\s*", "", normalized)
     # A spoken restatement can omit AM/PM only when it repeats the agreed hour.
     def check_clock(m):
@@ -65,6 +65,10 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
         return " TIME "
 
     normalized = re.sub(r"(?<!\w)(" + _HOUR + r")\s*(am|pm|बजे|baje)(?!\w)", check_clock, normalized)
+    # Discourse markers that refer back to the exact offered time. Do not
+    # discard other times, alternatives or requests to do something first.
+    normalized = re.sub(r"(?:उसी समय|उस वक्त|तभी|usi time|usi samay|tabhi)\s+(?=बात|baat|कॉल|call|कर)", "", normalized)
+    normalized = re.sub(r"\s+(?:पर|pe|par)(?=\s+(?:call|phone|कॉल|फोन|कर|बात|baat))", " ", normalized)
     normalized = " ".join(normalized.split())
     if normalized.count("TIME") > 1:
         return False
@@ -73,11 +77,20 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
                r"kar (?:lijiye|lena|dena|dijiye|lijiyega)|करना|karna|करिए|करिये)|"
                r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|baat karte hain|"
                r"(?:please )?call (?:me|then)|speak then")
+    # A statement about discussing the subject later, distinct from a
+    # prerequisite ("first", "only if") or an unrelated follow-up request.
+    later = (r"(?:तब |फिर |उस समय )?(?:मैं |हम )?"
+             r"(?:(?:सारी |पूरी )?(?:डिटेल्स?|डिटेल|जानकारी) )?(?:समझ|देख|जान) "
+             r"(?:लूँगा|लूंगा|लूँगी|लूंगी|लेंगे)(?: (?:सारी |पूरी )?(?:डिटेल्स?|डिटेल|जानकारी))?"
+             r"|(?:तब |फिर )?(?:विस्तार से |आराम से )?बात (?:करेंगे|कर लेंगे|करते हैं)"
+             r"|(?:tab |phir )?(?:detail mein |aaram se )?baat (?:karte hain|kar lenge|karenge)"
+             r"|tab tak (?:main |hum )?(?:baaki |doosre |dusre )?(?:options|details|brochure|plans?) "
+             r"(?:bhi )?(?:dekh|padh|check kar) (?:leta|leti|lete) (?:hoon|hun|hain)")
     # "haan" by itself can be just a listening cue.
     main = rf"(?:{yes}|{confirm})"
     return bool(re.fullmatch(
         rf"(?:(?:हाँ|हां|जी|haan|han|ji|yes) )?(?:TIME )?{main}"
-        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:thanks|thank you|bye|धन्यवाद|बाय|tab tak main baaki options bhi dekh (?:leta|leti) hoon))*", normalized
+        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:{later}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
     ))
 
 

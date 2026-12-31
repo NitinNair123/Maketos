@@ -989,7 +989,7 @@ async def live_voice(socket: WebSocket, session_id: str):
     channel = realtime.VoiceChannel(socket)
     key = None
 
-    async def authorize():
+    async def authorize(*, start=False):
         async with AsyncSessionLocal() as db:
             user = await get_current_user(request, db)
             if not is_admin_user(user) and not settings.limited_allow_voice_api:
@@ -1001,7 +1001,8 @@ async def live_voice(socket: WebSocket, session_id: str):
                 raise HTTPException(409)
             customer = await db.get(Customer, call.customer_id)
             state = CustomerWorldState.model_validate(customer.world_state_json)
-            return user.id, get_language_spec(state.psych.language_style)
+            terms = realtime.product_keyterms(await db.get(Product, call.product_id)) if start else ()
+            return user.id, get_language_spec(state.psych.language_style), terms
 
     async def completed(text, utterance_id, interrupted, final, prepare):
         async with AsyncSessionLocal() as db:
@@ -1016,13 +1017,13 @@ async def live_voice(socket: WebSocket, session_id: str):
                 await _prewarm(db, session_id, call, customer, state, text, utterance_id, True, interrupted)
 
     try:
-        uid, language = await authorize()
+        uid, language, terms = await authorize(start=True)
         key = (uid, session_id, channel.id)
         if any(k[:2] == key[:2] for k in realtime.channels):
             raise HTTPException(409)
         await socket.accept()
         realtime.channels[key] = channel
-        await realtime.listen(socket, language, channel, authorize, completed)
+        await realtime.listen(socket, language, channel, authorize, completed, keyterms=terms)
     except Exception as exc:
         logger.info("Voice stream closed (%s)", type(exc).__name__)
     finally:

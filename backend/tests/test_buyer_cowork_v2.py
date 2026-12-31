@@ -109,3 +109,25 @@ def test_spoken_callback(offer, answer):
 ])
 def test_uncertain_or_changed_spoken_time(answer):
     assert agreement("कल शाम पाँच बजे कॉल करूँ?", answer, NOW) is None
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ("कल शाम को पांच बजे कर लीजिए। मैं समझ लूँगा पूरी डिटेल।", True),
+    ("हाँ, कल शाम पाँच बजे ठीक रहेगा। उसी समय बात करते हैं।", True),
+    ("कल शाम को सात बजे कर लीजिए। मैं समझ लूँगा पूरी डिटेल।", False),
+    ("ठीक है। कल शाम को पाँच बजे कॉल करिए। पहले अपना कोर्स भेजिए।", False),
+    ("हाँ, कल 5 बजे ठीक रहेगा। अगर मेरे बॉस ने छुट्टी दे दी।", False),
+    ("हाँ, कल शाम पाँच बजे ठीक रहेगा। या फिर छह बजे।", False),
+    ("आज शाम पाँच बजे कॉल कर दीजिये। तब बात करेंगे।", False),
+])
+def test_callback_restatement_with_discussion(reply,expected):
+    result = agreement("कल शाम 5:00 बजे फिर फ़ोन करूं?", reply, NOW)
+    assert bool(result) == expected
+
+
+def test_mixed_script_punctuation_and_counteroffer():
+    proposal = "Okay, can I call you back tomorrow evening? 5 बजे?"
+    assert agreement(proposal, "Haan, theek hai. Kal shaam ko paanch baje call kar lijiye.", NOW)
+    assert agreement(proposal, "Haan, paanch baje theek rahega. Tab tak main baaki options bhi dekh leta hoon.", NOW)
+    assert not agreement(proposal, "Kal 5 baje toh main busy rahungi. 7 baje ke baad call karna.", NOW)
+    assert not agreement(proposal, "Haan, theek hai. Tab tak pehle fees bhej dena.", NOW)

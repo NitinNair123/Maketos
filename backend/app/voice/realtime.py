@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import secrets
 import time
 from urllib.parse import urlencode
@@ -137,10 +138,21 @@ class VoiceChannel:
                              latency_ms=first, use_browser_speech_fallback=False)
 
 
-async def listen(browser, language, channel, authorize, completed):
+def product_keyterms(product) -> tuple[str, ...]:
+    """Hint only a built-in brand and acronyms. Never send CRM text or user uploads."""
+    if product is None or not product.is_builtin_template:
+        return ()
+    words = re.findall(r"(?<!\w)[A-Za-z]{2,36}(?!\w)", product.name)
+    if not words:
+        return ()
+    return tuple(dict.fromkeys([words[0], *(w for w in words[1:] if w.isupper())]))[:5]
+
+
+async def listen(browser, language, channel, authorize, completed, *, keyterms=()):
+    hints = {"keyterms": json.dumps(keyterms)} if keyterms else {}
     provider = await open_provider("speech-to-text-realtime/ws", model="saaras:v4",
                                    language_code=language.bcp47, mode=language.stt_mode,
-                                   stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000)
+                                   stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000, **hints)
     active = None
     ending = False
     started = size = 0
