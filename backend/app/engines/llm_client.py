@@ -15,6 +15,7 @@ from app.http_pool import get_shared_http_client
 
 logger = logging.getLogger(__name__)
 
+_VOICE_FAILOVER_SECONDS = 2.0
 _RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 _LIST_PRICE_RE = re.compile(r"public list price:\s*(₹[\d,]+)", re.I)
 
@@ -199,7 +200,8 @@ class LLMRouter:
         provider_order_override: list[str] | None = None,
     ) -> AsyncGenerator[tuple[str, str], None]:
         """Yields (token_chunk, provider_used) via SSE streaming from Sarvam 105B, Groq, or Gemini with seamless fallback."""
-        for provider in (provider_order_override or self._provider_order()):
+        order = provider_order_override or self._provider_order()
+        for position, provider in enumerate(order):
             if provider == "sarvam" and settings.sarvam_api_key.strip() and not self._in_cooldown("sarvam"):
                 yielded_any = False
                 try:
@@ -250,7 +252,14 @@ class LLMRouter:
             elif provider == "gemini" and settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
                 yielded_any = False
                 try:
+                    # When the configured next provider is ready, a slow first
+                    # token should fail over directly instead of stacking waits.
+                    can_switch = bool(position + 1 < len(order) and order[position + 1] == "sarvam"
+                                      and settings.sarvam_api_key.strip()
+                                      and not self._in_cooldown("sarvam"))
                     async for chunk in self._gemini_voice_tokens(
+                        first_token_seconds=_VOICE_FAILOVER_SECONDS if can_switch else 3.5,
+                        retry=not can_switch,
                         system_prompt=system_prompt,
                         messages=messages,
                         max_tokens=max_tokens,
@@ -380,7 +389,7 @@ class LLMRouter:
                     logger.debug("Skipping malformed SSE chunk (%s)", type(exc).__name__)
                     continue
 
-    async def _gemini_voice_tokens(self, *, first_token_seconds=3.5, **params):
+    async def _gemini_voice_tokens(self, *, first_token_seconds=3.5, retry=True, **params):
         """Retry a stalled voice request once, only before any text is returned."""
         for attempt in range(2):
             async with aclosing(self._stream_gemini(**params)) as stream:
@@ -389,7 +398,7 @@ class LLMRouter:
                     async with deadline:
                         first = await anext(stream, None)
                 except TimeoutError:
-                    if attempt or not deadline.expired():
+                    if not retry or attempt or not deadline.expired():
                         raise
                     logger.warning("Gemini voice first token delayed, restarting once")
                     continue

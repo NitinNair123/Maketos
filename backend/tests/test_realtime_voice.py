@@ -113,3 +113,33 @@ async def test_gemini_voice_limits_silent_attempts(monkeypatch):
     with pytest.raises(TimeoutError):
         await anext(llm_router._gemini_voice_tokens(first_token_seconds=0.02))
     assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_voice_routes_stalled_gemini_to_available_sarvam_without_retry(monkeypatch):
+    import asyncio
+    from app.engines import llm_client
+
+    calls = []
+    router = llm_client.LLMRouter()
+    monkeypatch.setattr(llm_client.settings, "gemini_api_key", "test")
+    monkeypatch.setattr(llm_client.settings, "sarvam_api_key", "test")
+    monkeypatch.setattr(llm_client, "_VOICE_FAILOVER_SECONDS", 0.02)
+
+    async def delayed(**kwargs):
+        calls.append("gemini")
+        try:
+            await asyncio.sleep(60)
+            yield "late"
+        finally:
+            calls.append("cancelled")
+
+    async def backup(**kwargs):
+        calls.append("sarvam")
+        yield "ठीक है"
+
+    monkeypatch.setattr(router, "_stream_gemini", delayed)
+    monkeypatch.setattr(router, "_stream_sarvam", backup)
+    stream = router.generate_stream("prompt", [], provider_order_override=["gemini", "sarvam"])
+    assert [item async for item in stream] == [("ठीक है", "sarvam")]
+    assert calls == ["gemini", "cancelled", "sarvam"]

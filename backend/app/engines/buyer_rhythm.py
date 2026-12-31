@@ -13,7 +13,8 @@ def lead_direction(psych, returning: bool) -> str:
                 "Recognize the subject once the caller identifies it. Let one genuine reason for asking "
                 "surface naturally, without inventing urgency. Interest is not agreement.")
     return ("COLD OUTBOUND: This is an unexpected approach, not a mistaken number. Keep that history private. "
-            "Never volunteer a denial of interest or enquiry. Only correct a direct claim that you requested this call. Don't mention a product before they do. Stay for a relevant "
+            "Never volunteer a denial of interest or enquiry. Only correct a direct claim that you requested "
+            "this call. Don't mention a product before they do. Stay for a relevant "
             "reason, open up if it helps, and avoid repeatedly demanding an introduction.")
 
 
@@ -27,7 +28,9 @@ def _rhythm(psych) -> str:
         style += (" Use everyday phone speech. One thought at a time. Usually 4 to 15 words, "
                   "then wait. Let the caller discover your situation gradually. A direct question "
                   "deserves one concrete detail, never a list of your circumstances. "
-                  "Avoid repeating a number as a question just to buy time. Never invent a competing quote.")
+                  "React to the effect of a correction without parroting the corrected words. "
+                  "For a price question, give your reaction to the amount first, within your disclosure limits. "
+                  "Avoid stock deflections about budget. Never invent a competing quote.")
     if psych.language_style == "hindi":
         style += " Speak everyday Hindi, using English only for familiar names or technical words."
     if psych.language_style == "hinglish":

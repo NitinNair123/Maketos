@@ -148,3 +148,30 @@ def test_callback_plans_after_a_matching_time(tail, expected):
     proposal = "कल शाम पाँच बजे फ़ोन करूँ?"
     assert bool(agreement(proposal, "कल शाम पाँच बजे ठीक रहेगा। " + tail, NOW)) == expected
     assert not agreement(proposal, "कल शाम चार बजे ठीक रहेगा। " + tail, NOW)
+
+
+@pytest.mark.parametrize("verb", [
+    "कॉल कर लीजिएगा", "कर लीजियेगा", "फोन कर दीजिएगा", "करियेगा",
+    "call kar dijiyega", "call kar lijiega", "kar lijiyega",
+])
+def test_polite_callback_imperative(verb):
+    proposal = "कल शाम पाँच बजे फ़ोन करूँ?"
+    assert agreement(proposal, f"हाँ, ठीक है, 5 बजे {verb}।", NOW)
+    assert not agreement(proposal, f"हाँ, ठीक है, 6 बजे {verb}।", NOW)
+    assert not agreement(proposal, f"हाँ, ठीक है, 5 बजे {verb} अगर मैं फ्री हूँ।", NOW)
+
+
+@pytest.mark.parametrize("reply,accepted", [
+    ("Haan, theek hai... paanch baje chalega.", True),
+    ("Haan, 5 baje theek hai, tab main ghar par free rahunga.", True),
+    ("Haan, 5 baje call kar lijiye, main free rahoonga.", True),
+    ("Haan, 5 baje call kar lijiye, main free nahi rahoongi.", False),
+    ("Kal 5 baje chalega, us time main available rahungi.", True),
+    ("कल शाम 5 बजे ठीक रहेगा, तब मैं घर पर खाली रहूँगी।", True),
+    ("Haan, 5 baje theek hai, tab main ghar par free nahi rahunga.", False),
+    ("Haan, 5 baje chalega agar ghar par free rahunga.", False),
+    ("Haan, paanch baje chalega?", False),
+    ("Haan, 6 baje chalega, tab main ghar pe free rahunga.", False),
+])
+def test_callback_availability_requires_a_definite_answer(reply, accepted):
+    assert bool(agreement("kal shaam 5 baje call karoon?", reply, NOW)) == accepted

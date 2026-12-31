@@ -280,6 +280,10 @@ def compile_disclosure_policy(
             "'Wait a second, let me stop you there—how much is this actually?')."
         )
     elif interrupted_this_turn:
+        emotion_and_tone += (
+            ". Your previous sentence was cut off. The caller may have heard only the first words. "
+            "Introduce any essential facts again in context, without assuming the caller heard the rest."
+        )
         if interruption_style == "polite":
             emotion_and_tone += (
                 ". NOTE: The salesperson politely jumped in to clarify—stay completely calm and respond normally "

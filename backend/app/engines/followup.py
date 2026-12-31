@@ -94,13 +94,18 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     normalized = " ".join(normalized.split())
     if normalized.count("TIME") > 1:
         return False
-    yes = r"(?:ठीक है|ठीक रहेगा|चलेगा|theek hai|thik hai|theek rahega|thik rahega|sahi hai|okay|ok|works for me|that works)"
-    confirm = (r"(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:लीजिए|लीजिये|लेना|दीजिए|दीजिये|देना)|"
-               r"kar (?:lijiye|lena|dena|dijiye|lijiyega)|करना|karna|करिए|करिये)|"
+    yes = r"(?:ठीक है|ठीक रहेगा|चलेगा|chalega|theek hai|thik hai|theek rahega|thik rahega|sahi hai|okay|ok|works for me|that works)"
+    confirm = (r"(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:[लद]ीजि(?:ए|ये)(?:गा)?|लेना|देना)|"
+               r"kar (?:(?:li|di)ji(?:ye|e)(?:ga)?|lena|dena)|करना|karna|करि(?:ए|ये)(?:गा)?)|"
                r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|baat karte hain|"
                r"(?:please )?call (?:me|then)|speak then")
     # A statement about discussing the subject later, distinct from a
     # prerequisite ("first", "only if") or an unrelated follow-up request.
+    availability = (
+        r"(?:tab |us waqt |us time |uss waqt )?(?:main |mai )(?:ghar (?:par |pe ))?"
+        r"(?:free|available|khaali|khali) (?:rah(?:oo|u)?ng[ai]|hoon|hun)"
+        r"|(?:तब |उस समय |उस वक्त )?मैं (?:घर पर )?(?:फ्री|खाली|उपलब्ध) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी|हूँ)"
+    )
     later = (r"(?:तब |फिर |उस समय )?(?:मैं |हम )?"
              r"(?:(?:सारी |पूरी )?(?:डिटेल्स?|डिटेल|जानकारी) )?(?:समझ|देख|जान) "
              r"(?:लूँगा|लूंगा|लूँगी|लूंगी|लेंगे)(?: (?:सारी |पूरी )?(?:डिटेल्स?|डिटेल|जानकारी))?"
@@ -112,7 +117,7 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     main = rf"(?:{yes}|{confirm})"
     return bool(re.fullmatch(
         rf"(?:(?:हाँ|हां|जी|haan|han|ji|yes) )?(?:TIME )?{main}"
-        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:{later}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
+        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
     ))
 
 
