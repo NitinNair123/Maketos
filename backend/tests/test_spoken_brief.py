@@ -68,3 +68,16 @@ def test_brief_works_across_products(title, topic):
     assert title not in enquiry_cue(requirement)
     custom = "Asked about a ₹300 fee on " + title
     assert enquiry_cue(custom) == custom
+
+
+@pytest.mark.parametrize("misconception", FLAGSHIP_JEE_PLAYBOOK["verified_facts_json"]["common_misconceptions"])
+def test_training_hypotheses_are_not_a_personal_history(misconception):
+    state = _build_state("warm_inbound")
+    state.truth.unresolved_misconceptions = [misconception]
+    state.truth.objection_progress[misconception] = 1
+    for mode in ("gemini_live_webrtc", "gemini_sarvam_voice"):
+        state.provider_mode = mode
+        cues = " ".join(compile_disclosure_policy(state).active_objections_to_press)
+        assert "Unverified worry" in cues and "probe once more" in cues
+        assert misconception not in cues and "3 weeks" not in cues
+    assert state.truth.unresolved_misconceptions == [misconception]

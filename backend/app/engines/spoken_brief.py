@@ -47,11 +47,25 @@ def enquiry_cue(requirement: str, *, caller: str = "", live: bool = False) -> st
     return cue
 
 
+# These are sales-training hypotheses. Literal milestones/absolute claims
+# from the scoring rubric must not become the buyer's personal history.
+_PRIVATE_WORRIES = {
+    STUDY_CONCERN: (
+        "Two hours lost in traffic every day. If we switch to online classes, "
+        "who'll notice if my child skips studying?"
+    ),
+    "Online JEE batches are just recorded videos where nobody solves doubts":
+        "There might only be recordings and nobody to explain a tricky question.",
+    "Without offline classroom pressure, students stop studying after 3 weeks":
+        "It might be hard to keep up the routine at home once the novelty wears off.",
+    "Only ₹1.5 Lakh Kota institutes produce under-5,000 ranks":
+        "I wonder if a good rank is possible without spending a lot in Kota.",
+    "Cheaper alternatives offer the exact same core value without paying a premium":
+        "I might get the same thing for less.",
+}
+
+
 def concern_cue(text: str) -> str:
-    if text == STUDY_CONCERN:
-        return "Two hours lost in traffic every day. If we switch to online classes, who'll notice if my child skips studying?"
     if text.endswith(SUPPORT_CONCERN):
         return "Once I've paid, will anyone still take my calls if I get stuck?"
-    if text == "Cheaper alternatives offer the exact same core value without paying a premium":
-        return "I could get the same thing for less."
-    return text
+    return _PRIVATE_WORRIES.get(text, text)

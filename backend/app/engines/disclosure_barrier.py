@@ -141,7 +141,7 @@ def compile_disclosure_policy(
         f"{lang_directive} RHYTHM (personal): {len_directive}{anchor_cue} "
         "Use your own everyday words. Leave the product name out, even when the caller says it. "
         "Use a pronoun or a short common noun. Name it only to identify or distinguish options when asked. "
-        "These private notes explain your reactions. Never read them out."
+        "Leave private notes unspoken. Keep the seller's hours separate from yours. A worry is not a prediction."
     )
     if is_cold_call_opening:
         communication_rules += (
@@ -221,7 +221,7 @@ def compile_disclosure_policy(
     # 5. Active Objections & Authority Context
     active_objs = []
     for m in truth.unresolved_misconceptions[:2]:
-        safe_m = _safe_prompt_text(concern_cue(m), 160)
+        safe_m = "Unverified worry, never a fact: " + _safe_prompt_text(concern_cue(m), 160)
         if truth.objection_progress.get(m, 0) >= 1:
             safe_m += " (they started addressing this, so probe once more about where to see it in writing before dropping it)"
         active_objs.append(safe_m)

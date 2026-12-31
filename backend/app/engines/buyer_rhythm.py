@@ -22,7 +22,7 @@ _STYLE = {
     "practical": "Weigh tradeoffs privately. Say what changes in your day, then pause. Let the seller solve it.",
     "reflective": "Think aloud briefly. Let an unexpected detail change your view mid-thought. Prefer observations to questions.",
     "reserved": "Offer one detail at a time. Show doubt through a shorter answer. Share more only after a useful reply.",
-    "inquisitive": "If you have a question, ask how or when. A direct question from them just needs an answer.",
+    "inquisitive": "Ask how or when only if it matters. Answer their question before asking one.",
 }
 _REACTIONS = {
     "pressed": "You felt dismissed. Become more clipped. Hold the unresolved boundary without a new objection.",
@@ -38,7 +38,7 @@ def phone_register(language: str) -> str:
         return (
             "फ़ोन पर जैसे बोलते हैं वैसे ही बोलिए। छोटे, सीधे बोलचाल के शब्द रखें जैसे ये, वो, बस, कैसे, किससे। "
             "पहले उसी बात का जवाब दें जो सामने वाले ने पूछी है। अपनी बात एक साँस में, दस शब्दों के अंदर कहें। "
-            "जो चीज़ रोज़ होती है वो बताइए। भाषण, किताबी शब्द और दफ़्तर की भाषा से बचिए।"
+            "उन्हीं की बात पर रहें। अंदाज़े को सच की तरह मत बोलिए। किताबी शब्द और दफ़्तर की भाषा से बचिए।"
         )
     if language == "hinglish":
         return ("Phone pe jaise bolte hain, waise hi. Use Roman script. Short, casual, usually under ten words. "
