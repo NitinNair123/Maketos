@@ -70,6 +70,15 @@ _DEAL_GATE_TOOL_DECL = {
 }
 
 
+# Ordinary price reactions already use the sanitized budget in the session
+# instructions. Calling an asynchronous decision tool for those as well can
+# produce two spoken replies to the same quote. Sync still scores every price.
+_LIVE_DEAL_TRIGGER = (
+    "Mandatory before any discount, negotiation, commitment, payment, enrollment or purchase decision. "
+    "Do not call for a simple fee quote or a question about how the amount feels."
+)
+
+
 class LiveBootstrapRequest(BaseModel):
     mode_override: Literal["gemini_live_webrtc", "gemini_duplex_webrtc"] | None = None
 
@@ -150,12 +159,22 @@ def _build_live_buyer_system_instruction(
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
     )
+    if state.provider_mode == "gemini_live_webrtc":
+        trigger = (
+            _LIVE_DEAL_TRIGGER
+            + " For a plain budget-fit question, use your budget guidance to react once in a short sentence, "
+              "then wait. Give no commitment. If the same turn also proposes closing or a discount, "
+              "the mandatory deal check takes priority."
+        )
+    else:
+        trigger = _DEAL_GATE_TOOL_DECL["description"]
     live_voice_addendum = (
         "\n\n=== LIVE REAL-TIME PHONE VOICE RULES ===\n"
         f"- You ALREADY picked up the phone and said: {opening_greeting!r}. Wait for the caller or reply naturally to what they say next.\n"
         "- Vary the length of your reply. A few words are often enough. Give the caller room to speak.\n"
-        "- Whenever the caller quotes a price, offers a discount, or asks to close/enroll/pay, call `check_buyer_deal_state` "
-        "before speaking. Wait for the result, then give a single answer. A tool result is not a new caller turn. "
+        f"- Tool check_buyer_deal_state: {trigger} "
+        "When required, call it once before speaking. Wait for the result, then give one answer. "
+        "A tool result is not a new caller turn. "
         "Pass their utterance and strictly obey its `closing_permission` and `budget_instruction` before agreeing to any deal."
     )
     return base_prompt + live_voice_addendum + live_direction(state.psych, bool(relationship_memory))
@@ -222,7 +241,7 @@ async def bootstrap_live_webrtc_session(
         "model": live_model,
         "store": False,
         "system_instruction": system_instruction,
-        "tools": [_DEAL_GATE_TOOL_DECL],
+        "tools": [_DEAL_GATE_TOOL_DECL if is_duplex else {**_DEAL_GATE_TOOL_DECL, "description": _LIVE_DEAL_TRIGGER}],
         "generation_config": {
             "thinking_level": thinking_level,
             "speech_config": [{"voice": voice_name, "language": lang_code}],

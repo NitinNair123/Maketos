@@ -343,6 +343,12 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert "check_buyer_deal_state" in tool_names
 
         sys_inst = create_json["system_instruction"]
+        declaration = next(t for t in create_json["tools"] if t["name"] == "check_buyer_deal_state")
+        assert declaration["description"] in sys_inst
+        assert "Mandatory before any discount" in sys_inst
+        assert "Do not call for a simple fee quote" in sys_inst
+        assert "Give no commitment" in sys_inst
+        assert "mandatory deal check takes priority" in sys_inst
         for hidden_num in (true_budget, hard_cap):
             assert str(hidden_num) not in sys_inst
             assert f"{hidden_num:,}" not in sys_inst
