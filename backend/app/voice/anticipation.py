@@ -170,13 +170,19 @@ def forecast(text: str, *, final: bool) -> Forecast | None:
         term = price["term"] or ""
         return Forecast("price", f"{term} फीस ₹{price['amount']} है। क्या ये आपके लिए ठीक रहेगा?".strip())
 
+    clock_text = text
     if not final:
+        # Only a private draft can use this early script. A final in the
+        # precise scheduling grammar must independently confirm the slot.
+        words = re.sub(r"^(?:ओके )?कैन आई कॉल यू (?:बैक )?टु(?:मो|मा|मॉ)रो ", "can i call you back tomorrow ", words)
+        words = words.replace(" इवनिंग ", " evening ").replace(" मॉर्निंग ", " morning ")
         words = re.sub(r" (?:ब|बज)$", " बजे", words)
+        clock_text = words
     if not final and re.search(r"मैं आपको (?:कल|आज) (?:शाम|सुबह|दोपहर) [^ ]+ बजे", words):
         words = re.sub(r"( बजे).*", r"\1", words) + " फोन करूँ"
     if _CALL.fullmatch(words) and re.search(r"(?:call|phone|कॉल|फोन|फ़ोन)", words):
         try:
-            slot = parse_slot(text, datetime.now(timezone.utc))
+            slot = parse_slot(clock_text, datetime.now(timezone.utc))
         except ValueError:
             return None
         day = "tomorrow" if "tomorrow" in words or "कल" in words else "today"

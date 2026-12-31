@@ -16,6 +16,7 @@ from app.voice.realtime import VoiceChannel
     ("साल की फीस ₹32000 है", "साल की फीस ₹32000 है। क्या आपके लिए ये ठीक रहेगा?",
      "साल की फीस ₹32000 है। क्या आप अभी payment करेंगे?"),
     ("support सिर्फ वीकेंड्स", "support सिर्फ weekends पे होती है।", "support सिर्फ weekdays पे होती है।"),
+    ("ओके कैन आई कॉल यू बैक टुमारो इवनिंग पाँच बज", "Okay, can I call you back tomorrow evening 5:00 बजे?", "Can I call you back tomorrow evening 6 बजे?"),
     ("क्या मैं आपको कल सुबह आठ बजे", "क्या मैं आपको कल सुबह 8 बजे फोन करूँ?",
      "क्या मैं आपको कल सुबह 9 बजे फोन करूँ?"),
     ("can I call you back tomorrow morning at six", "Can I call you back tomorrow morning at 6?",
