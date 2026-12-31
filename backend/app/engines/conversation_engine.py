@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.buyer_dialogue import decide, replay, shape_reply
-from app.engines.buyer_rhythm import lead_direction, phone_register, repeats_restriction, turn_direction
+from app.engines.buyer_rhythm import brief_task, lead_direction, phone_register, repeats_restriction, turn_direction
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -500,9 +500,24 @@ def prepare_fast_speaking_turn(
             "answered": "Say how the specific answer affects you. Avoid stock challenges. Don't reopen a settled question.",
             "heard": "Acknowledge the specific help you were just offered. Mention its impact on you.",
         }.get(exchange.reaction)
+    # A factual question doesn't need a list of extra objections and competing
+    # prices. Keep the original limits, approval requirements and prior claims.
+    narrow = bool(
+        phone and state.psych.deal_outcome == "in_progress"
+        and not (sync_signals.asked_to_close or sync_signals.offered_price is not None
+                 or sync_signals.offered_discount_pct is not None or shared_document_context
+                 or state.psych.can_purchase_gate or customer_interrupted_trainee)
+        and move.kind in {"answer", "evaluate", "absorb", "listen", "react", "permission", "schedule"}
+        and not exchange.pending and not exchange.promised
+    )
+    if narrow and not focus:
+        focus = brief_task(move, rep_transcript)
+    objections = sanitized.active_objections_to_press
+    if narrow and focus and not phone_focus:
+        # Approval and bad-fit constraints are always shown. Withhold suggested
+        # conversational tangents, not any binding instruction.
+        objections = [cue for cue in objections if not cue.startswith("Unverified worry,")]
     if focus:
-        # Preserve all decision limits and prior commitments. Omit optional
-        # pitches, comparison figures and alternatives unless actually requested.
         template = "On this phone turn: " + focus + "\n" + template
     system_prompt = template.format(
         persona_summary=sanitized.persona_summary,
@@ -512,7 +527,7 @@ def prepare_fast_speaking_turn(
         current_emotion_and_tone=sanitized.current_emotion_and_tone,
         budget_instruction=("Do not disclose a budget." if focus and phone_focus in {"permission", "discovery", "restriction", "callback"} else sanitized.budget_instruction),
         competitor_claim_instruction=("No competitor claims." if focus else sanitized.competitor_claim_instruction),
-        active_objections="; ".join(sanitized.active_objections_to_press) or "None remaining",
+        active_objections="; ".join(objections) or "None to raise this turn",
         prior_claims="; ".join(sanitized.prior_claims_you_must_not_contradict) or "None yet",
         shared_document_context=sanitized.shared_document_context,
         closing_permission=sanitized.closing_permission,
@@ -542,15 +557,13 @@ def prepare_fast_speaking_turn(
         system_prompt += "\n" + lead_direction(state.psych, bool(relationship_memory))
         if phone:
             system_prompt += (
-                "\nGive ONE short spoken sentence and hand the conversation back. Start with a natural short clause. "
-                "Keep the first thought under 12 words when possible. Never pack a second objection or a list into it. "
-                "If asked about price, react to this offer. Do not volunteer a competitor, quote, or a new concern. "
-                "Only mention details you actually know. Preserve any necessary conditions."
+                "\nOne spoken thought. Stop before a second reason or question. "
+                "Preserve any necessary conditions. Never volunteer a price, competitor or unrelated concern."
             )
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     if focus:
-        system_prompt += "\n" + focus + " Finish ONE natural sentence, then stop and listen."
+        system_prompt += "\n" + focus + " Keep it to a single short clause."
     if phone and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule", "permission"}:
         # Last instruction uses the desired register. No sample lines to echo.
         system_prompt += "\n" + phone_register(state.psych.language_style)

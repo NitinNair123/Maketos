@@ -104,6 +104,7 @@ _LIVE_DEAL_TRIGGER = (
 
 
 class LiveBootstrapRequest(BaseModel):
+    audio_transport: Literal["webrtc", "pcm"] = "webrtc"
     mode_override: Literal["gemini_live_webrtc", "gemini_duplex_webrtc"] | None = None
 
 
@@ -275,7 +276,13 @@ async def bootstrap_live_webrtc_session(
         },
     }
 
-    if not is_duplex:
+    # Keep WebRTC compatible with older clients. Duplex always owns its VAD.
+    manual = not is_duplex and body is not None and body.audio_transport == "pcm"
+    if manual:
+        create_payload["generation_config"]["audio_config"] = {
+            "input_stream": "audio/pcm;rate=16000", "vad_mode": "manual",
+        }
+    elif not is_duplex:
         # Retain the onset of Hindi consonants and let the provider's speech
         # detector release a completed turn sooner. Duplex owns its endpointer.
         create_payload["generation_config"]["audio_config"] = {
@@ -355,6 +362,7 @@ async def bootstrap_live_webrtc_session(
         "voice": voice_name,
         "language": lang_code,
         "is_duplex": is_duplex,
+        "audio_transport": "pcm" if manual else "webrtc",
         "provider_mode": effective_mode,
     }
 

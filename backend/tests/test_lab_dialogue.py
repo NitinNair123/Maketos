@@ -168,3 +168,16 @@ def test_echo_filter_preserves_price_and_corrections():
     assert not repeats_restriction("Only mornings?", "Only evenings.")
     assert not repeats_restriction("Not only online?", "Not only online.")
     assert not repeats_restriction("Only tomorrow?", "Available tomorrow.")
+
+
+def test_a_complete_personal_answer_keeps_its_natural_end():
+    from app.engines.buyer_rhythm import brief_task, yield_after_thought
+    from app.engines.buyer_dialogue import Move
+
+    assert yield_after_thought("बेटी अभी बारहवीं में है।", "answer")
+    assert not yield_after_thought("रात को अटक जाए तो,", "answer")
+    assert not yield_after_thought("अगर ठीक लगा तो फोन करूँगा।", "answer")
+    assert not yield_after_thought("पहले ₹25000 की बात थी।", "answer")
+    assert not yield_after_thought("We want the deal only if delivery is free.", "answer")
+    assert not brief_task(Move("answer", ""), "क्या फीस आपके बजट में है?")
+    assert "preference" in brief_task(Move("answer", ""), "पहले डेमो दें या सिलेबस भेजें?")

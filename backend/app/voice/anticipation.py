@@ -92,17 +92,19 @@ _LOANWORDS = {
     "प्लीज़": "please", "प्लीज": "please", "सॉरी": "sorry", "पेमेंट": "payment",
     "मैसेज": "message", "मेसेज": "message", "कॉल": "call", "फोन": "phone",
     "सपोर्ट": "support", "प्लान": "plan", "ट्रायल": "trial", "डेमो": "demo",
+    "क्लास": "class", "टीचर": "teacher", "मैथ्स": "maths", "सिलेबस": "syllabus",
     "रिफंड": "refund", "प्राइस": "price", "ऑफर": "offer", "सर्विस": "service",
 }
 _PERIODS = {"एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पाँच": "5", "छह": "6"}
 _ENDINGS = (
     (r"(?:मिलता|मिलती|रहता|रहती|आता|आती|होता|होती|लगता|लगती|सकता|सकती|देता|देती)", " है"),
-    (r"(?:सकते|चाहते|सुनते|बताते|करते|देते|रहते|मिलते|होते|जाते)", " हैं"),
+    (r"(?:किस|कौन सी) (?:class|कक्षा|श्रेणी|टीम|शहर) में", " हैं"),
+    (r"(?:सकते|चाहते|पूछते|सुनते|बताते|करते|देते|रहते|मिलते|होते|जाते)", " हैं"),
     (r"(?:ले|देख|बता|भेज)", " दीजिए"),
     (r"(?:अभी|अब) payment", " कर दीजिए"),
     (r"(?:मिनट|घंटे|दिन) में (?:जवाब|reply|response)", " मिलता है"),
 )
-_COMPLETE = re.compile(r" (?:मिलेगा|मिलेगी|करेंगे|दीजिए|सकेंगे|सकती है|सकते हैं|मिलता है|मिलती है|करते हैं|सुनते हैं|देते हैं|चाहते हैं|रहता है|रहती है|लगता है|लगती है|होती है|होता है|आती है|आता है)$")
+_COMPLETE = re.compile(r" (?:मिलेगा|मिलेगी|करेंगे|दीजिए|सकेंगे|में हैं|पूछते हैं|सकती है|सकते हैं|मिलता है|मिलती है|करते हैं|सुनते हैं|देते हैं|चाहते हैं|रहता है|रहती है|लगता है|लगती है|होती है|होता है|आती है|आता है)$")
 
 
 def _completion(words: str, final: bool) -> Forecast | None:
@@ -114,6 +116,11 @@ def _completion(words: str, final: bool) -> Forecast | None:
         if token in _PERIODS and i + 1 < len(tokens) and tokens[i+1] in ("घंटे", "मिनट", "दिन"):
             tokens[i] = _PERIODS[token]
     phrase = " ".join(tokens)
+    # In a direct question a trailing आपको may arrive a beat after the
+    # predicate. Limit this equivalence to a complete question about the
+    # listener. Don't drop a qualifier, a subject, negation or a time.
+    if re.search(r" क्या लगत[ाी] है आपको$", phrase):
+        phrase = phrase.removesuffix(" आपको")
     if not final:
         for verb, ending in _ENDINGS:
             if re.search(" " + verb + "$", phrase):

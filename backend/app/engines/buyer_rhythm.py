@@ -33,11 +33,33 @@ _REACTIONS = {
 }
 
 
+# One goal per exchange. These cues describe the job of the reply, never the
+# words to speak. Don't use them to clear an objection or authorise a deal.
+_CHOICE = re.compile(r"\b(?:or|ya)\b|(?:^|\s)या(?:\s|$)", re.I)
+_TERMS = re.compile(
+    r"₹|%|फीस|फ़ीस|कीमत|बजट|पेमेंट|पैसे|छूट|खरीद|शर्त|लोन|रिफंड"
+    r"|\b(?:price|pay|cost|fees?|payment|budget|terms|buy|purchase|discount|refund|emi|rs|inr|paise)\b",
+    re.I,
+)
+
+
+def brief_task(move: Move, words: str) -> str:
+    if _TERMS.search(words):
+        return ""
+    if move.kind == "answer":
+        if _CHOICE.search(words):
+            return "Choose one option or decline. Give only that preference in a few words."
+        return "Answer only what they asked with one concrete detail. Leave the reason for a follow-up."
+    if move.kind in {"absorb", "react", "evaluate", "listen"}:
+        return "React to one detail. Stop at the first natural pause. No recap or second topic."
+    return ""
+
+
 def phone_register(language: str) -> str:
     if language == "hindi":
         return (
             "फ़ोन पर जैसे बोलते हैं वैसे ही बोलिए। छोटे, सीधे बोलचाल के शब्द रखें जैसे ये, वो, बस, कैसे, किससे। "
-            "पहले उसी बात का जवाब दें जो सामने वाले ने पूछी है। अपनी बात एक साँस में, दस शब्दों के अंदर कहें। "
+            "पहले उसी बात का जवाब दें जो सामने वाले ने पूछी है। एक ही बात कहें। पाँच से दस शब्द काफ़ी हैं। जवाब देते ही रुकें। "
             "उन्हीं की बात पर रहें। अंदाज़े को सच की तरह मत बोलिए। किताबी शब्द और दफ़्तर की भाषा से बचिए।"
         )
     if language == "hinglish":
@@ -50,7 +72,7 @@ def _rhythm(psych) -> str:
     style = {
         "blunt_short": "Prefer a fragment or one short phrase. A pause can be the whole reaction.",
         "moderate": "Answer in one breath. Leave room for the caller to respond.",
-        "talkative": "Add a personal detail when relevant, then yield. Small talk can still be short.",
+        "talkative": "Let one vivid detail carry your answer. Leave room for follow-up.",
     }[psych.verbosity]
     style += " " + _STYLE[psych.response_style]
     if psych.language_style in {"hindi", "hinglish"}:
@@ -145,6 +167,10 @@ def yield_after_thought(text: str, move: str, *, focus: str = "") -> bool:
     words = len(text.split())
     if move == "permission":
         return words >= 3
+    # A complete direct answer can be quite short. Keep short acknowledgements
+    # attached to their follow-up. Never cut halfway through a clause.
+    if move in {"answer", "absorb", "react", "evaluate", "listen"}:
+        return words >= 5
     return words >= 12 or (text.endswith("?") and words >= 6)
 
 

@@ -357,6 +357,16 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert token_url.endswith(f"/v1beta/interactions/{boot_a1_data['interaction_id']}/auth_tokens")
         assert token_headers.get("x-goog-api-key") == secret_key
 
+        assert boot_a1_data["audio_transport"] == "webrtc"
+        pcm = await client.post(f"/api/sessions/{sid_a1}/live-webrtc/bootstrap", json={"audio_transport": "pcm"})
+        assert pcm.status_code == 200 and pcm.json()["audio_transport"] == "pcm"
+        cfg = captured_calls[-2][2]
+        assert cfg["generation_config"]["audio_config"] == {
+            "input_stream": "audio/pcm;rate=16000", "vad_mode": "manual",
+        }
+        assert cfg["tools"] == create_json["tools"]
+        assert cfg["store"] is False and secret_key not in pcm.text
+
         # 2. Route A2: gemini_duplex_webrtc
         captured_calls.clear()
         start_a2 = await client.post(
@@ -376,7 +386,8 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
             "speaker": "trainee", "transcript": "Namaste, this is Anil from the training team.",
         })
         assert first_turn.status_code == 200
-        boot_a2 = await client.post(f"/api/sessions/{sid_a2}/live-webrtc/bootstrap")
+        boot_a2 = await client.post(f"/api/sessions/{sid_a2}/live-webrtc/bootstrap", json={"audio_transport": "pcm"})
+        assert boot_a2.json()["audio_transport"] == "webrtc"
         assert boot_a2.status_code == 200
         assert secret_key not in boot_a2.text
         boot_a2_data = boot_a2.json()
