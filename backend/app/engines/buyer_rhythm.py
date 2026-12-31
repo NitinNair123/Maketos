@@ -134,3 +134,23 @@ def yield_after_thought(text: str, move: str) -> bool:
     if move == "permission":
         return words >= 3
     return words >= 12 or (text.endswith("?") and words >= 6)
+
+
+def repeats_restriction(question: str, caller: str) -> bool:
+    """Recognize a short verbatim echo. Retain clarification, conditions and numbers."""
+    if not question.endswith("?") or re.search(r"[0-9०-९₹]|\b(?:if|not|no|unless|nahi|agar|kal)\b|नहीं|अगर|कल ", question.casefold()):
+        return False
+    def terms(text):
+        normalized = re.sub(r"[^a-z\u0900-\u097f]+", " ", text.casefold().replace("।", " ").replace("शनिवार और रविवार", "शनिवार रविवार")).split()
+        return [_ALIASES.get(w, w) for w in normalized if w not in {"pe", "par", "पे", "पर", "on"}]
+    words = terms(question)
+    if not (2 <= len(words) <= 4 and words[0] == "only"):
+        return False
+    source = terms(caller)
+    return any(source[i:i+len(words)] == words for i in range(len(source)))
+
+
+_ALIASES = {
+    "सिर्फ": "only", "सिर्फ़": "only", "sirf": "only", "केवल": "only",
+    "weekends": "weekend", "वीकेंड": "weekend", "वीकेंड्स": "weekend",
+}

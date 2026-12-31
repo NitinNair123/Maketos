@@ -76,7 +76,7 @@ from app.engines.offer_parser import SyncTurnSignals
 from app.engines.pricing_decision import derive_emotion_from_psych, evaluate_pricing_and_gates
 from app.engines.rubric_scorer import apply_bounded_rubric_update
 from app.engines.skill_progression import compute_coach_whisper, invalidate_skill_summary_cache
-from app.engines.speculator import speculator
+from app.engines.speculator import speculator, voice_token_limit
 from app.models.domain import CustomerWorldState
 from app.models.entities import CoachingDebrief, CreditUsageLedger, Customer, ProactiveEvent, Product, SessionDocument, SessionTurn, SimulationSession, User
 from app.prompts.registry import PROMPT_SUITE_VERSION
@@ -1292,7 +1292,6 @@ async def process_conversation_turn_stream(
 
         # 2. Stream LLM tokens (from pre-warmed slot OR live stream) + parallel ordered TTS chunks OUTSIDE lock!
         safe_tts_mode = "fast" if tts_mode == "fast" else "quality"
-        chunker = SentenceChunker(clause_min_words=10 if safe_tts_mode == "quality" else 5)
         raw_parts: list[str] = []
         sanitized_chunks: list[str] = []
         provider_used = "local_rule_fallback"
@@ -1377,6 +1376,10 @@ async def process_conversation_turn_stream(
             and not (sync_signals.asked_to_close or sync_signals.offered_price or rag_context)
             and not is_callback_offer(rep_text, world_state.psych.language_style)
         )
+        chunker = SentenceChunker(
+            clause_min_words=10 if safe_tts_mode == "quality" else 5,
+            echo_source=rep_text if short_turn and world_state.psych.response_style != "inquisitive" else "",
+        )
         yielded_floor = False
 
         def _schedule_chunk(raw_chunk: str, *, schedule_tts: bool = True) -> str:
@@ -1405,11 +1408,7 @@ async def process_conversation_turn_stream(
             return _sse_event("text_delta", {"delta": (" " if c_idx else "") + safe_chunk})
 
         llm_start = time.perf_counter()
-        verbosity_max_tokens = {
-            "blunt_short": 85,
-            "moderate": 130,
-            "talkative": 175,
-        }.get(world_state.psych.verbosity, 130)
+        verbosity_max_tokens = voice_token_limit(world_state)
         token_stream = (
             matched_slot.iter_tokens()
             if matched_slot is not None

@@ -95,9 +95,9 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     if normalized.count("TIME") > 1:
         return False
     yes = r"(?:ठीक है|ठीक रहेगा|चलेगा|chalega|theek hai|thik hai|theek rahega|thik rahega|sahi hai|okay|ok|works for me|that works)"
-    confirm = (r"(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:[लद]ीजि(?:ए|ये)(?:गा)?|लेना|देना)|"
+    confirm = (r"(?:(?:आप|aap) )?(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:[लद]ीजि(?:ए|ये)(?:गा)?|लेना|देना)|"
                r"kar (?:(?:li|di)ji(?:ye|e)(?:ga)?|lena|dena)|करना|karna|करि(?:ए|ये)(?:गा)?)|"
-               r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|baat karte hain|"
+               r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|बात कर सकते हैं|baat karte hain|baat kar sakte hain|"
                r"(?:please )?call (?:me|then)|speak then")
     # A statement about discussing the subject later, distinct from a
     # prerequisite ("first", "only if") or an unrelated follow-up request.

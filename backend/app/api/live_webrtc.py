@@ -7,6 +7,8 @@ Disclosure Policy, 7-Rule Close Gate, RAG verification, and SessionTurn persiste
 
 from datetime import datetime, timezone
 import logging
+import math
+import time
 import re
 from typing import Any, Literal
 
@@ -48,6 +50,28 @@ live_webrtc_router = APIRouter()
 logger = logging.getLogger(__name__)
 
 _INTERACTIONS_BASE = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+# One project credential per worker. Cool down only the exhausted model.
+# This holds no user, conversation or credential data.
+_retry_at: dict[str, float] = {}
+
+
+def _respect_live_backoff(model: str, retry_after: str | None = None) -> None:
+    now = time.monotonic()
+    if retry_after is not None:
+        # The Interactions API sends Retry-After in seconds. Never retain
+        # an unbounded block if a proxy supplies an invalid value.
+        seconds = int(retry_after) if re.fullmatch(r"[0-9]{1,6}", retry_after) else 20
+        _retry_at[model] = max(_retry_at.get(model, 0), now + min(86400, max(1, seconds)))
+    remaining = math.ceil(_retry_at.get(model, 0) - now)
+    if remaining > 0:
+        raise HTTPException(
+            status_code=429,
+            detail="Gemini Live session creation is rate limited. You can continue with Gemini + Sarvam.",
+            headers={"Retry-After": str(remaining)},
+        )
+    _retry_at.pop(model, None)
+
 
 _DEAL_GATE_TOOL_DECL = {
     "type": "function",
@@ -278,6 +302,7 @@ async def bootstrap_live_webrtc_session(
     }
     client = get_shared_http_client()
 
+    _respect_live_backoff(live_model)
     create_resp = await client.post(
         _INTERACTIONS_BASE,
         headers=headers,
@@ -286,9 +311,10 @@ async def bootstrap_live_webrtc_session(
     )
     if create_resp.status_code >= 400:
         logger.warning("Gemini Live create failed (HTTP %d)", create_resp.status_code)
-        status_out = 429 if create_resp.status_code == 429 else 502
+        if create_resp.status_code == 429:
+            _respect_live_backoff(live_model, getattr(create_resp, "headers", {}).get("Retry-After", "20"))
         raise HTTPException(
-            status_code=status_out,
+            status_code=502,
             detail=f"Gemini Live session creation failed (HTTP {create_resp.status_code}). You can switch to Route B.",
         )
 

@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.buyer_dialogue import decide, replay, shape_reply
-from app.engines.buyer_rhythm import lead_direction, turn_direction
+from app.engines.buyer_rhythm import lead_direction, repeats_restriction, turn_direction
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -318,9 +318,11 @@ _CLAUSE_SPLIT_RE = re.compile(r"(?<!\d)[,;:]\s+")
 class SentenceChunker:
     """Buffers streamed LLM tokens and flushes speakable chunks at natural sentence/clause boundaries."""
 
-    def __init__(self, clause_min_words: int = 7) -> None:
+    def __init__(self, clause_min_words: int = 7, *, echo_source: str = "") -> None:
         self._buf: str = ""
         self._clause_min_words = clause_min_words
+        self._echo_source = echo_source
+        self._held_echo = ""
 
     def feed(self, delta: str) -> list[str]:
         if not delta:
@@ -349,10 +351,23 @@ class SentenceChunker:
                     continue
             break
 
+        # A short echo is useful on its own. Suppress it only if the
+        # model also gives a substantive follow-up in the same reply.
+        if self._echo_source and flushed:
+            if repeats_restriction(flushed[0], self._echo_source):
+                self._held_echo = flushed.pop(0)
+            self._echo_source = ""
+        if self._held_echo and flushed:
+            if len(flushed[0].split()) < 3:
+                flushed.insert(0, self._held_echo)
+            self._held_echo = ""
         return flushed
 
     def flush(self) -> str | None:
         rem = self._buf.strip()
+        if self._held_echo and len(rem.split()) < 3:
+            rem = (self._held_echo + " " + rem).strip()
+        self._held_echo = ""
         self._buf = ""
         return rem or None
 

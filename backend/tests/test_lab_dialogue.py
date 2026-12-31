@@ -142,3 +142,29 @@ def test_stable_style_and_controlled_reaction_hints():
     assert turn_direction(psych, state, Move("schedule", "")) == ""
     psych.response_style = "reserved"
     assert "tradeoffs" not in live_direction(psych, False)
+
+
+@pytest.mark.parametrize("question,source", [
+    ("Sirf weekends?", "Classes सिर्फ weekends पे होती हैं।"),
+    ("सिर्फ वीकेंड पर?", "Classes sirf weekends pe hain."),
+    ("सिर्फ शनिवार-रविवार?", "कक्षाएँ सिर्फ़ शनिवार और रविवार को हैं।"),
+    ("Only online?", "Sessions are only online."),
+])
+def test_echo_waits_for_substantive_continuation(question, source):
+    from app.engines.conversation_engine import SentenceChunker
+    stream = SentenceChunker(echo_source=source)
+    assert not stream.feed(question)
+    assert stream.flush() == question
+    assert not stream.flush()
+    stream = SentenceChunker(echo_source=source)
+    reply = "How will that work?"
+    assert stream.feed(question + " " + reply) == [reply]
+    assert not stream.flush()
+
+
+def test_echo_filter_preserves_price_and_corrections():
+    from app.engines.buyer_rhythm import repeats_restriction
+    assert not repeats_restriction("Only ₹30?", "Only ₹30.")
+    assert not repeats_restriction("Only mornings?", "Only evenings.")
+    assert not repeats_restriction("Not only online?", "Not only online.")
+    assert not repeats_restriction("Only tomorrow?", "Available tomorrow.")

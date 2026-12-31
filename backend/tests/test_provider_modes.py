@@ -556,3 +556,27 @@ async def test_interrupted_buyer_and_sticky_transport_switch(monkeypatch):
             "speaker": "trainee", "transcript": "Late packet",
         })).status_code == 409
         await client.delete(f"/api/sessions/{sid}")
+
+
+def test_live_provider_backoff_is_scoped_and_expires(monkeypatch):
+    from fastapi import HTTPException
+    from app.api import live_webrtc
+
+    monkeypatch.setattr(live_webrtc, "_retry_at", {})
+    clock = [10.0]
+    monkeypatch.setattr(live_webrtc.time, "monotonic", lambda: clock[0])
+    with pytest.raises(HTTPException) as first:
+        live_webrtc._respect_live_backoff("live", "6663")
+    assert first.value.status_code == 429
+    assert first.value.headers["Retry-After"] == "6663"
+    clock[0] += 1
+    live_webrtc._respect_live_backoff("duplex")
+    with pytest.raises(HTTPException) as again:
+        live_webrtc._respect_live_backoff("live")
+    assert again.value.headers["Retry-After"] == "6662"
+    clock[0] += 6662
+    live_webrtc._respect_live_backoff("live")
+    assert not live_webrtc._retry_at
+    with pytest.raises(HTTPException) as bad:
+        live_webrtc._respect_live_backoff("live", "bad value")
+    assert bad.value.headers["Retry-After"] == "20"

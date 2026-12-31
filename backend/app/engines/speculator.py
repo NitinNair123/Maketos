@@ -13,10 +13,17 @@ import time
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals
 from app.models.domain import CustomerWorldState
+from app.providers_modes import get_llm_order
 
 logger = logging.getLogger(__name__)
 
 SPECULATION_TTL_SECONDS = 20.0
+
+
+def voice_token_limit(state: CustomerWorldState) -> int:
+    return {"blunt_short": 85, "moderate": 130, "talkative": 175}.get(state.psych.verbosity, 130)
+
+
 _NORM_RE = re.compile(r"[^a-z0-9\u0900-\u0d7f]+", re.I)
 
 
@@ -161,8 +168,9 @@ class SpeculatorRegistry:
                 async for delta, prov in llm_router.generate_stream(
                     system_prompt=system_prompt,
                     messages=recent_msgs,
-                    max_tokens=180,
-                    temperature=0.65,
+                    max_tokens=voice_token_limit(slot.updated_state),
+                    temperature=0.78,
+                    provider_order_override=get_llm_order(slot.updated_state.provider_mode),
                     session_affinity=session_id,
                 ):
                     slot.tokens.append((delta, prov))

@@ -213,3 +213,26 @@ async def test_speculate_miss_cancels_stale_and_rolling_buffer_fallback(monkeypa
         await client.delete(f"/api/sessions/{sid}")
         # Ensure cleanup removed all slots
         assert speculator.get_rolling_transcript(sid, "utt-buf") is None
+
+
+@pytest.mark.asyncio
+async def test_prewarming_respects_buyer_route_and_response_size(monkeypatch):
+    from types import SimpleNamespace
+    from app.engines.offer_parser import SyncTurnSignals
+    from app.engines.speculator import SpeculatorRegistry
+    calls = []
+
+    async def stream(**kwargs):
+        calls.append(kwargs)
+        yield "ठीक है", "gemini"
+
+    monkeypatch.setattr(llm_router, "generate_stream", stream)
+    registry = SpeculatorRegistry()
+    state = SimpleNamespace(psych=SimpleNamespace(verbosity="blunt_short"),
+                            provider_mode="gemini_sarvam_voice")
+    state.model_copy = lambda **kwargs: state
+    slot = registry.start_speculation("one", "a", "hello there from me", state, SyncTurnSignals(), "", [])
+    assert [item async for item in slot.iter_tokens()] == [("ठीक है", "gemini")]
+    assert calls[0]["provider_order_override"][:2] == ["gemini", "sarvam"]
+    assert calls[0]["max_tokens"] == 85
+    registry.shutdown()
