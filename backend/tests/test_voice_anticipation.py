@@ -133,3 +133,16 @@ async def test_warm_synthesis_stall_releases_socket_before_standard_fallback(mon
     voice = SimpleNamespace(voice_id="shubh", language_code="hi-IN")
     assert await asyncio.wait_for(channel.speak("first", "एक बात", voice, "calm"), .3) is None
     assert socket.close_code and channel.output is None and "first" in channel.disabled
+
+
+def test_spoken_hindi_preserves_names_and_other_languages():
+    from app.voice.sarvam_provider import spoken_text
+    from app.voice.realtime import normalize_introduction
+
+    assert spoken_text("Haan, boliye.", "hi-IN") == "हाँ, boliye."
+    assert spoken_text("Haanji is the name.", "hi-IN") == "Haanji is the name."
+    assert spoken_text("Haan, yes.", "en-IN") == "Haan, yes."
+    assert spoken_text("Mr Haan, hello!", "hi-IN") == "Mr Haan, hello!"
+    assert normalize_introduction("मैं रीमा Rank Goose से बोल रही हूँ", "RankBoost") == "मैं रीमा RankBoost से बोल रही हूँ"
+    assert normalize_introduction("Rank Goose का offer", "RankBoost") == "Rank Goose का offer"
+    assert normalize_introduction("मैं Rank Goose से हूँ", "Elsewhere") == "मैं Rank Goose से हूँ"

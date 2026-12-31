@@ -126,7 +126,10 @@ def compile_disclosure_policy(
         }.get(psych.initial_mood, "")
     anchors = get_friction_anchors(psych.archetype_key, psych.language_style)
     anchor_cue = ""
-    if anchors and not is_cold_call_opening:
+    # The phone speaker was repeating example objections verbatim, even
+    # after the caller had already answered them. Use the buyer's own facts.
+    phone = state.provider_mode == "gemini_sarvam_voice" and psych.language_style in {"hindi", "hinglish"}
+    if anchors and not is_cold_call_opening and not phone:
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
     communication_rules = f"{lang_directive} RHYTHM (personal): {len_directive}{anchor_cue}"

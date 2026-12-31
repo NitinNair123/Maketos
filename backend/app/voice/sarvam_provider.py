@@ -14,6 +14,13 @@ from app.voice.base import STTProvider, STTResult, TTSProvider, TTSResult
 
 logger = logging.getLogger(__name__)
 
+
+def spoken_text(text: str, language_code: str) -> str:
+    """Keep Bulbul from spelling the common Roman Hindi acknowledgment as initials."""
+    if language_code == "hi-IN":
+        return re.sub(r"^(\s*)[Hh]aan(?=\s|[,.?!।]|$)", r"\1हाँ", text)
+    return text
+
 # Valid classic speakers for bulbul:v3 fallback
 _BULBUL_V3_SPEAKERS = {
     "shubh", "aditya", "ritu", "priya", "neha", "rahul", "pooja", "rohan",
@@ -369,8 +376,8 @@ class SarvamVoiceProvider(STTProvider, TTSProvider):
         cleaned_input = re.sub(r"(?i)\[\s*sigh\s*\]|\(\s*sigh\s*\)", " ", text or "")
         cleaned_input = re.sub(r"^\s*(?:\.{2,}|…|\s)+", "", cleaned_input)
         cleaned_input = re.sub(r"\s{2,}", " ", cleaned_input).strip()
-        snippet = cleaned_input[:500]
         target_lang = language_code or "hi-IN"
+        snippet = spoken_text(cleaned_input[:500], target_lang)
         tts_mode_norm = (tts_mode or "quality").strip().lower()
         emotion_norm = (emotion or "guarded").strip().lower()
         normalized_text = re.sub(r"\s+", " ", snippet).strip().lower()

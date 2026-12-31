@@ -14,7 +14,7 @@ from app.config import settings
 from app.engines.speculator import SpeculatorRegistry
 from app.voice.anticipation import forecast
 from app.voice.base import TTSResult
-from app.voice.sarvam_provider import _to_v4_speaker, emotion_to_bulbul_prosody
+from app.voice.sarvam_provider import _to_v4_speaker, emotion_to_bulbul_prosody, spoken_text
 
 logger = logging.getLogger(__name__)
 channels = {}
@@ -124,7 +124,8 @@ class VoiceChannel:
                                   speech_sample_rate=16000, output_audio_codec="mulaw",
                                   min_buffer_size=30, pace=emotion_to_bulbul_prosody(emotion)["pace"])
                     await self.output.send(json.dumps({"type": "config", "data": config}))
-                    await self.output.send(json.dumps({"type": "text", "data": {"text": text}}))
+                    speech = spoken_text(text, lang)
+                    await self.output.send(json.dumps({"type": "text", "data": {"text": speech}}))
                     await self.output.send('{"type":"flush"}')
                     while True:
                         msg = json.loads(await self.output.recv())
@@ -156,7 +157,7 @@ class VoiceChannel:
                 self.disabled.add(turn)
                 return None
             return TTSResult(audio_base64=None, mime_type="audio/pcm", provider="sarvam",
-                             voice_id=voice.voice_id, characters_billed=len(text),
+                             voice_id=voice.voice_id, characters_billed=len(speech),
                              latency_ms=first, use_browser_speech_fallback=False)
 
 
@@ -165,7 +166,7 @@ def normalize_introduction(text: str, brand: str) -> str:
     if brand != "RankBoost":
         return text
     return re.sub(
-        r"(?<!\w)ran[kg]booth(?=\s+(?:से|se|here|speaking)(?!\w))", brand, text, count=1, flags=re.I
+        r"(?<!\w)ran[kg](?:booth|\s*(?:goose|boos))(?=\s+(?:से|se|here|speaking)(?!\w))", brand, text, count=1, flags=re.I
     )
 
 

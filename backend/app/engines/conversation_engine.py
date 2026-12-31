@@ -409,7 +409,7 @@ def sanitize_streamed_chunk(
 _PHONE_FOCUS = {
     "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
     "discovery": "Give ONE specific difficulty that matters to you. Start with the difficulty, not your biography. Stop there.",
-    "restriction": "React to how the restricted schedule affects you. Focus on the gap in availability. No switch of subject.",
+    "restriction": "React to how the restricted schedule affects you. Use the practical effect on your routine. No invented bookings, timings or switch of subject.",
     "price": "Say how affordable the amount feels in one short thought. Keep the reason personal. No market comparisons.",
     "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. No backstory.",
 }
@@ -492,6 +492,13 @@ def prepare_fast_speaking_turn(
     phone = state.provider_mode == "gemini_sarvam_voice" and state.psych.language_style in {"hindi", "hinglish"}
     template = PHONE_SPEAKER_TEMPLATE if phone else SPEAKER_SYSTEM_TEMPLATE
     focus = _PHONE_FOCUS.get(phone_focus) if phone and state.psych.deal_outcome == "in_progress" else None
+    if phone and not focus and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule"}:
+        focus = {
+            "pressed": "Respond to the pressure itself. No approval or praise. State a boundary in your own words.",
+            "repair": "Let the apology soften your tone. Return to the same unresolved need. No switch of subject.",
+            "answered": "Say how the specific answer affects you. Avoid stock challenges. Don't reopen a settled question.",
+            "heard": "Acknowledge the specific help you were just offered. Mention its impact on you.",
+        }.get(exchange.reaction)
     if focus:
         # Preserve all decision limits and prior commitments. Omit optional
         # pitches, comparison figures and alternatives unless actually requested.
@@ -502,7 +509,7 @@ def prepare_fast_speaking_turn(
         relationship_memory_summary=sanitized.relationship_memory_summary,
         communication_rules=sanitized.communication_rules,
         current_emotion_and_tone=sanitized.current_emotion_and_tone,
-        budget_instruction=("Do not disclose a budget." if focus and phone_focus != "price" else sanitized.budget_instruction),
+        budget_instruction=("Do not disclose a budget." if focus and phone_focus in {"permission", "discovery", "restriction", "callback"} else sanitized.budget_instruction),
         competitor_claim_instruction=("No competitor claims." if focus else sanitized.competitor_claim_instruction),
         active_objections="; ".join(sanitized.active_objections_to_press) or "None remaining",
         prior_claims="; ".join(sanitized.prior_claims_you_must_not_contradict) or "None yet",

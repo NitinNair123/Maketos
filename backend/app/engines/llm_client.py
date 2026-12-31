@@ -268,7 +268,7 @@ class LLMRouter:
                                       and not self._in_cooldown("sarvam"))
                     # A forecast started during an introduction or price quote
                     # can afford more time without making the caller wait.
-                    budget = 1.45 if early_voice else .74
+                    budget = 1.1 if early_voice else .74
                     deadline = min(_VOICE_FAILOVER_SECONDS, budget) if voice_pair else _VOICE_FAILOVER_SECONDS
                     async for chunk in self._gemini_voice_tokens(
                         first_token_seconds=deadline if can_switch else 3.5,
@@ -290,7 +290,7 @@ class LLMRouter:
                     if voice_pair and can_switch and not yielded_any and isinstance(exc, TimeoutError):
                         if len(self._voice_stall_until) >= 512:
                             self._voice_stall_until.pop(next(iter(self._voice_stall_until)))
-                        self._voice_stall_until[session_affinity] = time.monotonic() + 25
+                        self._voice_stall_until[session_affinity] = time.monotonic() + 45
                     logger.warning("Gemini stream failed (%s)", type(exc).__name__)
                     if yielded_any:
                         return

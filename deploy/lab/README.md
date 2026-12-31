@@ -42,6 +42,20 @@ New practice starts on Gemini Live 1. Users can disable automatic backup before 
 A provider failure switches the existing call to Gemini + Sarvam after draining the
 transcript. Mic access failures and account limits stay on the selected route.
 
+On Hindi and Hinglish backup calls the server can draft one text reply while
+the caller speaks. The preview is private to the voice socket and can survive
+a pause within the same utterance. Only a verified final transcript can release
+it. The final determines the actual turn, price, emotional state, safety checks
+and callback. A changed request may cost another text generation. No speculative
+audio is sent to the speech provider.
+
+The backup prefers Gemini. If it stalls before the first token, the configured
+Sarvam text model can take over. For 45 seconds the same call prefers Sarvam on
+time-sensitive turns. Earlier forecasts can try Gemini again during this window.
+Check the stream's done event for actual_providers.brain and anticipated.
+Measure latency from the end of the microphone input to audible browser playback.
+Server generation timings alone exclude recognition, network and playback delays.
+
 Keep data, backend/shared_docs and frontend/.next/cache writable by the lab user.
 Install the service, target and slice files in /etc/systemd/system and enable
 pitchcraft-lab.target. The resource budget is shared by the lab units.
