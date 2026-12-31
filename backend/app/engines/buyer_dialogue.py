@@ -144,7 +144,7 @@ def decide(exchange: Exchange, text: str, signals: SyncTurnSignals, *,
     if signals.severe_disrespect_or_spam_push or signals.explicit_call_end_requested or signals.polite_disqualification_exit:
         return Move("exit", "Respect the closing decision. No new question.")
     if callback:
-        return Move("schedule", "Only answer the scheduling question. If free, say the exact time once and finish. If busy, offer one other time. No new sales question.")
+        return Move("schedule", "Only answer the scheduling question. If free, your entire reply is one short sentence confirming the exact time. No plans, requests or explanation. If busy, offer one other time. No new sales question.")
     if signals.final_farewell:
         return Move("exit", "Acknowledge the goodbye and stop. No new questions, pitch or negotiation.")
     if signals.consecutive_repeat_count or signals.off_topic_or_trolling:

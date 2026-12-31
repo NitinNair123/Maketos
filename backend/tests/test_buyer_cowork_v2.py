@@ -131,3 +131,20 @@ def test_mixed_script_punctuation_and_counteroffer():
     assert agreement(proposal, "Haan, paanch baje theek rahega. Tab tak main baaki options bhi dekh leta hoon.", NOW)
     assert not agreement(proposal, "Kal 5 baje toh main busy rahungi. 7 baje ke baad call karna.", NOW)
     assert not agreement(proposal, "Haan, theek hai. Tab tak pehle fees bhej dena.", NOW)
+
+
+@pytest.mark.parametrize("tail,expected", [
+    ("तब तक मैं बाकी चीज़ें भी देख लूँगा।", True),
+    ("तब तक मैं सोच लूँगी कि ये ऑनलाइन क्लास काम कैसे करेगी।", True),
+    ("उस वक्त मैं घर पर रहूँगा तो आराम से बात कर पाएंगे।", True),
+    ("उस वक्त मैं घर पर रहूँगा तो आराम से बात कर पाएंगे। और फीस का जवाब तैयार रखिएगा।", True),
+    ("Tab tak main father se bhi discuss kar loon.", True),
+    ("Tab tak main father se bhi discuss kar loon. Otherwise call at 7.", False),
+    ("तब तक मैं सोच लूँगी कि फोन उठाना है या नहीं।", False),
+    ("उस वक्त मैं घर पर रहूँगा तो बात कर पाएंगे। पहले फीस बता दीजिए।", False),
+    ("तब तक मैं बाकी चीज़ें भी देख लूँगा। कल शाम सात बजे करिए।", False),
+])
+def test_callback_plans_after_a_matching_time(tail, expected):
+    proposal = "कल शाम पाँच बजे फ़ोन करूँ?"
+    assert bool(agreement(proposal, "कल शाम पाँच बजे ठीक रहेगा। " + tail, NOW)) == expected
+    assert not agreement(proposal, "कल शाम चार बजे ठीक रहेगा। " + tail, NOW)

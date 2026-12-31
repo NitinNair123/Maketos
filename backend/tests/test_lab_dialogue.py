@@ -98,12 +98,12 @@ def test_complete_thought_boundaries_protect_conditions_and_decimal_prices():
     assert stream.feed("2 लाख है।") == ["वहाँ तो 1.2 लाख है।"]
 
 
-def test_speech_hints_are_limited_to_template_names():
-    from types import SimpleNamespace
-    from app.voice.realtime import product_keyterms
+def test_intro_normalization_does_not_bias_later_speech():
+    from app.voice.realtime import normalize_introduction
 
-    template = SimpleNamespace(name="RankBoost Live — 1-Year Online JEE Main", is_builtin_template=True)
-    assert product_keyterms(template) == ("RankBoost", "JEE")
-    template.is_builtin_template = False
-    assert product_keyterms(template) == ()
-    assert product_keyterms(None) == ()
+    for name in ("Rangbooth", "Rankbooth"):
+        phrase = f"Hello, मैं Aarav {name} से call कर रहा हूँ।"
+        assert normalize_introduction(phrase, "RankBoost") == phrase.replace(name, "RankBoost")
+        assert normalize_introduction(phrase, "") == phrase
+    for phrase in ("classes sirf weekends", "budget mein fit hota hai", "Rankbooth ke baare mein"):
+        assert normalize_introduction(phrase, "RankBoost") == phrase

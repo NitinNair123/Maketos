@@ -1001,8 +1001,9 @@ async def live_voice(socket: WebSocket, session_id: str):
                 raise HTTPException(409)
             customer = await db.get(Customer, call.customer_id)
             state = CustomerWorldState.model_validate(customer.world_state_json)
-            terms = realtime.product_keyterms(await db.get(Product, call.product_id)) if start else ()
-            return user.id, get_language_spec(state.psych.language_style), terms
+            product = await db.get(Product, call.product_id) if start else None
+            brand = (product.name.split() or [""])[0] if product and product.is_builtin_template else ""
+            return user.id, get_language_spec(state.psych.language_style), brand
 
     async def completed(text, utterance_id, interrupted, final, prepare):
         async with AsyncSessionLocal() as db:
@@ -1017,13 +1018,13 @@ async def live_voice(socket: WebSocket, session_id: str):
                 await _prewarm(db, session_id, call, customer, state, text, utterance_id, True, interrupted)
 
     try:
-        uid, language, terms = await authorize(start=True)
+        uid, language, brand = await authorize(start=True)
         key = (uid, session_id, channel.id)
         if any(k[:2] == key[:2] for k in realtime.channels):
             raise HTTPException(409)
         await socket.accept()
         realtime.channels[key] = channel
-        await realtime.listen(socket, language, channel, authorize, completed, keyterms=terms)
+        await realtime.listen(socket, language, channel, authorize, completed, brand=brand)
     except Exception as exc:
         logger.info("Voice stream closed (%s)", type(exc).__name__)
     finally:
@@ -1074,11 +1075,13 @@ async def process_conversation_turn_stream(
             raise HTTPException(status_code=400, detail="Empty audio upload")
 
     # Only use a final from this user's exact socket and capture, once.
+    source = realtime.channels.get((user_id_str, session_id, voice_channel)) if voice_channel else None
+    from_server_stt = bool(source and source.matches_final(transcript or ""))
     if isinstance(voice_capture, int):
-        source = realtime.channels.get((user_id_str, session_id, voice_channel))
         transcript = await source.claim(voice_capture) if source else None
         if not transcript:
             raise HTTPException(409, "Voice capture unavailable", headers={"X-Voice-Retry": "wav"})
+        from_server_stt = True
 
     # Validate existence & ownership BEFORE allocating an entry in _session_locks (prevents memory DoS)
     await _get_owned_session(db, session_id, current_user)
@@ -1126,7 +1129,7 @@ async def process_conversation_turn_stream(
 
     # Obtain final trainee transcript: explicit transcript > uploaded final audio STT > rolling speculative buffer
     stt_ms = 0
-    stt_provider_used = "browser" if (transcript or "").strip() else "none"
+    stt_provider_used = "sarvam" if from_server_stt else ("browser" if (transcript or "").strip() else "none")
     rep_text = (transcript or "").strip()
     if not rep_text and raw_audio_bytes is not None:
         try:

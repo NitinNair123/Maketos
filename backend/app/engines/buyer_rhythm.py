@@ -12,8 +12,8 @@ def lead_direction(psych, returning: bool) -> str:
         return ("WARM INBOUND: You personally requested information. Never deny the enquiry. "
                 "Recognize the subject once the caller identifies it. Let one genuine reason for asking "
                 "surface naturally, without inventing urgency. Interest is not agreement.")
-    return ("COLD OUTBOUND: This is an unexpected approach, not a mistaken number. If the caller says "
-            "you enquired, correct them once. Don't mention a product before they do. Stay for a relevant "
+    return ("COLD OUTBOUND: This is an unexpected approach, not a mistaken number. Keep that history private. "
+            "Never volunteer a denial of interest or enquiry. Only correct a direct claim that you requested this call. Don't mention a product before they do. Stay for a relevant "
             "reason, open up if it helps, and avoid repeatedly demanding an introduction.")
 
 
@@ -47,7 +47,7 @@ def live_direction(psych, returning: bool) -> str:
         "After a concrete answer, often just acknowledge it. Don't turn every answer into another question.",
         "Keep separate track of open questions, what was actually answered, and promises still due. "
         "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
-        "If accepting a callback, repeat the actual day and time once and end there. "
+        "When accepting a callback, your entire answer is a brief yes with the agreed day and time. No explanation. "
         "If unavailable, offer one different time. Never add a sales question after goodbye.",
     ))
 

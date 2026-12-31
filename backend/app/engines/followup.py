@@ -44,6 +44,27 @@ def _normal_time(text: str) -> str:
     return _LOCAL_TIME.sub(repl, text)
 
 
+def _strip_discussion(text: str) -> str:
+    """Only remove a bounded plan after an explicitly repeated clock and sentence break."""
+    clauses = re.split(r"(?<=[।.!])\s+", text.strip(), maxsplit=1)
+    if len(clauses) != 2 or not re.search(r"(?:\d|\b(?:am|pm|baje)\b|बजे)", clauses[0]):
+        return text
+    tail = re.sub(r"[,!।.\s]+", " ", clauses[1]).strip()
+    # A concrete thought about using the product or discussing it with family
+    # cannot change the appointment. Unrecognized continuations stay intact.
+    plan = (
+        r"तब तक मैं (?:बाकी |दूसरी )?(?:चीज़ें|चीजें|विकल्प|डिटेल्स|जानकारी) (?:भी )?देख (?:लूँगा|लूंगा|लूँगी|लूंगी)"
+        r"|तब तक मैं (?:थोड़ा |थोड़ा )?सोच (?:लूँगा|लूंगा|लूँगी|लूंगी)"
+        r"(?: कि (?:ये |यह )?(?:वीकेंड वाली |ऑनलाइन )?(?:क्लासेस|क्लास|कोर्स) काम कैसे (?:करेंगी|करेगा|करेगी))?"
+        r"|tab tak (?:main |mai )?(?:father|mother|parents|family|papa|mummy|ghar walon) se "
+        r"(?:bhi )?(?:discuss kar|baat kar) (?:loon|lun|leta hoon|leti hoon)"
+        r"|उस (?:वक्त|समय) मैं घर पर (?:रहूँगा|रहूँगी|रहूंगा|रहूंगी) तो (?:आराम से )?बात कर (?:पाएंगे|पाएँगे)"
+        r"(?: (?:पर |और )?(?:मेरी उस )?(?:डाउट सॉल्विंग|फीस|रिफंड)(?: वाली बात)? का जवाब "
+        r"(?:जरूर |ज़रूर )?तैयार रखिएगा(?: क्योंकि बिना उसके तो आगे (?:बढ़ना|बढ़ना) मुश्किल है)?)?"
+    )
+    return clauses[0] if re.fullmatch(plan, tail) else text
+
+
 def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     """Accept only whole, affirmative clauses. A repeated hour must match the proposal."""
     normalized = _normal_time(answer)
@@ -51,6 +72,7 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
         return False
     if normalized.count("tomorrow") > 1 or ("tomorrow" in normalized and "tomorrow" not in _normal_time(offered)):
         return False
+    normalized = _strip_discussion(normalized)
     normalized = re.sub(r"[,!।.…\s]+", " ", normalized).strip()
     normalized = re.sub(r"\btomorrow\b\s*", "", normalized)
     # A spoken restatement can omit AM/PM only when it repeats the agreed hour.

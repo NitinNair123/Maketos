@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncGenerator
+from contextlib import aclosing
 import hashlib
 import json
 import logging
@@ -249,7 +250,7 @@ class LLMRouter:
             elif provider == "gemini" and settings.gemini_api_key.strip() and not self._in_cooldown("gemini"):
                 yielded_any = False
                 try:
-                    async for chunk in self._stream_gemini(
+                    async for chunk in self._gemini_voice_tokens(
                         system_prompt=system_prompt,
                         messages=messages,
                         max_tokens=max_tokens,
@@ -378,6 +379,25 @@ class LLMRouter:
                 except Exception as exc:
                     logger.debug("Skipping malformed SSE chunk (%s)", type(exc).__name__)
                     continue
+
+    async def _gemini_voice_tokens(self, *, first_token_seconds=3.5, **params):
+        """Retry a stalled voice request once, only before any text is returned."""
+        for attempt in range(2):
+            async with aclosing(self._stream_gemini(**params)) as stream:
+                deadline = asyncio.timeout(first_token_seconds)
+                try:
+                    async with deadline:
+                        first = await anext(stream, None)
+                except TimeoutError:
+                    if attempt or not deadline.expired():
+                        raise
+                    logger.warning("Gemini voice first token delayed, restarting once")
+                    continue
+                if first is not None:
+                    yield first
+                    async for chunk in stream:
+                        yield chunk
+                return
 
     async def _stream_gemini(
         self,

@@ -54,3 +54,62 @@ def test_trim_only_quiet_prefix_and_leave_onset():
     assert trim_leading_quiet(trimmed) == trimmed
     silence = base64.b64encode(b"\xff" * 4096).decode()
     assert trim_leading_quiet(silence) == silence
+
+
+@pytest.mark.asyncio
+async def test_stream_recognition_label_needs_matching_final_on_this_channel():
+    channel = VoiceChannel(None)
+    pending = channel.begin()
+    assert not channel.matches_final("different")
+    pending.set_result("क्या अभी बात कर सकते हैं?")
+    assert channel.matches_final("क्या अभी बात कर सकते हैं?")
+    assert not channel.matches_final("Typed over the same socket")
+    assert not channel.matches_final("")
+    assert await channel.claim(1)
+    assert not channel.matches_final("क्या अभी बात कर सकते हैं?")
+    channel.begin().cancel()
+    assert not channel.matches_final("anything")
+
+
+@pytest.mark.asyncio
+async def test_gemini_voice_retries_stall_only_before_first_token(monkeypatch):
+    import asyncio
+    from app.engines.llm_client import llm_router
+
+    calls = []
+
+    async def stream():
+        calls.append("started")
+        if len(calls) == 1:
+            try:
+                await asyncio.sleep(60)
+            finally:
+                calls.append("closed")
+        yield "first"
+        raise TimeoutError("interrupted after speaking")
+
+    monkeypatch.setattr(llm_router, "_stream_gemini", stream)
+    chunks = []
+    with pytest.raises(TimeoutError):
+        async for chunk in llm_router._gemini_voice_tokens(first_token_seconds=0.02):
+            chunks.append(chunk)
+    assert chunks == ["first"]
+    assert calls == ["started", "closed", "started"]
+
+
+@pytest.mark.asyncio
+async def test_gemini_voice_limits_silent_attempts(monkeypatch):
+    import asyncio
+    from app.engines.llm_client import llm_router
+
+    calls = []
+
+    async def stream():
+        calls.append(1)
+        await asyncio.sleep(60)
+        yield "late"
+
+    monkeypatch.setattr(llm_router, "_stream_gemini", stream)
+    with pytest.raises(TimeoutError):
+        await anext(llm_router._gemini_voice_tokens(first_token_seconds=0.02))
+    assert len(calls) == 2

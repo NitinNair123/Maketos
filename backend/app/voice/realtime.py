@@ -60,6 +60,12 @@ class VoiceChannel:
         self.final = asyncio.get_running_loop().create_future()
         return self.final
 
+    def matches_final(self, transcript: str) -> bool:
+        """A text upload may be the browser returning the exact server STT result."""
+        pending = self.final
+        return bool(transcript.strip() and pending and pending.done() and not pending.cancelled()
+                    and pending.exception() is None and transcript.strip() == pending.result().strip())
+
     async def claim(self, capture_id):
         if capture_id != self.capture_id or self.final is None:
             return None
@@ -95,7 +101,8 @@ class VoiceChannel:
             start = time.monotonic()
             first = None
             try:
-                async with asyncio.timeout(9):
+                # A silent socket must not block all subsequent speech behind this lock.
+                async with asyncio.timeout(3.5) as deadline:
                     if self.output is None or self.output.close_code is not None:
                         self.output = await open_provider("text-to-speech/ws", model=settings.sarvam_tts_model,
                                                           send_completion_event="true")
@@ -114,6 +121,8 @@ class VoiceChannel:
                         if msg["type"] == "event" and data.get("event_type") == "final":
                             break
                         if msg["type"] == "audio" and data.get("audio"):
+                            if first is None:
+                                deadline.reschedule(asyncio.get_running_loop().time() + 9)
                             frame = dict(type="mulaw", turn=turn, text=text, audio=data["audio"])
                             if turn == self.muted_turn:
                                 # Drain the provider to its final marker before reusing it.
@@ -138,21 +147,19 @@ class VoiceChannel:
                              latency_ms=first, use_browser_speech_fallback=False)
 
 
-def product_keyterms(product) -> tuple[str, ...]:
-    """Hint only a built-in brand and acronyms. Never send CRM text or user uploads."""
-    if product is None or not product.is_builtin_template:
-        return ()
-    words = re.findall(r"(?<!\w)[A-Za-z]{2,36}(?!\w)", product.name)
-    if not words:
-        return ()
-    return tuple(dict.fromkeys([words[0], *(w for w in words[1:] if w.isupper())]))[:5]
+def normalize_introduction(text: str, brand: str) -> str:
+    """Repair observed name variants only in a self-introduction for this template."""
+    if brand != "RankBoost":
+        return text
+    return re.sub(
+        r"(?<!\w)ran[kg]booth(?=\s+(?:से|se|here|speaking)(?!\w))", brand, text, count=1, flags=re.I
+    )
 
 
-async def listen(browser, language, channel, authorize, completed, *, keyterms=()):
-    hints = {"keyterms": json.dumps(keyterms)} if keyterms else {}
+async def listen(browser, language, channel, authorize, completed, *, brand=""):
     provider = await open_provider("speech-to-text-realtime/ws", model="saaras:v4",
                                    language_code=language.bcp47, mode=language.stt_mode,
-                                   stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000, **hints)
+                                   stream_type="fast", endpointing="manual", encoding="linear16", sample_rate=16000)
     active = None
     ending = False
     started = size = 0
@@ -199,6 +206,8 @@ async def listen(browser, language, channel, authorize, completed, *, keyterms=(
             elif active and event in ("transcript.partial", "transcript.final"):
                 final = event == "transcript.final"
                 text = msg.get("text", "").strip()
+                if channel.capture_id == 1:
+                    text = normalize_introduction(text, brand)
                 combined = (channel.prefix + " " + text).strip() if text else ""
                 key, future = active
                 if final:
