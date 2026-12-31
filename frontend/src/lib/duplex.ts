@@ -33,6 +33,14 @@ export function takesFloor(text: string, playback: string | null) {
 
 // Brief pauses after introductions and requests for the floor are common.
 // Keep recognition incremental while delaying only the decision to reply.
+export function waitingForClock(text: string) {
+  const words = clean(text);
+  // Partial code-mixed recognition often stays in Devanagari until the
+  // final. Keep the same recognition segment open across a date/time pause.
+  return /(?:call (?:you|me)|कॉल यू|फोन कर|फ़ोन कर|मैं आपको)/u.test(words) &&
+    /(?:^| )(?:today|tomorrow|tonight|morning|evening|afternoon|at|कल|आज|सुबह|शाम|दोपहर|टु[मॉोा]+\S*|इव\S*|मॉर्निंग|आफ्टरनून)$/u.test(words);
+}
+
 export function streamPause(text: string, pending: boolean) {
   const words = clean(text);
   // Incomplete thoughts need another beat, even during a quick correction.
@@ -245,7 +253,8 @@ export class Duplex {
         !/\b(let me|clarify|explain|finish)\b/i.test(clean(partial)) && this.age - this.quiet > 1200;
       const continuing = !onsetOnly && streamPause(partial, true) >= 850;
       const fast = streamPause(partial, true) <= 250 || this.interrupted || !!this.prefix;
-      if (this.quiet >= (continuing ? 680 : brief ? 420 : fast ? 85 : 135) || cut) void this.check();
+      const endpoint = continuing ? 680 : brief ? 420 : waitingForClock(partial) ? 320 : fast ? 85 : 105;
+      if (this.quiet >= endpoint || cut) void this.check();
       return;
     }
     if (this.age >= 30000 && !this.pending && this.checked !== this.version) {

@@ -766,6 +766,7 @@ const inFlightDebriefRequests = new Map<string, Promise<unknown>>();
 const inFlightSessionRequests = new Map<string, Promise<SessionStateResponse>>();
 
 export interface LiveWebRTCBootstrapResponse {
+  audio_transport?: 'pcm' | 'webrtc';
   interaction_id: string;
   auth_token: string;
   expires_at?: string | null;
@@ -798,7 +799,10 @@ export async function bootstrapLiveWebRTC(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal: AbortSignal.timeout(14000),
-    body: JSON.stringify(modeOverride ? { mode_override: modeOverride } : {}),
+    body: JSON.stringify({
+      mode_override: modeOverride,
+      audio_transport: typeof AudioWorkletNode === "function" && modeOverride !== "gemini_duplex_webrtc" ? "pcm" : "webrtc",
+    }),
   });
   if (!res.ok) await throwApiError(res, "Failed to bootstrap Gemini Live WebRTC session");
   return res.json();

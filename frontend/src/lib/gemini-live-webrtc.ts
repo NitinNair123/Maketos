@@ -1,6 +1,7 @@
 "use client";
 
 import { canFailOver, type FailureStage } from "./voice-failover";
+import { LiveEndpoint, LivePlayback, type LiveInput } from "./live-pcm";
 import { LiveFloor } from "./live-floor";
 import { LiveReview } from "./live-review";
 import { prepareInput, connectInput } from "./voice-input";
@@ -8,7 +9,8 @@ import { downsampleTo16k, encodeWav16BitMono } from "./audio-recorder";
 import { LiveTranscript, TurnWriter, type SpeechEvent, type SpeechTurn } from "./live-transcript";
 import {
   GoogleGenAI,
-  InteractionWebRTCConnection,
+  type InteractionWebSocketConnection,
+  type InteractionWebRTCConnection,
   InteractionWebRTCTransport,
 } from "@google/genai";
 import {
@@ -19,6 +21,8 @@ import {
   executeLiveWebRTCToolCall,
   syncLiveWebRTCTurn,
 } from "@/lib/api";
+
+type LiveConnection = InteractionWebRTCConnection | InteractionWebSocketConnection;
 
 export type WebRTCConnectionStatus = "connecting" | "live" | "muted" | "error" | "closed";
 
@@ -45,9 +49,12 @@ export class GeminiLiveWebRTCClient {
   private mediaStream: MediaStream | null = null;
   private audioElement: HTMLAudioElement | null = null;
   private transport: InteractionWebRTCTransport | null = null;
-  private connection: InteractionWebRTCConnection | null = null;
+  private connection: LiveConnection | null = null;
   private inputContext: AudioContext | null = null;
   private floor?: LiveFloor;
+  private endpoint?: LiveEndpoint;
+  private playback?: LivePlayback;
+  private sendingFailed = false;
   private review?: LiveReview;
   private readonly writer = new TurnWriter();
   private readonly transcripts = new LiveTranscript(
@@ -133,19 +140,23 @@ export class GeminiLiveWebRTCClient {
       apiKey: authToken,
       apiVersion: "v1beta",
     });
-    const transport = new InteractionWebRTCTransport({
-      mediaStream: this.mediaStream,
-      audioElement: this.audioElement,
-    });
-    if (this.muted) {
-      transport.setAudioEnabled(false);
+    let conn: LiveConnection;
+    const pcm = this.bootstrapInfo?.audio_transport === "pcm" && !this.isDuplex;
+    if (pcm) {
+      conn = await clientAi.interactions.connect(interactionId, {
+        transport: "websocket", api_version: "v1beta",
+      });
+    } else {
+      const transport = new InteractionWebRTCTransport({
+        mediaStream: this.mediaStream,
+        audioElement: this.audioElement,
+      });
+      if (this.muted) transport.setAudioEnabled(false);
+      this.transport = transport;
+      conn = await clientAi.interactions.connect(interactionId, {
+        transport, api_version: "v1beta",
+      });
     }
-    this.transport = transport;
-
-    const conn = await clientAi.interactions.connect(interactionId, {
-      transport,
-      api_version: "v1beta",
-    });
     if (this.closed) {
       try {
         conn.detach();
@@ -157,14 +168,15 @@ export class GeminiLiveWebRTCClient {
 
     this.connection = conn;
     if (!this.inputContext && (!this.isDuplex || (this.callbacks.onReview && !this.reviewStopped))) {
-      void this.attachInput(this.mediaStream);
+      await this.attachInput(this.mediaStream, pcm);
+      if (this.closed || this.sendingFailed) return;
     }
     this.callbacks.onStatus(this.muted ? "muted" : "live");
     void this.consumeEvents(conn, interactionId, authToken);
   }
 
   private async consumeEvents(
-    conn: InteractionWebRTCConnection,
+    conn: LiveConnection,
     interactionId: string,
     authToken: string
   ): Promise<void> {
@@ -181,23 +193,33 @@ export class GeminiLiveWebRTCClient {
             // ignore
           }
           if (!this.closed) {
-            this.callbacks.onStatus("connecting", "Reconnecting live WebRTC stream…");
+            this.connection = null;
+            this.endpoint?.reset();
+            this.playback?.interrupt();
+            this.callbacks.onStatus("connecting", "Reconnecting live stream…");
             await this.connectToInteraction(interactionId, authToken);
           }
           return;
         }
 
         if (eventType === "output.audio.start") {
-          this.callbacks.onAiSpeakingChange(true);
+          if (this.playback) this.playback.begin(String(evt.mime_type || ""));
+          else this.callbacks.onAiSpeakingChange(true);
+          continue;
+        }
+
+        if (eventType === "output.audio.append") {
+          if (!this.endpoint?.active && typeof evt.data === "string") this.playback?.append(evt.data);
           continue;
         }
 
         if (eventType === "output.audio.stop") {
-          this.callbacks.onAiSpeakingChange(false);
+          if (!this.playback) this.callbacks.onAiSpeakingChange(false);
           continue;
         }
 
         if (eventType === "output.interrupted") {
+          this.playback?.interrupt();
           this.transcripts.accept({event_type: eventType});
           this.callbacks.onAiSpeakingChange(false);
           this.callbacks.onInterrupted?.();
@@ -206,7 +228,7 @@ export class GeminiLiveWebRTCClient {
 
         if (eventType === "interaction.status_update") {
           const st = String(evt.status || "");
-          if (st === "idle" || st === "completed" || st === "cancelled") {
+          if (!this.playback && (st === "idle" || st === "completed" || st === "cancelled")) {
             this.callbacks.onAiSpeakingChange(false);
           }
           continue;
@@ -249,7 +271,7 @@ export class GeminiLiveWebRTCClient {
   }
 
   private async handleFunctionCall(
-    conn: InteractionWebRTCConnection,
+    conn: LiveConnection,
     evt: Record<string, unknown>
   ): Promise<void> {
     const callId = String(evt.call_id || "");
@@ -288,19 +310,45 @@ export class GeminiLiveWebRTCClient {
 
   private reviewStopped = false;
 
-  private async attachInput(stream: MediaStream) {
+  private failAudio() {
+    if (this.sendingFailed || this.closed) return;
+    this.sendingFailed = true;
+    this.callbacks.onQuotaOrError("Live audio was interrupted.", false, true);
+    void this.close();
+  }
+
+  private sendAudio(event: LiveInput) {
+    const conn = this.connection;
+    if (!conn || this.closed || this.sendingFailed) return;
+    void conn.send(event).catch(() => {
+      if (conn === this.connection) this.failAudio();
+    });
+  }
+
+  private async attachInput(stream: MediaStream, pcm: boolean) {
     const failed = () => {
       if (this.closed) return;
       const report = this.callbacks.onReview && !this.reviewStopped;
       this.detachInput();
       if (report) this.callbacks.onReviewUnavailable?.();
+      if (pcm) this.failAudio();
     };
     try {
       const ctx = this.inputContext = new AudioContext();
       await Promise.all([ctx.resume(), prepareInput(ctx)]);
       if (this.closed || ctx !== this.inputContext) return;
       // Duplex intentionally allows simultaneous speech. A1 yields locally.
-      if (!this.isDuplex) {
+      if (pcm) {
+        const playback = this.playback = new LivePlayback(ctx, active => this.callbacks.onAiSpeakingChange(active));
+        this.endpoint = new LiveEndpoint(ctx.sampleRate, () => {
+          playback.interrupt();
+          this.sendAudio({ event_type: "input.audio.activity_start" });
+        }, frame => {
+          const samples = downsampleTo16k([frame], ctx.sampleRate);
+          const data = Int16Array.from(samples, x => Math.min(32767, Math.max(-32768, x * 32768)));
+          this.sendAudio({ event_type: "input.audio.append", data: btoa(String.fromCharCode(...new Uint8Array(data.buffer))) });
+        }, () => this.sendAudio({ event_type: "input.audio.activity_end" }));
+      } else if (!this.isDuplex) {
         this.floor = new LiveFloor(ctx.sampleRate, held => {
           if (this.audioElement) this.audioElement.muted = held;
         });
@@ -319,7 +367,8 @@ export class GeminiLiveWebRTCClient {
         this.review.setMuted(this.muted);
       }
       connectInput(ctx, stream, { push: frame => {
-        if (this.closed || this.muted) return;
+        if (this.closed || this.muted || !this.connection) return;
+        this.endpoint?.push(frame, Boolean(this.playback?.playing));
         this.floor?.push(frame);
         this.review?.push(frame);
       } }, failed);
@@ -327,6 +376,10 @@ export class GeminiLiveWebRTCClient {
   }
 
   private detachInput() {
+    this.endpoint?.reset();
+    this.endpoint = undefined;
+    this.playback?.interrupt();
+    this.playback = undefined;
     this.floor?.reset();
     this.floor = undefined;
     this.stopReview();
@@ -345,7 +398,12 @@ export class GeminiLiveWebRTCClient {
     this.floor?.reset();
     this.review?.setMuted(nextMuted);
     this.muted = nextMuted;
-    if (this.transport) {
+    if (this.endpoint) {
+      this.endpoint.reset();
+      this.mediaStream?.getAudioTracks().forEach(track => { track.enabled = !nextMuted; });
+      if (nextMuted) this.sendAudio({ event_type: "input.audio.stop" });
+      if (this.connection) this.callbacks.onStatus(nextMuted ? "muted" : "live");
+    } else if (this.transport) {
       this.transport.setAudioEnabled(!nextMuted);
       if (this.connection) this.callbacks.onStatus(nextMuted ? "muted" : "live");
     }
