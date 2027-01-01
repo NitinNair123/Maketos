@@ -154,3 +154,36 @@ test("an elevated room noise floor disables the fast path", () => {
   feed(160, .009);
   assert.equal(stream.active, false);
 });
+
+test("a short fluent phrase can end on a fading consonant at desktop capture rates", () => {
+  for (const rate of [16000, 44100, 48000]) {
+    const endpoints = [];
+    const stream = new LiveEndpoint(rate, () => {}, () => {}, () => endpoints.push("end"));
+    const frame = (amplitude, hz) => stream.push(
+      Float32Array.from({length: Math.round(rate / 50)}, (_, i) => amplitude*Math.sin(2*Math.PI*hz*i/rate)), false
+    );
+    for (let i=0;i<95;i++) frame(.12, 160);
+    for (const v of [.10,.045,.009]) frame(v, 2900);
+    for (let i=0;i<4;i++) frame(0, 0);
+    assert.equal(endpoints.length, 0);
+    frame(0, 0);
+    assert.equal(endpoints.length, 1);
+  }
+});
+
+test("a breath between clauses or a resumed vowel keeps the conservative window", () => {
+  for (const gap of [true, false]) {
+    const {feed, stream, events} = session();
+    feed(1000, .09);
+    if (gap) feed(180);
+    feed(740, .08);
+    for (const v of [.06, .03, .009]) {
+      stream.push(Float32Array.from({length:320}, (_,i) => v*Math.sin(i)), false);
+    }
+    if (!gap) feed(100, .08);
+    feed(240);
+    assert.ok(stream.active);
+    feed(100);
+    assert.equal(events.filter(x=>x==="end").length,1);
+  }
+});

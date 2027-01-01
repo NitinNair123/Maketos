@@ -18,6 +18,7 @@ export class LiveEndpoint {
   private peak = 0;
   private lastLevel = 0;
   private fading = false;
+  private releaseMs = 0;
   active = false;
 
   constructor(rate: number, start: () => void, append: (frame: Float32Array) => void, end: () => void) {
@@ -29,8 +30,12 @@ export class LiveEndpoint {
 
   push(frame: Float32Array, playing: boolean) {
     const ms = frame.length * 1000 / this.rate;
-    let power = 0;
-    for (const x of frame) power += x*x;
+    let power = 0, crossings = 0;
+    for (let i = 0; i < frame.length; ++i) {
+      const x = frame[i];
+      power += x*x;
+      if (i && (x < 0) !== (frame[i-1] < 0)) crossings++;
+    }
     const rms = Math.sqrt(power / frame.length);
     // Follow quiet syllables once the onset is established. Keep the full
     // onset threshold for room noise, breaths and accidental interruptions.
@@ -60,6 +65,12 @@ export class LiveEndpoint {
         this.lastBreak = this.elapsed;
         this.peak = 0;
       }
+      // A brief noisy consonant at the end of continuous speech is easy
+      // to confuse with a breath. Count crossings per second, not per frame,
+      // and forget the evidence as soon as a vowel resumes.
+      if (this.quiet >= 60) this.releaseMs = 0;
+      this.releaseMs = crossings >= ms * 1.7
+        ? Math.min(65, this.releaseMs + ms) : Math.max(0, this.releaseMs - ms * 2);
       this.peak = Math.max(rms, this.peak * Math.exp(-ms / 170));
       this.fading = rms < this.peak * .52 && (rms < this.lastLevel || rms < this.peak * .16);
       this.lastLevel = rms;
@@ -82,8 +93,10 @@ export class LiveEndpoint {
     const clearTail = this.fading && this.floor < .006 && this.voiced >= .67 * speechMs;
     const softEnding = speechMs >= 2350 && clause < 400 && this.lastPause < 200
       && this.lastLevel < .012;
+    const shortRelease = speechMs >= 1700 && !this.lastBreak && this.voiced >= .94 * speechMs
+      && this.releaseMs >= 36 && this.lastLevel < .3 * this.peak && this.floor < .004;
     const patience = halting ? 485
-      : clearTail && (fluent || resumed || accent) ? 100
+      : clearTail && (fluent || resumed || accent || shortRelease) ? 100
       : fluent || resumed || softEnding ? 205 : 302;
     if (this.quiet >= patience || this.elapsed >= 45000) {
       this.reset();
@@ -94,7 +107,7 @@ export class LiveEndpoint {
   reset() {
     this.lead = [];
     this.active = false;
-    this.lastPause = this.peak = this.lastLevel = 0;
+    this.releaseMs = this.lastPause = this.peak = this.lastLevel = 0;
     this.fading = false;
     this.onset = this.elapsed = this.quiet = this.voiced = this.lastBreak = 0;
   }
