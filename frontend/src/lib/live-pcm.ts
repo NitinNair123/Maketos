@@ -13,6 +13,7 @@ export class LiveEndpoint {
   private quiet = 0;
   private elapsed = 0;
   private voiced = 0;
+  private lastBreak = 0;
   active = false;
 
   constructor(rate: number, start: () => void, append: (frame: Float32Array) => void, end: () => void) {
@@ -45,12 +46,19 @@ export class LiveEndpoint {
 
     this.append(frame);
     this.elapsed += ms;
-    if (voice) this.voiced += ms;
+    if (voice) {
+      if (this.quiet >= 250) this.lastBreak = this.elapsed;
+      this.voiced += ms;
+    }
     this.quiet = voice ? 0 : this.quiet + ms;
     // Greetings, short corrections and halting speakers often pause before
     // continuing. Give them more room than a sustained, fluent question.
     const speechMs = this.elapsed - this.quiet;
-    const patience = speechMs < 980 || this.voiced < speechMs * .48 ? 485 : 302;
+    const halting = speechMs < 980 || this.voiced < speechMs * .48;
+    // Be conservative while a phrase is forming, especially after a gap.
+    // A fluent stretch can yield sooner without splitting a greeting or date.
+    const fluent = speechMs >= 2350 && speechMs - this.lastBreak >= 2000;
+    const patience = halting ? 485 : fluent ? 210 : 302;
     if (this.quiet >= patience || this.elapsed >= 45000) {
       this.reset();
       this.end();
@@ -60,7 +68,7 @@ export class LiveEndpoint {
   reset() {
     this.lead = [];
     this.active = false;
-    this.onset = this.elapsed = this.quiet = this.voiced = 0;
+    this.onset = this.elapsed = this.quiet = this.voiced = this.lastBreak = 0;
   }
 }
 
@@ -102,7 +110,7 @@ export class LivePlayback {
         this.silentTail = pcm.slice(-lead);
         return;
       }
-      const prefix = this.silentTail.slice(Math.min(0, start - lead));
+      const prefix = this.silentTail.subarray(Math.min(0, start - lead));
       if (start < lead && prefix.length) {
         const merged = new Int16Array(prefix.length + pcm.length);
         merged.set(prefix);
@@ -125,7 +133,7 @@ export class LivePlayback {
     };
     if (!this.playing) this.speaking(true);
     this.sources.add(source);
-    this.next = Math.max(this.next, ctx.currentTime + (this.first ? .018 : 0));
+    this.next = Math.max(this.next, ctx.currentTime + (this.first ? .009 : 0));
     source.start(this.next);
     this.next += buffer.duration;
     this.first = false;

@@ -89,7 +89,11 @@ export class LiveTranscript {
     if (this.anonymous === id) this.anonymous = undefined;
     this.finished.add(id);
     this.preview(draft.speaker, "");
-    const transcript = draft.committed.trim();
+    // Emphasis tags are sometimes split across native transcript deltas.
+    // Remove presentation markup only. Keep spoken words and times verbatim.
+    const transcript = (draft.speaker === "customer"
+      ? draft.committed.replace(/<\/?(?:em|strong|emphasis)>/gi, "")
+      : draft.committed).trim();
     if (draft.speaker === "trainee") this.review?.finish(Boolean(transcript));
     this.order.set(id, transcript ? { speaker: draft.speaker, event_id: this.scope + ":" + id,
       transcript, interrupted: draft.interrupted } : null);

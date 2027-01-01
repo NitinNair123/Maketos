@@ -78,3 +78,19 @@ test("manual playback keeps the onset, preserves internal silence and cancels th
   assert.ok(sources.every(s=>s.stopped));
   assert.deepEqual(changes,[true,false]);
 });
+
+
+test("a long fluent phrase can finish faster than fragmented speech", () => {
+  const a = session();
+  a.feed(2800,.06);
+  a.feed(220);
+  assert.equal(a.events.at(-1),"end");
+  const b = session();
+  b.feed(2100,.06);
+  b.feed(270);
+  b.feed(520,.06);
+  b.feed(220);
+  assert.ok(b.stream.active);
+  b.feed(140);
+  assert.equal(b.events.at(-1),"end");
+});

@@ -139,3 +139,13 @@ test("local talk takes the A1 floor without waiting for the transcript", () => {
   feed(200,.09); floor.reset();
   assert.deepEqual(events, [true,false,true,false]);
 });
+
+
+test("spoken times survive split emphasis tags", () => {
+  const f = fixture();
+  f.start("t","model");
+  f.delta("t","Kal <e");
+  f.delta("t","m>paanch baje</em> call kijiye.</em>");
+  f.stop("t");
+  assert.equal(f.turns[0].transcript,"Kal paanch baje call kijiye.");
+});
