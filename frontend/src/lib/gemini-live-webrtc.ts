@@ -2,6 +2,7 @@
 
 import { canFailOver, type FailureStage } from "./voice-failover";
 import { LiveEndpoint, LivePlayback, type LiveInput } from "./live-pcm";
+import { LiveReplyGuard } from "./live-reply";
 import { LiveFloor } from "./live-floor";
 import { LiveReview } from "./live-review";
 import { prepareInput, connectInput } from "./voice-input";
@@ -56,11 +57,15 @@ export class GeminiLiveWebRTCClient {
   private playback?: LivePlayback;
   private sendingFailed = false;
   private review?: LiveReview;
+  private readonly reply = new LiveReplyGuard();
   private readonly writer = new TurnWriter();
   private readonly transcripts = new LiveTranscript(
     crypto.randomUUID(),
     (speaker, text) => { if (!this.closed) this.callbacks.onInterimTranscript(speaker, text); },
-    (turn) => { void this.save(turn); },
+    (turn) => {
+      this.reply.committed(turn.speaker, turn.transcript, turn.interrupted);
+      void this.save(turn);
+    },
   );
 
   private save(turn: SpeechTurn) {
@@ -166,6 +171,7 @@ export class GeminiLiveWebRTCClient {
       return;
     }
 
+    this.reply.begin();
     this.connection = conn;
     if (!this.inputContext && (!this.isDuplex || (this.callbacks.onReview && !this.reviewStopped))) {
       await this.attachInput(this.mediaStream, pcm);
@@ -185,6 +191,7 @@ export class GeminiLiveWebRTCClient {
         if (this.closed) break;
         const evt = rawEvt as unknown as Record<string, unknown>;
         const eventType = String(evt.event_type || "");
+        if (this.playback && this.reply.skip(evt)) continue;
 
         if (eventType === "interaction.requires_reconnection") {
           try {
@@ -341,6 +348,7 @@ export class GeminiLiveWebRTCClient {
       if (pcm) {
         const playback = this.playback = new LivePlayback(ctx, active => this.callbacks.onAiSpeakingChange(active));
         this.endpoint = new LiveEndpoint(ctx.sampleRate, () => {
+          this.reply.begin();
           playback.interrupt();
           this.sendAudio({ event_type: "input.audio.activity_start" });
         }, frame => {
@@ -419,6 +427,8 @@ export class GeminiLiveWebRTCClient {
     if (!trimmed || !this.connection || this.closed || this.isDuplex) {
       return false;
     }
+    this.reply.begin();
+    this.reply.committed("trainee", trimmed, false);
     await this.connection.send({
       event_type: "input",
       content: [{ type: "text", text: trimmed }],

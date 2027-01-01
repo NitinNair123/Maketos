@@ -55,7 +55,7 @@ export class LiveEndpoint {
     this.elapsed += ms;
     if (voice) {
       // Track clause boundaries even when a 250 ms gap straddles two frames.
-      if (this.quiet >= 140) {
+      if (this.quiet >= 120) {
         this.lastPause = this.quiet;
         this.lastBreak = this.elapsed;
         this.peak = 0;
@@ -83,7 +83,7 @@ export class LiveEndpoint {
     const softEnding = speechMs >= 2350 && clause < 400 && this.lastPause < 200
       && this.lastLevel < .012;
     const patience = halting ? 485
-      : clearTail && (fluent || resumed || accent) ? 102
+      : clearTail && (fluent || resumed || accent) ? 100
       : fluent || resumed || softEnding ? 205 : 302;
     if (this.quiet >= patience || this.elapsed >= 45000) {
       this.reset();
