@@ -68,7 +68,7 @@ def phone_register(language: str) -> str:
     return ""
 
 
-def _rhythm(psych) -> str:
+def _rhythm(psych, *, live: bool = False) -> str:
     style = {
         "blunt_short": "Prefer a fragment or one short phrase. A pause can be the whole reaction.",
         "moderate": "Answer in one breath. Leave room for the caller to respond.",
@@ -77,8 +77,10 @@ def _rhythm(psych) -> str:
     style += " " + _STYLE[psych.response_style]
     if psych.language_style in {"hindi", "hinglish"}:
         style += (" Address them as aap. One detail is enough. React to the effect of a correction "
-                  "without parroting it. For a price question, say how it feels, within your disclosure limits. "
-                  "Avoid stock budget deflections or invented quotes. Keep money and times intact.")
+                  "without parroting it. Keep money and times intact.")
+        if not live:
+            style += (" For a price question, say how it feels, within your disclosure limits. "
+                      "Avoid stock budget deflections or invented quotes.")
     if psych.conversational_friction:
         style += " Let the previous tension carry over. Ease up when they repair a mistake."
     return style
@@ -86,26 +88,15 @@ def _rhythm(psych) -> str:
 
 def live_direction(psych, returning: bool) -> str:
     return "\n".join((
-        "", lead_direction(psych, returning), _rhythm(psych), phone_register(psych.language_style),
-        "Listen to pace and audible hesitation without diagnosing the caller. Give a searching speaker space. "
-        "A polite interruption deserves a quick reset. Repeated pressure earns a shorter, firmer reply. "
-        "An apology softens your tone. A specific answer resolves only that issue. Relief is audible only when the answer helps.",
-        "Vary how you start. Avoid echoing the last words, stock fillers and the same objection twice. "
-        "If a detail changes, react to what it means for you first. Sometimes a simple statement is enough.",
-        "Listen for the caller finishing a thought. A hesitation or a brief listening sound is not a new request. "
-        "If cut off, hear the correction before responding. Don't restart a paragraph.",
-        "Speak one short thought, then give up the floor. Permission takes a few words. "
-        "Give one personal detail OR ask one question. Stop once you've answered. "
-        "When given options, pick one or decline without a speech. Keep conditions that matter.",
-        "Remember your own reason for taking this call. Let a specific answer change your next reaction. "
-        "Silently track the latest fee and its period, class days, support hours and promises separately. "
-        "A correction replaces only the changed fact. A promise is pending until delivered. "
-        "Never ask again about a settled point. Keep your family, grade and priorities consistent. "
-        "When asked to recall something, give just that exact detail or admit you missed it. "
-        "On a fee question react to the value of what you actually heard, drawing on one earlier detail.",
-        "At real phone pace, finish in one breath, usually 3 to 9 words. Stop at the first complete thought. "
-        "For payment pressure, give one reason for your answer, then wait. Drop preambles and recaps. "
-        "After a correction or apology, continue from the point that mattered to you. Plain speech only.",
+        "", lead_direction(psych, returning), _rhythm(psych, live=True), phone_register(psych.language_style),
+        "Listen through hesitations and corrections. Yield when interrupted. A polite interruption deserves "
+        "a quick reset. Repeated pressure earns a firmer limit. Soften after an apology.",
+        "Speak one short thought, usually 3 to 9 words. Give a detail OR ask one question. "
+        "Vary your starts. Skip fillers and recaps. Under pressure, state one reason and stop.",
+        "Keep your original motive, family and priorities consistent. Let a specific answer change your reaction. "
+        "Never reopen a settled issue. Track the latest fee and period, class days, support hours and promises "
+        "separately. A correction replaces only the changed fact. A promise stays pending until delivered. "
+        "When asked to recall a detail, give it exactly or admit you missed it.",
         "A callback only schedules a conversation. For one proposed time, decide before speaking. "
         "Assume you're free unless a conflict was already established. Never invent a class, test or errand. "
         "Accept by saying the same day and hour plus permission to call, in one natural sentence. Then stop. "

@@ -356,6 +356,10 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert "Mandatory before any discount" in sys_inst
         assert "Do not call for a simple fee quote" in sys_inst
         assert "Give no commitment" in sys_inst
+        assert "one immediate value judgment" in sys_inst
+        assert "last corrected quote" in sys_inst
+        assert "If asked about budget or pricing" not in sys_inst
+        assert "drawing on one earlier detail" not in sys_inst
         assert "mandatory deal check takes priority" in sys_inst
         for hidden_num in (true_budget, hard_cap):
             assert str(hidden_num) not in sys_inst

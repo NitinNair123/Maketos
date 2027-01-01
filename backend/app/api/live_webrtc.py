@@ -208,8 +208,10 @@ def _build_live_buyer_system_instruction(
     if state.provider_mode == "gemini_live_webrtc":
         trigger = (
             _LIVE_DEAL_TRIGGER
-            + " An amount followed by 'theek rahega?' or 'budget mein fit?' asks for your opinion. "
-              "Answer directly from your own needs. Give no commitment or new figure. "
+            + " A fee alone, 'theek rahega?' or 'budget mein fit?' asks how it feels. "
+              "Give one immediate value judgment in your own words. If a constraint is already clear, "
+              "say what the fee is worth given that constraint. No recap, arithmetic or budget preamble. "
+              "Give no commitment or new figure. A request to recall the fee gets just the last corrected quote. "
               "If also asked to close or negotiate, the mandatory deal check takes priority."
         )
         if relationship_memory and isinstance(relationship_memory[-1], dict):

@@ -46,3 +46,40 @@ def test_lead_card_filter_never_exposes_archetype_or_prices():
         assert "true_budget" not in raw
         assert "archetype" not in raw
         assert "bargain_hunter" not in raw
+
+
+def test_live_price_reaction_preserves_disclosures_for_direct_questions_only():
+    state = generate_customer_world_state(
+        product_name=FLAGSHIP_JEE_PLAYBOOK["name"],
+        selling_price=25000.0,
+        verified_facts=FLAGSHIP_JEE_PLAYBOOK["verified_facts_json"],
+        archetype_override="bargain_hunter",
+        voice_strategy_override="silent_dev",
+        seed=77,
+    )
+    state.psych.call_type = "warm_inbound"
+    state.psych.trust_score = 35
+    state.price.budget_disclosure_style = "negotiating_lowball"
+    state.truth.true_competitor_name = "Other"
+    state.truth.claimed_competitor_offer = 17234.0
+    state.truth.claimed_budget = 14567.0
+    state.provider_mode = "gemini_live_webrtc"
+    policy = compile_disclosure_policy(state)
+    assert "own budget amount" in policy.budget_instruction
+    assert "14,567" in policy.budget_instruction
+    assert "asked to compare" in policy.competitor_claim_instruction
+    assert "17,234" in policy.competitor_claim_instruction
+
+    state.truth.claimed_budget = None
+    for style in ("negotiating_lowball", "open"):
+        state.price.budget_disclosure_style = style
+        assert "own budget amount" in compile_disclosure_policy(state).budget_instruction
+
+    state.price.budget_disclosure_style = "guarded"
+    assert "Do NOT reveal" in compile_disclosure_policy(state).budget_instruction
+    state.price.budget_disclosure_style = "negotiating_lowball"
+    state.psych.call_type = "cold_call"
+    assert "Do NOT reveal" in compile_disclosure_policy(state).budget_instruction
+    state.provider_mode = "gemini_sarvam_voice"
+    state.psych.call_type = "warm_inbound"
+    assert "budget or pricing" in compile_disclosure_policy(state).budget_instruction

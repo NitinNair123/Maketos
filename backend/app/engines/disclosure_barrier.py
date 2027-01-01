@@ -157,6 +157,10 @@ def compile_disclosure_policy(
 
     # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price
     #    AND NEVER contradicts an already-stated claimed_budget mid-call!)
+    # Live 1 keeps a single instruction for the whole call. A fee-fit question
+    # must not simultaneously require revealing an anchor and withholding it.
+    live = state.provider_mode == "gemini_live_webrtc"
+    budget_question = "If asked for your own budget amount" if live else "If asked about budget or pricing"
     if truth.claimed_budget is not None:
         claimed = int(round(truth.claimed_budget))
         if psych.trust_score >= 70 and price.budget_disclosure_style != "negotiating_lowball":
@@ -167,7 +171,7 @@ def compile_disclosure_policy(
             )
         else:
             budget_inst = (
-                f"If asked about budget or pricing, stay consistent that you were looking around ₹{claimed:,} "
+                f"{budget_question}, stay consistent that you were looking around ₹{claimed:,} "
                 "and were not planning to stretch beyond that unless convinced."
             )
     elif price.budget_disclosure_style == "guarded" and psych.trust_score < 70:
@@ -178,23 +182,25 @@ def compile_disclosure_policy(
     elif price.budget_disclosure_style == "negotiating_lowball":
         lowball = int(round(price.expected_price * 0.85))
         budget_inst = (
-            f"If asked about budget or pricing, state firmly that you were looking around ₹{lowball:,} "
+            f"{budget_question}, state firmly that you were looking around ₹{lowball:,} "
             "and were not planning to stretch beyond that unless convinced."
         )
     elif price.budget_disclosure_style == "open" or psych.trust_score >= 70:
         comfort = int(round(price.comfortable_price))
-        budget_inst = f"If asked about budget, you can mention you ideally wanted to stay near ₹{comfort:,}."
+        opening = budget_question if live else "If asked about budget"
+        budget_inst = f"{opening}, you can mention you ideally wanted to stay near ₹{comfort:,}."
     else:
         exp = int(round(price.expected_price))
         budget_inst = f"You feel an offering in this category should reasonably cost around ₹{exp:,}."
 
     # 4. Sanitized Competitor Claim Instruction (Exposes bluff/claimed price, NEVER true_competitor_price)
     comp_name = _safe_prompt_text(truth.true_competitor_name or "", 80)
+    comparison = "Only if asked to compare alternatives" if live else "Only when price or alternatives come up"
     if truth.claimed_competitor_offer and comp_name:
         comp_amt = int(round(truth.claimed_competitor_offer))
         if truth.claimed_competitor_offer < price.product_selling_price:
             competitor_inst = (
-                f"Only when price or alternatives come up, you can mention that {comp_name} "
+                f"{comparison}, you can mention that {comp_name} "
                 f"has an option around ₹{comp_amt:,}, which is cheaper."
             )
         else:
