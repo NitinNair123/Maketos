@@ -35,7 +35,7 @@ from app.engines.conversation_engine import (
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.languages import get_language_spec
 from app.engines.offer_parser import SyncTurnSignals
-from app.engines.followup import agreement
+from app.engines.followup import agreement, needs_slot_check
 from app.engines.phone_memory import public_facts, recall
 from app.engines.buyer_rhythm import live_direction, resume_direction
 from app.engines.generator_engine import native_voice_name, select_pinned_voice
@@ -589,10 +589,13 @@ async def sync_live_webrtc_turn(
                     if world_state.psych.deal_outcome == "in_progress" and is_callback_offer(
                         latest_rep.transcript, world_state.psych.language_style
                     ):
-                        agreed = agreement(latest_rep.transcript, safe_reply, datetime.now(timezone.utc))
+                        now = datetime.now(timezone.utc)
+                        agreed = agreement(latest_rep.transcript, safe_reply, now)
                         if agreed:
                             meta["_callback"] = agreed
                             world_state.psych.deal_outcome = "deferred_followup"
+                        elif needs_slot_check(latest_rep.transcript, safe_reply, now):
+                            meta["_clarify_callback"] = True
                 if world_state.psych.deal_outcome == "in_progress":
                     world_state = apply_customer_disconnect_if_spoken(world_state, safe_reply, SyncTurnSignals())
             call_ended = world_state.psych.deal_outcome in (
@@ -657,7 +660,11 @@ def _result(turn, state, history, ended):
         "speaker": turn.speaker,
         "transcript": turn.transcript,
         "live_mood_indicator": state.psych.current_emotion.replace("_", " "),
-        "coach_whisper": compute_coach_whisper(state, turn.turn_index, history),
+        "coach_whisper": (
+            "Callback unclear. Repeat the day and time and ask if they’re free to talk then."
+            if not ended and (turn.state_snapshot_json or {}).get("_clarify_callback")
+            else compute_coach_whisper(state, turn.turn_index, history)
+        ),
         "doc_verification_status": detail.get("status") if detail else None,
         "doc_verification_detail": detail,
         "call_ended": ended,

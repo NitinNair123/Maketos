@@ -599,3 +599,34 @@ def test_live_provider_backoff_is_scoped_and_expires(monkeypatch):
     with pytest.raises(HTTPException) as bad:
         live_webrtc._respect_live_backoff("live", "bad value")
     assert bad.value.headers["Retry-After"] == "20"
+
+
+@pytest.mark.asyncio
+async def test_live_conflicting_callback_requests_clarification_before_booking(monkeypatch):
+    await init_db()
+    for key in ("gemini_api_key", "sarvam_api_key", "groq_api_key", "cloudflare_account_id"):
+        monkeypatch.setattr(settings, key, "")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login_as_admin(client)
+        product = (await client.get("/api/products")).json()[0]
+        start = await client.post("/api/sessions", json={
+            "product_id": product["id"], "language_style": "hinglish", "difficulty": "medium",
+            "provider_mode": "gemini_live_webrtc", "voice_strategy": "silent_dev",
+        })
+        sid = start.json()["session_id"]
+
+        async def say(speaker, text):
+            resp = await client.post(f"/api/sessions/{sid}/live-webrtc/sync-turn",
+                                     json={"speaker": speaker, "transcript": text})
+            assert resp.status_code == 200
+            return resp.json()
+
+        offer = "Okay, can I call you back tomorrow evening 5:00 baje?"
+        await say("trainee", offer)
+        unclear = await say("customer", "Haan, theek hai. Kal paanch baje mock analysis rehta hai.")
+        assert not unclear["call_ended"]
+        assert "Callback unclear" in unclear["coach_whisper"]
+        await say("trainee", "Toh kal shaam paanch baje call karoon?")
+        clear = await say("customer", "Haan, subidha rahegi, tab baat karte hain.")
+        assert clear["call_ended"] and clear["outcome"] == "deferred_followup"
+        await client.delete(f"/api/sessions/{sid}")

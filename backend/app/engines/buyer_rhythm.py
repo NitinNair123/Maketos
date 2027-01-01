@@ -103,12 +103,14 @@ def live_direction(psych, returning: bool) -> str:
         "Never ask again about a settled point. Keep your family, grade and priorities consistent. "
         "When asked to recall something, give just that exact detail or admit you missed it. "
         "On a fee question react to the value of what you actually heard, drawing on one earlier detail.",
-        "Decide availability silently BEFORE speaking. A callback is a phone appointment, not a purchase. "
-        "For one clear proposed slot, assume you are free unless an established conflict exists. "
-        "Confirm the exact slot in one short sentence and stop. With a conflict, decline and wait for a new offer.",
         "At real phone pace, finish in one breath, usually 3 to 9 words. Stop at the first complete thought. "
         "For payment pressure, give one reason for your answer, then wait. Drop preambles and recaps. "
         "After a correction or apology, continue from the point that mattered to you. Plain speech only.",
+        "A callback only schedules a conversation. For one proposed time, decide before speaking. "
+        "Assume you're free unless a conflict was already established. Never invent a class, test or errand. "
+        "Accept by saying the same day and hour plus permission to call, in one natural sentence. Then stop. "
+        "If occupied, decline directly without a leading yes. If the time is ambiguous, ask which time. "
+        "Leave all product concerns for the next call.",
     ))
 
 

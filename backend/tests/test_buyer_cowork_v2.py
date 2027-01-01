@@ -192,3 +192,24 @@ def test_polite_callback_imperative(verb):
 ])
 def test_callback_availability_requires_a_definite_answer(reply, accepted):
     assert bool(agreement("kal shaam 5 baje call karoon?", reply, NOW)) == accepted
+
+
+@pytest.mark.parametrize("reply,accepted", [
+    ("Haan, subidha rahegi, tab baat karte hain.", True),
+    ("Haan, suvidha rahegi. Tab baat kar lenge.", True),
+    ("हाँ, सुविधा रहेगी। तब बात करते हैं।", True),
+    ("Haan, kal paanch baje baat karenge.", True),
+    ("Haan, theek hai. Kal paanch baje mock analysis rehta hai.", False),
+    ("Haan, suvidha rahegi.", False),
+    ("Baat karenge.", False),
+    ("Haan, subidha rahegi, tab baat karte hain agar free hoon.", False),
+    ("Haan, kal chhe baje baat karenge.", False),
+    ("Haan, suvidha rahegi, tab baat karte hain?", False),
+    ("Haan, kal subah paanch baje baat karenge.", False),
+])
+def test_spoken_hinglish_callback_keeps_conditions_and_conflicts(reply, accepted):
+    offer = "Okay, can I call you back tomorrow evening 5:00 baje?"
+    result = agreement(offer, reply, NOW)
+    assert bool(result) is accepted
+    if accepted:
+        assert result["start"].endswith("T17:00:00+05:30")

@@ -120,10 +120,30 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     when = r"(?:तब|उसी समय|उस समय|उस वक्त|तभी|usi time|usi samay|us samay|uss? waqt|uss? time|tabhi|tab)"
     # A noun qualifies only an hour already checked by check_clock.
     slot_ref = r"TIME (?:का समय |का टाइम |ka time |ka samay |ka slot )?"
-    main = rf"(?:{slot_ref}|{when} )?(?:{yes}|{confirm})"
+    # A convenience statement alone can describe the product. Require the
+    # speaker to explicitly refer back to the call, even after "haan".
+    convenient = (
+        r"(?:su[bv]idha rahegi|suvidha hogi|convenient (?:hai|rahega)|सुविधा (?:रहेगी|होगी)) "
+        rf"{when} (?:baat (?:karte hain|kar lenge|karenge)|बात (?:करते हैं|कर लेंगे|करेंगे))"
+    )
+    anchored = rf"(?:{slot_ref}|{when} )(?:baat kar lenge|baat karenge|बात कर लेंगे|बात करेंगे)"
+    main = rf"(?:(?:{slot_ref}|{when} )?(?:{yes}|{confirm}|{convenient})|{anchored})"
     return bool(re.fullmatch(
         rf"(?:(?:हाँ जी|हां जी|haan ji|han ji|हाँ|हां|जी|ha{{1,4}}n|ji|yes) )?{main}"
         rf"(?: {main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
+    ))
+
+
+def needs_slot_check(offer: str, reply: str, now: datetime) -> bool:
+    """After an unconfirmed callback, guide the rep without creating a booking."""
+    try:
+        if parse_slot(offer, now) <= now:
+            return False
+    except ValueError:
+        return False
+    return bool(re.match(
+        r"^(?:ha{1,4}n(?:ji)?\b|yes\b|ok(?:ay)?\b|theek\b|thik\b|हाँ|हां|ठीक|जी)",
+        reply.strip(), re.I,
     ))
 
 
