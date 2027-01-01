@@ -165,6 +165,15 @@ def test_polite_callback_imperative(verb):
 
 @pytest.mark.parametrize("reply,accepted", [
     ("Haan, theek hai... paanch baje chalega.", True),
+    ("Haan, tab theek hai. Main free rahungi.", True),
+    ("हाँ, तब ठीक रहेगा।", True),
+    ("कल शाम पाँच बजे का समय ठीक रहेगा।", True),
+    ("Kal paanch baje ka slot theek hai.", True),
+    ("कल शाम सात बजे का समय ठीक रहेगा।", False),
+    ("कल शाम पाँच बजे का समय ठीक रहेगा?", False),
+    ("Haan, tab", False),
+    ("Haan, tab theek hai agar main free rahungi.", False),
+    ("Haan, tab nahi. Chhe baje theek hai.", False),
     ("ठीक है, कल शाम 5:00 बजे बात कर सकते हैं।", True),
     ("ठीक है, कल शाम 5:00 बजे बात कर सकते हैं?", False),
     ("कल शाम 5:00 बजे बात कर सकते हैं अगर समय मिला।", False),

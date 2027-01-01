@@ -91,7 +91,6 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
     normalized = re.sub(r"(?<!\w)(" + _HOUR + r")\s*(am|pm|बजे|baje)(?!\w)", check_clock, normalized)
     # Discourse markers that refer back to the exact offered time. Do not
     # discard other times, alternatives or requests to do something first.
-    normalized = re.sub(r"(?:उसी समय|उस समय|उस वक्त|तभी|usi time|usi samay|us samay|us waqt|tabhi)\s+(?=बात|baat|कॉल|call|कर)", "", normalized)
     normalized = re.sub(r"\s+(?:पर|pe|par)(?=\s+(?:call|phone|कॉल|फोन|कर|बात|baat))", " ", normalized)
     normalized = " ".join(normalized.split())
     if normalized.count("TIME") > 1:
@@ -116,10 +115,15 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
              r"|tab tak (?:main |hum )?(?:baaki |doosre |dusre )?(?:options|details|brochure|plans?) "
              r"(?:bhi )?(?:dekh|padh|check kar) (?:(?:leta|leti|lete) (?:hoon|hun|hain)|l(?:oo|u)ng[ai])")
     # "haan" by itself can be just a listening cue.
-    main = rf"(?:{yes}|{confirm})"
+    # "Then" can refer to the offered slot only inside an affirmative
+    # clause. Never discard a bare reference, condition or counteroffer.
+    when = r"(?:तब|उसी समय|उस समय|उस वक्त|तभी|usi time|usi samay|us samay|uss? waqt|uss? time|tabhi|tab)"
+    # A noun qualifies only an hour already checked by check_clock.
+    slot_ref = r"TIME (?:का समय |का टाइम |ka time |ka samay |ka slot )?"
+    main = rf"(?:{slot_ref}|{when} )?(?:{yes}|{confirm})"
     return bool(re.fullmatch(
-        rf"(?:(?:हाँ जी|हां जी|haan ji|han ji|हाँ|हां|जी|ha{{1,4}}n|ji|yes) )?(?:TIME )?{main}"
-        rf"(?: (?:TIME )?{main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
+        rf"(?:(?:हाँ जी|हां जी|haan ji|han ji|हाँ|हां|जी|ha{{1,4}}n|ji|yes) )?{main}"
+        rf"(?: {main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
     ))
 
 
