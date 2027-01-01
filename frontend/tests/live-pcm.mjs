@@ -108,3 +108,49 @@ test("quiet words can continue a thought but cannot take the floor on their own"
   feed(130);
   assert.deepEqual(events.filter(x=>/^(start|end)$/.test(x)),["start","end"]);
 });
+
+test("a fluent second clause can yield promptly after a language switch", () => {
+  const {feed, events} = session();
+  feed(1900, .08);
+  feed(260);
+  assert.ok(!events.includes("end"));
+  feed(1300, .09);
+  feed(40, .025);
+  feed(40, .005);
+  feed(120);
+  assert.equal(events.filter(x => x === "end").length, 1);
+});
+
+test("a bare time fragment after hesitation cannot use the quick release", () => {
+  const {feed, stream} = session();
+  feed(2000, .09);
+  feed(280);
+  feed(300, .03);
+  feed(40, .006);
+  feed(260);
+  assert.ok(stream.active);
+  feed(600, .08);
+  feed(400);
+  assert.equal(stream.active, false);
+});
+
+test("a short listening gap after an emphatic phrase does not swallow its ending", () => {
+  const {feed, events} = session();
+  feed(2500, .08);
+  feed(20, .02);
+  feed(80);
+  feed(240, .004);
+  feed(400);
+  assert.deepEqual(events.filter(x=>/^(start|end)$/.test(x)), ["start", "end"]);
+});
+
+test("an elevated room noise floor disables the fast path", () => {
+  const {feed, stream} = session();
+  feed(4000, .009);
+  feed(2900, .1);
+  feed(20, .025);
+  feed(140, .009);
+  assert.ok(stream.active);
+  feed(160, .009);
+  assert.equal(stream.active, false);
+});

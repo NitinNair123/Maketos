@@ -14,6 +14,10 @@ export class LiveEndpoint {
   private elapsed = 0;
   private voiced = 0;
   private lastBreak = 0;
+  private lastPause = 0;
+  private peak = 0;
+  private lastLevel = 0;
+  private fading = false;
   active = false;
 
   constructor(rate: number, start: () => void, append: (frame: Float32Array) => void, end: () => void) {
@@ -40,6 +44,7 @@ export class LiveEndpoint {
       if (this.onset < (playing ? 144 : 64)) return;
       this.active = true;
       this.voiced = this.elapsed = this.onset;
+      this.peak = this.lastLevel = rms;
       this.start();
       for (const f of this.lead) this.append(f);
       this.lead = [];
@@ -49,7 +54,15 @@ export class LiveEndpoint {
     this.append(frame);
     this.elapsed += ms;
     if (voice) {
-      if (this.quiet >= 250) this.lastBreak = this.elapsed;
+      // Track clause boundaries even when a 250 ms gap straddles two frames.
+      if (this.quiet >= 140) {
+        this.lastPause = this.quiet;
+        this.lastBreak = this.elapsed;
+        this.peak = 0;
+      }
+      this.peak = Math.max(rms, this.peak * Math.exp(-ms / 170));
+      this.fading = rms < this.peak * .52 && (rms < this.lastLevel || rms < this.peak * .16);
+      this.lastLevel = rms;
       this.voiced += ms;
     }
     this.quiet = voice ? 0 : this.quiet + ms;
@@ -57,10 +70,21 @@ export class LiveEndpoint {
     // continuing. Give them more room than a sustained, fluent question.
     const speechMs = this.elapsed - this.quiet;
     const halting = speechMs < 980 || this.voiced < speechMs * .48;
-    // Be conservative while a phrase is forming, especially after a gap.
-    // A fluent stretch can yield sooner without splitting a greeting or date.
-    const fluent = speechMs >= 2350 && speechMs - this.lastBreak >= 2000;
-    const patience = halting ? 485 : fluent ? 210 : 302;
+    // A fluent final clause can follow an English/Hindi switch or a restart.
+    // A long, hesitant break still protects a short correction or a clock.
+    const clause = speechMs - this.lastBreak;
+    const fluent = speechMs >= 2350 && clause >= 2050;
+    const resumed = this.lastPause < 340 && speechMs >= 3050 && clause >= 950 && this.voiced >= 2150;
+    // A brief, stressed last word can complete a longer thought after a
+    // measured pause. Do not rush soft, trailing fragments or long hesitations.
+    const accent = speechMs >= 2750 && this.lastPause < 300 && clause >= 430
+      && this.peak > Math.max(.045, this.floor * 10);
+    const clearTail = this.fading && this.floor < .006 && this.voiced >= .67 * speechMs;
+    const softEnding = speechMs >= 2350 && clause < 400 && this.lastPause < 200
+      && this.lastLevel < .012;
+    const patience = halting ? 485
+      : clearTail && (fluent || resumed || accent) ? 102
+      : fluent || resumed || softEnding ? 205 : 302;
     if (this.quiet >= patience || this.elapsed >= 45000) {
       this.reset();
       this.end();
@@ -70,6 +94,8 @@ export class LiveEndpoint {
   reset() {
     this.lead = [];
     this.active = false;
+    this.lastPause = this.peak = this.lastLevel = 0;
+    this.fading = false;
     this.onset = this.elapsed = this.quiet = this.voiced = this.lastBreak = 0;
   }
 }
