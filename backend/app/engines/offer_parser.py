@@ -64,9 +64,12 @@ _HALF_PRICE_RE = re.compile(
 _GST_AFTER_RE = re.compile(r"^\s*(?:\+|plus)\s*(\d{1,2}(?:\.\d+)?)\s*(?:%|percent)\s*(?:gst|tax)\b", re.I)
 
 _K_RE = re.compile(r"(?:₹|rs\.?|inr)?\s*(\d{1,4}(?:\.\d+)?)\s*k\b", re.I)
-_HAZAAR_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*(?:hazaar|hazar|thousand)\b", re.I)
+_HAZAAR_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*(?:hazaar|hazar|thousand|हज़?ार)\b", re.I)
 _LAKH_RE = re.compile(r"\b(\d{1,2}(?:\.\d+)?)\s*(?:lakh|lac|lakhs)\b", re.I)
-_RUPEE_PREFIX_RE = re.compile(r"(?:₹|rs\.?|inr|rupees?)\s*([\d,]{2,9}(?:\.\d+)?)", re.I)
+_RUPEE_PREFIX_RE = re.compile(r"(?:₹|rs\.?|inr|rupees?)\s*(\d[\d,]{0,7}\d(?:\.\d+)?)", re.I)
+_RUPEE_SUFFIX_RE = re.compile(
+    r"(?<![\w.,])(\d[\d,]{0,7}\d(?:\.\d+)?)\s*(?:rupees?|rs\.?|inr|रुपये|रुपए|रुपयों|रूपीस|रुपीस)(?!\w)", re.I,
+)
 _OFFER_CONTEXT_NUM_RE = re.compile(
     r"\b(?:for|at|final|only|just|price|offer|give\s+you|kar\s+denge|de\s+denge|padega|lagayenge)\s+"
     r"(?:₹|rs\.?\s*)?([\d,]{3,9})\b",
@@ -115,9 +118,38 @@ _WORD_NUMS: dict[str, float] = {
     "ninety": 90, "nabbe": 90,
     "dedh": 1.5, "dhai": 2.5,
 }
+# Match compound tens before their trailing digit ("twenty seven thousand"
+# must never be treated as seven thousand). Keep the same units for recall.
+for _ten in ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"):
+    for _one in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"):
+        for _sep in (" ", "-"):
+            _WORD_NUMS[_ten + _sep + _one] = _WORD_NUMS[_ten] + _WORD_NUMS[_one]
+
+_HINDI_NUMBERS = """
+शून्य एक दो तीन चार पाँच छह सात आठ नौ
+दस ग्यारह बारह तेरह चौदह पंद्रह सोलह सत्रह अठारह उन्नीस
+बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस
+तीस इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस
+चालीस इकतालीस बयालीस तैंतालीस चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास
+पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन सत्तावन अट्ठावन उनसठ
+साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर
+सत्तर इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी
+अस्सी इक्यासी बयासी तिरासी चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी
+नब्बे इक्यानवे बानवे तिरानवे चौरानवे पचानवे छियानवे सत्तानवे अट्ठानवे निन्यानवे
+""".split()
+_WORD_NUMS.update({word: n for n, word in enumerate(_HINDI_NUMBERS)})
+_WORD_NUMS.update({"पांच": 5, "सत्ताइस": 27, "sattais": 27, "pachees": 25})
+
+
+def hindi_thousands(amount: int) -> str:
+    if 1000 <= amount < 100000 and amount % 1000 == 0:
+        return _HINDI_NUMBERS[amount // 1000] + " हज़ार"
+    return ""
+
+
 _WORD_KEY_PATTERN = "|".join(sorted((re.escape(k) for k in _WORD_NUMS), key=len, reverse=True))
 _WORD_THOUSAND_RE = re.compile(
-    rf"\b({_WORD_KEY_PATTERN})\s+(?:thousand|hazaar|hazar)\b(?:\s+(?:five\s+hundred|paanch\s+sau))?",
+    rf"\b({_WORD_KEY_PATTERN})\s+(?:thousand|hazaar|hazar|हज़?ार)\b(?:\s+(?:five\s+hundred|paanch\s+sau))?",
     re.I,
 )
 _WORD_LAKH_RE = re.compile(rf"\b({_WORD_KEY_PATTERN})\s+(?:lakh|lac|lakhs)\b", re.I)
@@ -328,6 +360,36 @@ def _deduplicate_spans(raw_matches: list[tuple[int, int, float]]) -> list[tuple[
     return deduped
 
 
+def mentioned_amounts(text: str) -> list[tuple[int, int, float]]:
+    """Literal candidate amounts, before discounts, GST or private price logic."""
+    raw_matches: list[tuple[int, int, float]] = []
+    for m in _K_RE.finditer(text):
+        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 1000.0))
+    for m in _HAZAAR_RE.finditer(text):
+        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 1000.0))
+    for m in _LAKH_RE.finditer(text):
+        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 100_000.0))
+    for m in _RUPEE_SUFFIX_RE.finditer(text):
+        raw_matches.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
+    for m in _RUPEE_PREFIX_RE.finditer(text):
+        raw_matches.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
+    for m in _OFFER_CONTEXT_NUM_RE.finditer(text):
+        raw_matches.append((m.start(1), m.end(1), float(m.group(1).replace(",", ""))))
+    for m in _SUFFIX_OFFER_NUM_RE.finditer(text):
+        raw_matches.append((m.start(1), m.end(1), float(m.group(1).replace(",", ""))))
+    for m in _WORD_THOUSAND_RE.finditer(text):
+        base = _WORD_NUMS.get(m.group(1).lower())
+        if base is not None:
+            extra = 500.0 if ("five hundred" in m.group(0).lower() or "paanch sau" in m.group(0).lower()) else 0.0
+            raw_matches.append((m.start(), m.end(), base * 1000.0 + extra))
+    for m in _WORD_LAKH_RE.finditer(text):
+        base = _WORD_NUMS.get(m.group(1).lower())
+        if base is not None:
+            raw_matches.append((m.start(), m.end(), base * 100_000.0))
+
+    return _deduplicate_spans(raw_matches)
+
+
 def parse_sync_turn_signals(
     rep_transcript: str,
     product_selling_price: float,
@@ -358,30 +420,7 @@ def parse_sync_turn_signals(
         discount_offers.append(round(product_selling_price * 0.5, 2))
 
     # 2. Collect all currency/number mentions with exact spans (deduplicated)
-    raw_matches: list[tuple[int, int, float]] = []
-    for m in _K_RE.finditer(text):
-        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 1000.0))
-    for m in _HAZAAR_RE.finditer(text):
-        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 1000.0))
-    for m in _LAKH_RE.finditer(text):
-        raw_matches.append((m.start(), m.end(), float(m.group(1)) * 100_000.0))
-    for m in _RUPEE_PREFIX_RE.finditer(text):
-        raw_matches.append((m.start(), m.end(), float(m.group(1).replace(",", ""))))
-    for m in _OFFER_CONTEXT_NUM_RE.finditer(text):
-        raw_matches.append((m.start(1), m.end(1), float(m.group(1).replace(",", ""))))
-    for m in _SUFFIX_OFFER_NUM_RE.finditer(text):
-        raw_matches.append((m.start(1), m.end(1), float(m.group(1).replace(",", ""))))
-    for m in _WORD_THOUSAND_RE.finditer(text):
-        base = _WORD_NUMS.get(m.group(1).lower())
-        if base is not None:
-            extra = 500.0 if ("five hundred" in m.group(0).lower() or "paanch sau" in m.group(0).lower()) else 0.0
-            raw_matches.append((m.start(), m.end(), base * 1000.0 + extra))
-    for m in _WORD_LAKH_RE.finditer(text):
-        base = _WORD_NUMS.get(m.group(1).lower())
-        if base is not None:
-            raw_matches.append((m.start(), m.end(), base * 100_000.0))
-
-    for start, end, val in _deduplicate_spans(raw_matches):
+    for start, end, val in mentioned_amounts(text):
         classified = _classify_amount(text, start, end, val, product_selling_price, competitor_re)
         if classified is None:
             continue

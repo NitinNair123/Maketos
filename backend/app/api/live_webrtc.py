@@ -212,8 +212,9 @@ def _build_live_buyer_system_instruction(
               "Answer directly from your own needs. Give no commitment or new figure. "
               "If also asked to close or negotiate, the mandatory deal check takes priority."
         )
-        if relationship_memory:
-            base_prompt += recall(relationship_memory[-1].get("public_facts"), prior=True)
+        if relationship_memory and isinstance(relationship_memory[-1], dict):
+            base_prompt += recall(relationship_memory[-1].get("public_facts"), prior=True,
+                                  language=state.psych.language_style)
     else:
         trigger = _DEAL_GATE_TOOL_DECL["description"]
     live_voice_addendum = (
@@ -286,7 +287,7 @@ async def bootstrap_live_webrtc_session(
     if len(turns) > 1:
         system_instruction += resume_direction(_history(turns))
         if not is_duplex:
-            system_instruction += recall(public_facts(turns))
+            system_instruction += recall(public_facts(turns), language=world_state.psych.language_style)
     create_payload: dict[str, Any] = {
         "model": live_model,
         "store": False,

@@ -49,3 +49,22 @@ def test_receipt_is_different_from_an_open_question():
     assert "already answered: fees" in note
     assert "still open: refund" in note
     assert "Let me" not in note
+
+
+def test_real_speech_corrections_have_consistent_amounts_for_memory_and_pricing():
+    from app.engines.offer_parser import parse_sync_turn_signals
+
+    def quote(text):
+        return seller(text, parse_sync_turn_signals(text, 25000).offered_price)
+
+    for sentence in ("The annual fee is 27000 rupees.", "फ़ीस सत्ताईस हज़ार रुपये है।",
+                     "twenty seven thousand rupees", "fees 27 हजार रुपये", "fees 27000 रूपीस"):
+        assert quote(sentence).detected_price_offer == 27000
+    rows = [quote("Full year ki fees 25000 rupees hai. Ye aapke budget mein fit hota hai?"),
+            quote("Sorry, the correct annual fee is 27000 rupees.")]
+    note = recall(public_facts(rows), language="hinglish")
+    assert "annual fee ₹27,000" in note and "सत्ताईस हज़ार" in note
+    assert "25,000" not in note
+    assert "सत्ताईस" not in recall(public_facts(rows), language="english")
+    for t in ("Your budget 25000 rupees?", "27,000 rupees per month", "25,000 active students"):
+        assert quote(t).detected_price_offer is None

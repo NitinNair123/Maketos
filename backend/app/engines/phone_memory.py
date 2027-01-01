@@ -6,6 +6,7 @@ literally quoted by the seller can enter the instruction, never private state.
 import re
 
 from app.engines.buyer_dialogue import replay
+from app.engines.offer_parser import hindi_thousands, mentioned_amounts
 
 
 _CLASS = re.compile(r"\b(?:class(?:es)?|batch(?:es)?|sessions?)\b|क्लास|कक्षा|बैच")
@@ -43,10 +44,13 @@ def public_facts(rows, *, followup=False) -> dict:
                 # A parsed discount can be calculated from a private list price.
                 # Carry only explicit rupee amounts from this same utterance.
                 facts.pop("quote", None)
+                facts.pop("period", None)
                 if (0 < amount < 1_000_000_000 and amount == int(amount)
                         and not _NEGATED.search(part)
-                        and re.search(rf"(?<![\d.]){int(amount)}(?!\d|\.\d|\s*%)", part.replace(",", ""))):
+                        and any(value == amount for _, _, value in mentioned_amounts(part))):
                     facts["quote"] = int(amount)
+                    if re.search(r"\b(?:annual|yearly|full year|per year)\b|साल|वार्षिक", part):
+                        facts["period"] = "annual"
     if followup:
         exchange = replay(history, "")
         if exchange.promised:
@@ -58,7 +62,7 @@ def public_facts(rows, *, followup=False) -> dict:
     return facts
 
 
-def recall(facts, *, prior=False) -> str:
+def recall(facts, *, prior=False, language="") -> str:
     if not isinstance(facts, dict):
         return ""
     details = []
@@ -67,7 +71,10 @@ def recall(facts, *, prior=False) -> str:
         details.append(f"classes on {_DAYS[days]} only")
     price = facts.get("quote")
     if type(price) is int and 0 < price < 1_000_000_000:
-        details.append(f"latest quoted fee ₹{price:,}, not a commitment")
+        period = "annual " if facts.get("period") == "annual" else ""
+        spoken = hindi_thousands(price) if language in ("hindi", "hinglish") else ""
+        wording = f" (say {spoken})" if spoken else ""
+        details.append(f"latest quoted {period}fee ₹{price:,}{wording}. Use this instead of older quotes. No agreement implied")
     for key, cue in (("promised", "promised, receipt unconfirmed"), ("open", "still open"),
                      ("answered", "already answered")):
         topic = facts.get(key)
