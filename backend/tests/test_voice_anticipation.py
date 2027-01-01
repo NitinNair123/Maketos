@@ -176,3 +176,19 @@ def test_polite_confirmation_still_requires_exact_agreement():
     assert not agreement(offer, "Haan ji", now)
     assert not agreement(offer, "Haan ji, kal shaam 6 baje theek rahega.", now)
     assert not agreement(offer, "Haan ji, kal shaam 7 baje theek rahega agar main free hoon", now)
+
+
+def test_spoken_callback_accepts_polite_restatements_but_not_a_change_of_mind():
+    from datetime import datetime, timezone
+    from app.engines.followup import agreement
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    offer = "Okay, can I call you back tomorrow evening 5:00 baje?"
+    assert agreement(offer, "Haan, theek hai. Paanch baje call kariye.", now)
+    assert agreement(offer, "Haan, paanch baje theek hai. Main tab free rahungi.", now)
+    for reply in (
+        "Haan, theek hai. Chhe baje call kariye.",
+        "Haan, paanch baje theek hai. Main tab free nahi rahungi.",
+        "Paanch baje call kariye agar main free hoon.",
+        "शाम पाँच बजे ठीक रहेगा।पाँच बजे नहीं, छह बजे कीजिएगा।",
+    ):
+        assert not agreement(offer, reply, now)

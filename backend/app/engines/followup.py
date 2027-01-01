@@ -98,13 +98,13 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
         return False
     yes = r"(?:ठीक है|ठीक रहेगा|चलेगा|chalega|theek hai|thik hai|theek rahega|thik rahega|sahi hai|okay|ok|works for me|that works)"
     confirm = (r"(?:(?:आप|aap) )?(?:(?:फ़ोन|फोन|कॉल|call|phone) )?(?:कर (?:[लद]ीजि(?:ए|ये)(?:गा)?|लेना|देना)|"
-               r"kar (?:(?:li|di)ji(?:ye|e)(?:ga)?|lena|dena)|करना|karna|करि(?:ए|ये)(?:गा)?)|"
+               r"kar (?:(?:li|di)ji(?:ye|e)(?:ga)?|lena|dena)|करना|karna|kari(?:ye|e)(?:ga)?|करि(?:ए|ये)(?:गा)?)|"
                r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|बात कर सकते हैं|baat karte hain|baat kar sakte hain|"
                r"(?:please )?call (?:me|then)|speak then")
     # A statement about discussing the subject later, distinct from a
     # prerequisite ("first", "only if") or an unrelated follow-up request.
     availability = (
-        r"(?:tab |us waqt |us time |uss waqt )?(?:main |mai )(?:ghar (?:par |pe ))?"
+        r"(?:(?:tab |us waqt |us time |uss waqt )?(?:main |mai )|(?:main |mai )tab )(?:ghar (?:par |pe ))?"
         r"(?:free|available|khaali|khali) (?:rah(?:oo|u)?ng[ai]|hoon|hun)"
         r"|(?:तब |उस समय |उस वक्त )?मैं (?:घर पर )?(?:फ्री|खाली|उपलब्ध) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी|हूँ)"
     )

@@ -99,8 +99,9 @@ def live_direction(psych, returning: bool) -> str:
         "When given options, pick one or decline without a speech. Keep conditions that matter.",
         "Keep separate track of open questions, what was actually answered, and promises still due. "
         "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
-        "For a callback pick ONE time. If free, confirm only the exact proposed day and hour once. "
-        "If busy, decline and offer a single alternative. Never say both times. Stop and wait.",
+        "Decide availability silently BEFORE speaking. A callback is a phone appointment, not a purchase. "
+        "For one clear proposed slot, assume you are free unless an established conflict exists. "
+        "Confirm the exact slot in one short sentence and stop. With a conflict, decline and wait for a new offer.",
         "Real phone pace. Aim for 3 to 9 words. Keep one telling detail. Drop the preamble and any recap. "
         "After a correction or apology, continue from the point that mattered to you. Plain speech only.",
     ))

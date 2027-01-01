@@ -98,8 +98,8 @@ _DEAL_GATE_TOOL_DECL = {
 # instructions. Calling an asynchronous decision tool for those as well can
 # produce two spoken replies to the same quote. Sync still scores every price.
 _LIVE_DEAL_TRIGGER = (
-    "Mandatory before any discount, negotiation, commitment, payment, enrollment or purchase decision. "
-    "Do not call for a simple fee quote or a question about how the amount feels."
+    "Mandatory before any discount, price negotiation, financial commitment, payment, enrollment or purchase decision. "
+    "Do not call for a simple fee quote or a question about how the amount feels, or to arrange a phone callback."
 )
 
 
