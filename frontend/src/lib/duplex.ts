@@ -225,12 +225,16 @@ export class Duplex {
         this.shortReleased = false;
         this.h.duck(true);
       }
-      if (!this.held && !this.shortReleased && (this.version * ms >= 180 || (this.age >= 340 && voiced && this.version * ms >= 170))) {
+      // age includes the speech that opened the mic. version starts after
+      // onset, so counting only version made us wait for the same 110 ms twice.
+      // This hold is reversible. Only the recognized words can cancel a reply.
+      const voicedMs = this.onset + Math.max(0, this.version - 1) * ms;
+      if (!this.held && !this.shortReleased && voiced && voicedMs >= 170) {
         this.held = true;
         this.h.hold?.();
       }
       // Never leave a short acknowledgment holding the queue during a network stall.
-      if ((!this.held || this.version * ms < 215) && !this.shortReleased && this.quiet >= 520) {
+      if ((!this.held || voicedMs < 325) && !this.shortReleased && this.quiet >= 520) {
         this.held = false;
         this.shortReleased = true;
         this.h.duck(false);

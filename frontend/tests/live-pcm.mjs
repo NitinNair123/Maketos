@@ -94,3 +94,17 @@ test("a long fluent phrase can finish faster than fragmented speech", () => {
   b.feed(140);
   assert.equal(b.events.at(-1),"end");
 });
+
+test("quiet words can continue a thought but cannot take the floor on their own", () => {
+  const { feed, stream, events } = session();
+  feed(2500);
+  feed(300, .004);
+  assert.equal(stream.active, false);
+  feed(2600, .08);
+  feed(140);
+  feed(160, .004);
+  feed(140);
+  assert.equal(stream.active, true);
+  feed(130);
+  assert.deepEqual(events.filter(x=>/^(start|end)$/.test(x)),["start","end"]);
+});

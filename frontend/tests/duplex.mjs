@@ -260,3 +260,13 @@ test("late streamed acknowledgment does not consume the next phrase", async () =
   assert.equal(starts, 2);
   assert.deepEqual(events.filter(Array.isArray), [["Wait, how much?", true, false]]);
 });
+
+test("the backup counts the onset once and releases a short listening cue", async () => {
+  const { feed, events } = fixture(["haan"], { hold: () => events.push("hold") });
+  await feed(140, .1);
+  assert.deepEqual(events, ["duck"]);
+  await feed(40, .1);
+  assert.deepEqual(events, ["duck", "hold"]);
+  await feed(1800);
+  assert.deepEqual(events, ["duck", "hold", "restore"]);
+});

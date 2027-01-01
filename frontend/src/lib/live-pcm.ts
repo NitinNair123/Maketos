@@ -28,7 +28,9 @@ export class LiveEndpoint {
     let power = 0;
     for (const x of frame) power += x*x;
     const rms = Math.sqrt(power / frame.length);
-    const voice = rms >= Math.max(this.active ? .006 : .012, this.floor * (this.active ? 2 : 3.5));
+    // Follow quiet syllables once the onset is established. Keep the full
+    // onset threshold for room noise, breaths and accidental interruptions.
+    const voice = rms >= Math.max(this.active ? .0018 : .012, this.floor * (this.active ? 2 : 3.5));
 
     if (!this.active) {
       this.lead.push(frame);
