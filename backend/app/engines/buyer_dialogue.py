@@ -198,6 +198,12 @@ def decide(exchange: Exchange, text: str, signals: SyncTurnSignals, *,
         return Move("interrupt", "Cut straight to the one point that made you interrupt. Don't restart the conversation.")
     if _REPAIR.search(text):
         return Move("repair", "Use the correction going forward. If it materially changes the deal, check just that point. A minor correction needs no confrontation.")
+    # "You can speak to our teacher until nine" gives availability, even
+    # though its final words can also mean "can we talk?" on their own.
+    if (re.search(r"(?:तक|until|till)\s", text)
+            and re.search(r"(?:तक |से |के साथ )बात कर सकते|(?:talk|speak) (?:to|with) ", text)
+            and not re.search(r"[?？]", text)):
+        return Move("absorb", "They gave you the hours of a service. Say only whether those hours help.")
     if _PERMISSION.search(text):
         return Move("permission", "Answer the request for time only. Give or withhold the floor in a few words. No discovery question.")
     if _ACK.fullmatch(text) and topic:

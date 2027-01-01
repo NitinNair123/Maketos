@@ -181,3 +181,13 @@ def test_a_complete_personal_answer_keeps_its_natural_end():
     assert not yield_after_thought("We want the deal only if delivery is free.", "answer")
     assert not brief_task(Move("answer", ""), "क्या फीस आपके बजट में है?")
     assert "preference" in brief_task(Move("answer", ""), "पहले डेमो दें या सिलेबस भेजें?")
+
+
+def test_service_hours_do_not_request_the_floor():
+    from app.engines.buyer_dialogue import decide, Exchange
+    from app.engines.offer_parser import SyncTurnSignals
+    def move(text):
+        return decide(Exchange(), text, SyncTurnSignals(), busy=False, callback=False, buyer_cut_in=False, shared="").kind
+
+    assert move("हमारे teacher से आप रात 9 बजे तक बात कर सकते हैं।") == "absorb"
+    assert move("क्या अभी दो मिनट बात कर सकते हैं?") == "permission"

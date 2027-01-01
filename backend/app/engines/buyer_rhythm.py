@@ -51,7 +51,7 @@ def brief_task(move: Move, words: str) -> str:
             return "Choose one option or decline. Give only that preference in a few words."
         return "Answer only what they asked with one concrete detail. Leave the reason for a follow-up."
     if move.kind in {"absorb", "react", "evaluate", "listen"}:
-        return "React to one detail. Stop at the first natural pause. No recap or second topic."
+        return "Say in a few words what changes for you. End there. No recap, sales question or second topic."
     return ""
 
 
@@ -99,8 +99,10 @@ def live_direction(psych, returning: bool) -> str:
         "When given options, pick one or decline without a speech. Keep conditions that matter.",
         "Keep separate track of open questions, what was actually answered, and promises still due. "
         "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
-        "When accepting a callback, your entire answer is a brief yes with the agreed day and time. No explanation. "
-        "If unavailable, offer one different time. Never add a sales question after goodbye.",
+        "For a callback pick ONE time. If free, confirm only the exact proposed day and hour once. "
+        "If busy, decline and offer a single alternative. Never say both times. Stop and wait.",
+        "Real phone pace. Aim for 3 to 9 words. Keep one telling detail. Drop the preamble and any recap. "
+        "After a correction or apology, continue from the point that mattered to you. Plain speech only.",
     ))
 
 

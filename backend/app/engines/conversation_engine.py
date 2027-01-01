@@ -409,7 +409,7 @@ def sanitize_streamed_chunk(
 _PHONE_FOCUS = {
     "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
     "discovery": "One simple statement of what goes wrong in your day. 6 to 12 words. No biography or numbers unless asked. No question.",
-    "restriction": "How does this affect you? The restriction applies ONLY to the service named. Other services are unknown. Never invent conflicts. Different days do not clash.",
+    "restriction": "Give just the impact OR ask about the gap in under ten words. Skip the recap. Only this service is limited. Never invent conflicts.",
     "price": "React to the cost in a few words. No need to repeat the figure, explain your whole situation or compare prices.",
     "callback": "Respond just to the proposed day and time. Accept if available, or give a different time if needed. Stop at the time agreement. No invitation to keep talking.",
 }
@@ -513,10 +513,10 @@ def prepare_fast_speaking_turn(
     if narrow and not focus:
         focus = brief_task(move, rep_transcript)
     objections = sanitized.active_objections_to_press
-    if narrow and focus and not phone_focus:
+    if narrow and focus and phone_focus != "discovery":
         # Approval and bad-fit constraints are always shown. Withhold suggested
         # conversational tangents, not any binding instruction.
-        objections = [cue for cue in objections if not cue.startswith("Unverified worry,")]
+        objections = [cue for cue in objections if not cue.startswith("Unverified worry,") or "probe once more" in cue]
     if focus:
         template = "On this phone turn: " + focus + "\n" + template
     system_prompt = template.format(
@@ -563,7 +563,7 @@ def prepare_fast_speaking_turn(
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
     if focus:
-        system_prompt += "\n" + focus + " Keep it to a single short clause."
+        system_prompt += "\n" + focus + " Keep it to a single short clause. No extra question after an answer."
     if phone and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule", "permission"}:
         # Last instruction uses the desired register. No sample lines to echo.
         system_prompt += "\n" + phone_register(state.psych.language_style)
