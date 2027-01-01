@@ -56,6 +56,7 @@ from app.engines.rag_engine import (
     verify_vocal_claim_against_docs,
 )
 from app.engines.buyer_dialogue import shape_reply
+from app.engines.phone_memory import public_facts
 from app.engines.buyer_rhythm import yield_after_thought
 from app.engines.conversation_engine import (
     SentenceChunker,
@@ -1938,7 +1939,13 @@ async def start_followup_session(
             if agreed.get("agenda"):
                 summary_bits.append(f"requested {agreed['agenda']} on the callback")
 
+        spoken = (await db.execute(
+            select(SessionTurn.speaker, SessionTurn.transcript, SessionTurn.detected_price_offer)
+            .where(SessionTurn.session_id == parent_session.id)
+            .order_by(SessionTurn.turn_index)
+        )).all()
         new_entry = {
+            "public_facts": public_facts(spoken, followup=True),
             "call_number": prior_call_num,
             "session_id": parent_session.id,
             "days_since_call": body.days_elapsed,

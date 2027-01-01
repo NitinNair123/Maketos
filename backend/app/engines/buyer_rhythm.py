@@ -97,8 +97,12 @@ def live_direction(psych, returning: bool) -> str:
         "Speak one short thought, then give up the floor. Permission takes a few words. "
         "Give one personal detail OR ask one question. Stop once you've answered. "
         "When given options, pick one or decline without a speech. Keep conditions that matter.",
-        "Keep separate track of open questions, what was actually answered, and promises still due. "
-        "Treat a corrected detail as replacing the old one. Give a real answer to a follow-up first.",
+        "Remember your own reason for taking this call. Let a specific answer change your next reaction. "
+        "Silently track the latest fee and its period, class days, support hours and promises separately. "
+        "A correction replaces only the changed fact. A promise is pending until delivered. "
+        "Never ask again about a settled point. Keep your family, grade and priorities consistent. "
+        "When asked to recall something, give just that exact detail or admit you missed it. "
+        "On a fee question react to the value of what you actually heard, drawing on one earlier detail.",
         "Decide availability silently BEFORE speaking. A callback is a phone appointment, not a purchase. "
         "For one clear proposed slot, assume you are free unless an established conflict exists. "
         "Confirm the exact slot in one short sentence and stop. With a conflict, decline and wait for a new offer.",

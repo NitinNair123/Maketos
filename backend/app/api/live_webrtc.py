@@ -36,6 +36,7 @@ from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.languages import get_language_spec
 from app.engines.offer_parser import SyncTurnSignals
 from app.engines.followup import agreement
+from app.engines.phone_memory import public_facts, recall
 from app.engines.buyer_rhythm import live_direction, resume_direction
 from app.engines.generator_engine import native_voice_name, select_pinned_voice
 from app.providers_modes import describe_provider_mode
@@ -98,9 +99,26 @@ _DEAL_GATE_TOOL_DECL = {
 # instructions. Calling an asynchronous decision tool for those as well can
 # produce two spoken replies to the same quote. Sync still scores every price.
 _LIVE_DEAL_TRIGGER = (
-    "Mandatory before any discount, price negotiation, financial commitment, payment, enrollment or purchase decision. "
-    "Do not call for a simple fee quote or a question about how the amount feels, or to arrange a phone callback."
+    "Do not call for a simple fee quote, budget fit, price reaction, availability or a callback. "
+    "Mandatory before any discount, negotiation, payment, enrollment or purchase decision. "
+    "Use only for one of those actions."
 )
+
+
+def _live_decision_tool() -> dict:
+    # A constrained action prevents a vague "is that OK?" from looking like
+    # an order. The server still derives the actual permission independently.
+    return {
+        **_DEAL_GATE_TOOL_DECL, "description": _LIVE_DEAL_TRIGGER,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["discount", "negotiation", "payment", "enrollment", "purchase"]},
+                "rep_utterance": {"type": "string", "description": "Exact offer or request for this decision."},
+            },
+            "required": ["action", "rep_utterance"],
+        },
+    }
 
 
 class LiveBootstrapRequest(BaseModel):
@@ -190,10 +208,12 @@ def _build_live_buyer_system_instruction(
     if state.provider_mode == "gemini_live_webrtc":
         trigger = (
             _LIVE_DEAL_TRIGGER
-            + " For a plain budget-fit question, use your budget guidance to react once in a short sentence, "
-              "then wait. Give no commitment. If the same turn also proposes closing or a discount, "
-              "the mandatory deal check takes priority."
+            + " An amount followed by 'theek rahega?' or 'budget mein fit?' asks for your opinion. "
+              "Answer directly from your own needs. Give no commitment or new figure. "
+              "If also asked to close or negotiate, the mandatory deal check takes priority."
         )
+        if relationship_memory:
+            base_prompt += recall(relationship_memory[-1].get("public_facts"), prior=True)
     else:
         trigger = _DEAL_GATE_TOOL_DECL["description"]
     live_voice_addendum = (
@@ -265,11 +285,13 @@ async def bootstrap_live_webrtc_session(
 
     if len(turns) > 1:
         system_instruction += resume_direction(_history(turns))
+        if not is_duplex:
+            system_instruction += recall(public_facts(turns))
     create_payload: dict[str, Any] = {
         "model": live_model,
         "store": False,
         "system_instruction": system_instruction,
-        "tools": [_DEAL_GATE_TOOL_DECL if is_duplex else {**_DEAL_GATE_TOOL_DECL, "description": _LIVE_DEAL_TRIGGER}],
+        "tools": [_DEAL_GATE_TOOL_DECL if is_duplex else _live_decision_tool()],
         "generation_config": {
             "thinking_level": thinking_level,
             "speech_config": [{"voice": voice_name, "language": lang_code}],

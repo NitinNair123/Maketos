@@ -346,6 +346,13 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         sys_inst = create_json["system_instruction"]
         declaration = next(t for t in create_json["tools"] if t["name"] == "check_buyer_deal_state")
         assert declaration["description"] in sys_inst
+        schema = declaration["parameters"]
+        assert {"action", "rep_utterance"} == set(schema["required"])
+        assert set(schema["properties"]["action"]["enum"]) == {
+            "discount", "negotiation", "payment", "enrollment", "purchase",
+        }
+        assert "latest fee" in sys_inst
+        assert "budget mein fit" in sys_inst
         assert "Mandatory before any discount" in sys_inst
         assert "Do not call for a simple fee quote" in sys_inst
         assert "Give no commitment" in sys_inst
