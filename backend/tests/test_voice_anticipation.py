@@ -185,10 +185,26 @@ def test_spoken_callback_accepts_polite_restatements_but_not_a_change_of_mind():
     offer = "Okay, can I call you back tomorrow evening 5:00 baje?"
     assert agreement(offer, "Haan, theek hai. Paanch baje call kariye.", now)
     assert agreement(offer, "Haan, paanch baje theek hai. Main tab free rahungi.", now)
+    assert agreement(offer, "हाँ, उस समय बात कर सकते हैं।", now)
+    assert agreement(offer, "Haaan, paanch baje theek hai. Tab tak main details dekh lungi.", now)
     for reply in (
+        "हाँ, उस समय बात नहीं कर सकते हैं।",
+        "Haaan, paanch baje theek hai. Tab tak main details dekh lungi agar free hoon.",
         "Haan, theek hai. Chhe baje call kariye.",
         "Haan, paanch baje theek hai. Main tab free nahi rahungi.",
         "Paanch baje call kariye agar main free hoon.",
         "शाम पाँच बजे ठीक रहेगा।पाँच बजे नहीं, छह बजे कीजिएगा।",
     ):
         assert not agreement(offer, reply, now)
+
+
+@pytest.mark.parametrize("partial, ending, alternative", [
+    ("तैयारी के वक्त सबसे मुश्किल क्या", " लगता है आपको?", " है और क्यों?"),
+    ("Sorry, मैंने जल्दी की। पहले आपकी परेशानी", " सुनते हैं।", " खत्म करेंगे।"),
+    ("बताइए आप किस क्लास", " में हैं?", " में जाना चाहते हैं?"),
+])
+def test_early_question_drafts_need_the_exact_predicate(partial, ending, alternative):
+    draft = forecast(partial, final=False)
+    assert draft and draft == forecast(partial + ending, final=True)
+    assert draft != forecast(partial + alternative, final=True)
+    assert draft != forecast(partial, final=True)

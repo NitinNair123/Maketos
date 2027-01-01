@@ -102,7 +102,8 @@ def live_direction(psych, returning: bool) -> str:
         "Decide availability silently BEFORE speaking. A callback is a phone appointment, not a purchase. "
         "For one clear proposed slot, assume you are free unless an established conflict exists. "
         "Confirm the exact slot in one short sentence and stop. With a conflict, decline and wait for a new offer.",
-        "Real phone pace. Aim for 3 to 9 words. Keep one telling detail. Drop the preamble and any recap. "
+        "At real phone pace, finish in one breath, usually 3 to 9 words. Stop at the first complete thought. "
+        "For payment pressure, give one reason for your answer, then wait. Drop preambles and recaps. "
         "After a correction or apology, continue from the point that mattered to you. Plain speech only.",
     ))
 
