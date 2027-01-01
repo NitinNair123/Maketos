@@ -195,6 +195,14 @@ def test_callback_availability_requires_a_definite_answer(reply, accepted):
 
 
 @pytest.mark.parametrize("reply,accepted", [
+    ("Haan, kal shaam paanch baje call kar sakte hain.", True),
+    ("Haan ji, aap kal shaam paanch baje call kar sakte hain.", True),
+    ("Haan, kal shaam paanch baje call kijiye.", True),
+    ("हाँ, कल शाम पाँच बजे कॉल कर सकते हैं।", True),
+    ("Haan, kal shaam paanch baje call kar sakte hain?", False),
+    ("Haan, kal shaam chhe baje call kar sakte hain.", False),
+    ("Kal shaam paanch baje call kar sakte hain agar free raha.", False),
+    ("Kal shaam paanch baje payment kar sakte hain.", False),
     ("Haan, subidha rahegi, tab baat karte hain.", True),
     ("Haan, suvidha rahegi. Tab baat kar lenge.", True),
     ("हाँ, सुविधा रहेगी। तब बात करते हैं।", True),

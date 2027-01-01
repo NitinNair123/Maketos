@@ -100,6 +100,13 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
                r"kar (?:(?:li|di)ji(?:ye|e)(?:ga)?|lena|dena)|करना|karna|kari(?:ye|e)(?:ga)?|करि(?:ए|ये)(?:गा)?)|"
                r"उस समय मैं (?:फ्री|खाली) (?:रहूँगा|रहूंगा|रहूँगी|रहूंगी)|बात करते हैं|बात कर सकते हैं|baat karte hain|baat kar sakte hain|"
                r"(?:please )?call (?:me|then)|speak then")
+    # Permission is often spoken as a modal ("aap call kar sakte hain").
+    # Require a phone verb, so permission to do something else cannot book a call.
+    permission = (
+        r"(?:(?:aap|आप) )?(?:call|phone|फ़?ोन|कॉल) "
+        r"(?:kar sak(?:te|ti) (?:hain|hai|ho|hen)|kar (?:lein|len)|ki+ji(?:e|ye)(?:ga)?|"
+        r"कर सकत[ेी] (?:हैं|है|हो)|कीजि(?:ए|ये)(?:गा)?|कर लें)"
+    )
     # A statement about discussing the subject later, distinct from a
     # prerequisite ("first", "only if") or an unrelated follow-up request.
     availability = (
@@ -127,7 +134,8 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
         rf"{when} (?:baat (?:karte hain|kar lenge|karenge)|बात (?:करते हैं|कर लेंगे|करेंगे))"
     )
     anchored = rf"(?:{slot_ref}|{when} )(?:baat kar lenge|baat karenge|बात कर लेंगे|बात करेंगे)"
-    main = rf"(?:(?:{slot_ref}|{when} )?(?:{yes}|{confirm}|{convenient})|{anchored})"
+    permission_at = rf"(?:(?:aap|आप) )?{slot_ref}(?:{permission}|{confirm})"
+    main = rf"(?:(?:{slot_ref}|{when} )?(?:{yes}|{confirm}|{convenient}|{permission})|{anchored}|{permission_at})"
     return bool(re.fullmatch(
         rf"(?:(?:हाँ जी|हां जी|haan ji|han ji|हाँ|हां|जी|ha{{1,4}}n|ji|yes) )?{main}"
         rf"(?: {main}){{0,2}}(?: (?:{later}|{availability}))?(?: (?:thanks|thank you|bye|धन्यवाद|बाय))*", normalized
