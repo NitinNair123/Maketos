@@ -133,7 +133,11 @@ def turn_direction(psych, exchange: Exchange, move: Move) -> str:
 def resume_direction(history: list[dict]) -> str:
     """Restore unresolved subjects even when the raw turns have left the context window."""
     exchange = replay(history, "")
-    lines = ["Continue the same call. Skip greetings and pick up where you left off."]
+    lines = [
+        "Continue the same call. Skip greetings and pick up where you left off.",
+        "If asked what the caller said, give just the requested fact or admit you missed it, then stop. "
+        "Hold unanswered concerns for a relevant turn. Never append the same objection to each answer.",
+    ]
     if exchange.reaction in _REACTIONS:
         lines.append(_REACTIONS[exchange.reaction])
     if exchange.introduced:

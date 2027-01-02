@@ -75,6 +75,8 @@ def test_native_resume_remembers_concerns_outside_recent_window():
     note = resume_direction(history)
     assert "Already discussed: fees" in note and "not received: evidence" in note
     assert "irrelevant" not in note and "24000" not in note
+    assert "just the requested fact" in note
+    assert "Hold unanswered concerns" in note
 
 
 def test_permission_does_not_launch_a_second_interview_or_lose_a_time_limit():
