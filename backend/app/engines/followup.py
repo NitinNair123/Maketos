@@ -10,6 +10,21 @@ _DURATION = re.compile(r"\b(\d+)[ -]*(?:minutes?|mins?|m)\b", re.I)
 _DAY = re.compile(r"\b(today|tomorrow|\d{4}-\d{2}-\d{2})\b", re.I)
 
 
+# A buyer may repeat tomorrow as "kal ravivaar". Only accept the weekday
+# as a restatement of an already proposed date, never as a new date.
+_WEEKDAYS = {
+    name: index for index, variants in enumerate((
+        "monday सोमवार somvar somvaar", "tuesday मंगलवार mangalvar mangalvaar",
+        "wednesday बुधवार budhvar budhvaar", "thursday गुरुवार बृहस्पतिवार guruvar guruvaar",
+        "friday शुक्रवार shukravar shukravaar", "saturday शनिवार shanivar shanivaar",
+        "sunday रविवार ravivar ravivaar",
+    )) for name in variants.split()
+}
+_TOMORROW_WEEKDAY = re.compile(
+    r"\btomorrow[\s,]+(" + "|".join(_WEEKDAYS) + r")(?=[\s,।.!?]|$)"
+)
+
+
 _HOURS = {
     word: str(hour)
     for hour, names in enumerate((
@@ -74,6 +89,11 @@ def _spoken_confirmation(answer: str, slot: datetime, offered: str) -> bool:
         return False
     if normalized.count("tomorrow") > 1 or ("tomorrow" in normalized and "tomorrow" not in _normal_time(offered)):
         return False
+    weekday = _TOMORROW_WEEKDAY.search(normalized)
+    if weekday:
+        if _WEEKDAYS[weekday[1]] != slot.weekday():
+            return False
+        normalized = normalized[:weekday.start()] + "tomorrow" + normalized[weekday.end():]
     normalized = _strip_discussion(normalized)
     normalized = re.sub(r"[,!।.…\s]+", " ", normalized).strip()
     normalized = re.sub(r"\btomorrow\b\s*", "", normalized)
@@ -149,6 +169,8 @@ def needs_slot_check(offer: str, reply: str, now: datetime) -> bool:
             return False
     except ValueError:
         return False
+    if _TOMORROW_WEEKDAY.search(_normal_time(reply)):
+        return True
     return bool(re.match(
         r"^(?:ha{1,4}n(?:ji)?\b|yes\b|ok(?:ay)?\b|theek\b|thik\b|हाँ|हां|ठीक|जी)",
         reply.strip(), re.I,
@@ -173,6 +195,9 @@ def parse_slot(text: str, anchor: datetime) -> datetime:
         date += timedelta(days=1)
     elif day != "today":
         date = datetime.strptime(day, "%Y-%m-%d").date()
+    weekday = _TOMORROW_WEEKDAY.search(text)
+    if weekday and _WEEKDAYS[weekday[1]] != date.weekday():
+        raise ValueError("The weekday and date disagree.")
     hour, minute, period = clocks[0].groups()
     h = int(hour)
     if period and 1 <= h <= 12:

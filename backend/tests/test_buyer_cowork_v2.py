@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app.engines.cowork_vault import match_vault_docs, command_kind
-from app.engines.followup import parse_slot, agreement
+from app.engines.followup import parse_slot, agreement, needs_slot_check
 from app.engines.situational_context import recent_buyer_situation
 
 
@@ -221,3 +221,32 @@ def test_spoken_hinglish_callback_keeps_conditions_and_conflicts(reply, accepted
     assert bool(result) is accepted
     if accepted:
         assert result["start"].endswith("T17:00:00+05:30")
+
+
+@pytest.mark.parametrize("reply,ok", [
+    ("कल रविवार शाम को पाँच बजे कर लीजिये।", True),
+    ("हाँ, कल रविवार, शाम पाँच बजे कॉल कर सकते हैं।", True),
+    ("Kal Sunday shaam paanch baje call kar lijiye.", True),
+    ("Kal ravivaar shaam 5 baje theek hai.", True),
+    ("कल सोमवार शाम पाँच बजे कर लीजिये।", False),
+    ("कल रविवार शाम छह बजे कर लीजिये।", False),
+    ("कल रविवार सुबह पाँच बजे कर लीजिये।", False),
+    ("कल रविवार शाम पाँच बजे कर लीजिये अगर मैं फ्री हूँ।", False),
+    ("कल रविवार शाम को पाँच बजे कर लीजिये?", False),
+    ("कल रविवार सोमवार शाम को पाँच बजे कर लीजिये।", False),
+    ("रविवार शाम पाँच बजे कर लीजिये।", False),
+])
+def test_weekday_restatement_only_matches_the_offered_ist_day_and_hour(reply, ok):
+    # Friday UTC, already Saturday in India. Tomorrow in India is Sunday.
+    now = datetime(2027, 1, 1, 20, tzinfo=timezone.utc)
+    offer = "अच्छा, तो क्या मैं आपको कल शाम 5:00 बजे फिर फ़ोन करूं?"
+    saved = agreement(offer, reply, now)
+    assert bool(saved) is ok
+    if ok:
+        assert saved["start"] == "2027-01-03T17:00:00+05:30"
+
+
+def test_contradictory_weekday_needs_clarification_instead_of_booking():
+    now = datetime(2027, 1, 2, 8, tzinfo=timezone.utc)
+    assert needs_slot_check("kal shaam 5 baje call karoon?", "कल सोमवार शाम पांच बजे कर लीजिये।", now)
+    assert not agreement("कल सोमवार शाम पाँच बजे फ़ोन करूं?", "हाँ", now)
