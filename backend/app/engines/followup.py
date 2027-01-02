@@ -49,6 +49,9 @@ def _normal_time(text: str) -> str:
     text = text.casefold().replace("’", "'").translate(str.maketrans("०१२३४५६७८९", "0123456789"))
     text = re.sub(r"(?<!\w)(?:कल|kal|tomorrow)(?!\w)", "tomorrow", text)
     text = text.replace("टुमॉरो", "tomorrow").replace("इवनिंग", "evening")
+    # Romanized transcripts can drop the vowel in "baje". Normalize only
+    # after an hour so the usual slot, period and consent checks still apply.
+    text = re.sub(r"(?<!\w)(" + _HOUR + r")\s*(?:bje|bjey|bajey|bajay)(?!\w)", r"\1 baje", text)
 
     def repl(m):
         part, value = m.groups()

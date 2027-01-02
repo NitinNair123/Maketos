@@ -250,3 +250,20 @@ def test_contradictory_weekday_needs_clarification_instead_of_booking():
     now = datetime(2027, 1, 2, 8, tzinfo=timezone.utc)
     assert needs_slot_check("kal shaam 5 baje call karoon?", "कल सोमवार शाम पांच बजे कर लीजिये।", now)
     assert not agreement("कल सोमवार शाम पाँच बजे फ़ोन करूं?", "हाँ", now)
+
+
+@pytest.mark.parametrize("reply,ok", [
+    ("Haan, paanch bje call kar lijiye.", True),
+    ("Kal shaam 5bje call kijiye.", True),
+    ("Haan, 5 bajey theek hai.", True),
+    ("Haan, 6 bje call kar lijiye.", False),
+    ("Haan, 5 bje ya 6 bje call kar lijiye.", False),
+    ("Haan, subah paanch bje call kar lijiye.", False),
+    ("Paanch bje call kar sakte hain?", False),
+    ("Haan, paanch bje call kar lijiye agar time mila.", False),
+    ("Haan, paanch bje mock analysis rehta hai.", False),
+])
+def test_transcribed_hour_suffix_still_requires_matching_appointment(reply, ok):
+    offer = "Okay, can I call you back tomorrow evening 5:00 baje?"
+    assert bool(agreement(offer, reply, NOW)) is ok
+    assert not agreement("Kal 5 bje call karoon?", reply, NOW)
