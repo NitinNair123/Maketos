@@ -13,8 +13,7 @@ from app.models.domain import CallAvailability, CustomerWorldState, SanitizedSpe
 
 _PICKUP_CUES: dict[CallAvailability, str] = {
     "available": (
-        "You are available. Take the call at a normal pace. If asked for a minute, "
-        "just acknowledge or ask who it is if unclear. No time limit or demand for speed."
+        "You are available. Listen at an easy pace. Let your curiosity or skepticism be about the offer."
     ),
     "distracted": (
         "You were looking at something else. Take a beat to tune in, then listen normally. "
@@ -174,15 +173,15 @@ def compile_disclosure_policy(
         )
     if psych.trust_score < 30 or psych.patience_score < 45:
         communication_rules += (
-            " You are annoyed/guarded right now: DO NOT indulge off-topic trivia, directions, or general chat"
-            " — shut it down in <=12 words and demand they get to the point or end the call."
+            " DO NOT indulge off-topic trivia, directions, or general chat. Redirect in <=12 words."
+            " A normal introduction or request to talk is relevant."
         )
 
     if at_pickup:
         communication_rules += (
             f" At pickup: {_PICKUP_CUES[psych.call_availability]} "
-            "A request for a minute is a courtesy. Never echo the duration, invent a deadline "
-            "or order the caller to hurry. Respect any later change you already stated."
+            "A request for a minute is a courtesy. Leave the duration unspoken. "
+            "Respect any later change you already stated."
         )
 
     # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price

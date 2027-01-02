@@ -86,6 +86,41 @@ def _rhythm(psych, *, live: bool = False) -> str:
     return style
 
 
+def permission_direction(psych) -> str:
+    """Scope the opening courtesy to talking now, leaving bookings and price untouched."""
+    # A positive, single action in the speaking language, without a line to imitate.
+    limited = psych.call_availability == "limited"
+    if psych.language_style == "hindi":
+        if limited:
+            return (
+                "शुरुआत में अगर बात करने का समय माँगें, तो सहज ढंग से बस मुद्दा पूछें। "
+                "वजह या समय गिनाने की ज़रूरत नहीं। बात काम की लगे तो सुनें।"
+            )
+        return (
+            "शुरुआत में अगर पूछें कि अभी बात हो सकती है, तो आपके पास आराम से समय है। "
+            "एक छोटा सा जवाब देकर वहीं रुकें। कोई शर्त या हिदायत न जोड़ें।"
+        )
+    if psych.language_style == "hinglish":
+        if limited:
+            return (
+                "Opening mein waqt maangein toh bas main baat poochho, normal tone mein. "
+                "Reason ya minutes ginane ki zaroorat nahi. Kaam ki baat ho toh suno."
+            )
+        return (
+            "Opening mein poochhein ki abhi baat kar sakte hain toh aapke paas aaraam se time hai. "
+            "Ek chhota sa jawaab dekar ruk jao. Koi shart ya instruction mat jodo."
+        )
+    if limited:
+        return (
+            "If asked for a minute at the start, simply ask what it's about. "
+            "Leave the clock out of it. Listen if it's relevant."
+        )
+    return (
+        "If asked whether now works at the start, you're free to listen. "
+        "Acknowledge in one short phrase and stop there, without conditions."
+    )
+
+
 def live_direction(psych, returning: bool) -> str:
     return "\n".join((
         "", lead_direction(psych, returning), _rhythm(psych, live=True), phone_register(psych.language_style),
@@ -102,6 +137,7 @@ def live_direction(psych, returning: bool) -> str:
         "Accept by saying the same day and hour plus permission to call, in one natural sentence. Then stop. "
         "If occupied, decline directly without a leading yes. If the time is ambiguous, ask which time. "
         "Leave all product concerns for the next call.",
+        permission_direction(psych),
     ))
 
 

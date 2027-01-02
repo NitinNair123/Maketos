@@ -5,7 +5,9 @@ import re
 from dataclasses import dataclass, field
 from app.config import settings
 from app.engines.buyer_dialogue import decide, replay, shape_reply
-from app.engines.buyer_rhythm import brief_task, lead_direction, phone_register, repeats_restriction, turn_direction
+from app.engines.buyer_rhythm import (
+    brief_task, lead_direction, permission_direction, phone_register, repeats_restriction, turn_direction,
+)
 from app.engines.callback_languages import has_native_callback_offer, trim_native_callback_question
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.llm_client import llm_router
@@ -407,7 +409,7 @@ def sanitize_streamed_chunk(
 # drafts. Giving a model every possible quote and concern on a small phone
 # turn encourages a sales monologue, even when told to keep it brief.
 _PHONE_FOCUS = {
-    "permission": "Only decide if you can talk now. 2 to 7 words. Don't ask for identification or discuss the product.",
+    "permission": "Respond to the request for a moment in 2 to 7 words. Save discovery for later.",
     "discovery": "One simple statement of what goes wrong in your day. 6 to 12 words. No biography or numbers unless asked. No question.",
     "restriction": "Give just the impact OR ask about the gap in under ten words. Skip the recap. Only this service is limited. Never invent conflicts.",
     "price": "React to the cost in a few words. No need to repeat the figure, explain your whole situation or compare prices.",
@@ -479,13 +481,14 @@ def prepare_fast_speaking_turn(
             sync_signals.reply_scope = "permission"
         elif context.situation and move.kind in ("answer", "absorb", "pushback"):
             sync_signals.reply_scope = "short_answer" if move.kind == "answer" else move.kind
+    at_pickup = not context.situation and (
+        not prior_user_msgs or (len(prior_user_msgs) == 1 and move.kind == "permission")
+    )
     sanitized = compile_disclosure_policy(
         state,
         caller_utterance=rep_transcript,
         # Let what the buyer actually said take over after the opening.
-        at_pickup=not context.situation and (
-            not prior_user_msgs or (len(prior_user_msgs) == 1 and move.kind == "permission")
-        ),
+        at_pickup=at_pickup,
         current_rep_offer=sync_signals.offered_price,
         relationship_memory=relationship_memory,
         interrupted_this_turn=interrupted_customer,
@@ -564,7 +567,9 @@ def prepare_fast_speaking_turn(
             )
     elif state.psych.deal_outcome == "purchased":
         system_prompt += "\nConfirm the decision once and settle one practical next step."
-    if focus:
+    if at_pickup and move.kind == "permission" and state.psych.deal_outcome == "in_progress":
+        system_prompt += "\n" + permission_direction(state.psych)
+    elif focus:
         system_prompt += "\n" + focus + " Keep it to a single short clause. No extra question after an answer."
     if phone and state.psych.deal_outcome == "in_progress" and move.kind not in {"exit", "schedule", "permission"}:
         # Last instruction uses the desired register. No sample lines to echo.

@@ -79,6 +79,29 @@ def test_time_pressure_is_shared_across_reconnect_and_fallback(availability, sig
         assert "time-pressed" not in prompt
 
 
+@pytest.mark.parametrize("lang,question,free,limited", [
+    ("hindi", "क्या अभी दो मिनट बात कर सकते हैं?", "वहीं रुकें", "मुद्दा पूछें"),
+    ("hinglish", "Abhi 2 minute free hain aap?", "ruk jao", "main baat poochho"),
+    ("english", "Do you have a minute?", "without conditions", "what it's about"),
+])
+@pytest.mark.parametrize("availability", ["available", "distracted", "limited"])
+def test_opening_courtesy_gets_one_local_direction_on_both_routes(lang, question, free, limited, availability):
+    state = _build_state()
+    state.psych.language_style = lang
+    state.psych.call_availability = availability
+    expected, opposite = (limited, free) if availability == "limited" else (free, limited)
+    state.provider_mode = "gemini_live_webrtc"
+    live = _build_live_buyer_system_instruction(state, [], "Hello?")
+    state.provider_mode = "gemini_sarvam_voice"
+    _, signals, backup, _ = prepare_fast_speaking_turn(state, [], question, phone_focus="permission")
+    assert signals.buyer_move == "permission"
+    for prompt in (live, backup):
+        assert expected in prompt.splitlines()[-1] and opposite not in prompt
+    # A later scheduling question needs the requested day and time, not an opening acknowledgment.
+    _, _, booking, _ = prepare_fast_speaking_turn(state, [], "Can I call you tomorrow at 5 pm?")
+    assert expected not in booking
+
+
 def test_legacy_busy_mood_and_now_occupied_use_different_evidence():
     state = _build_state("warm_inbound", "busy_impatient_pro")
     old = state.model_dump()
