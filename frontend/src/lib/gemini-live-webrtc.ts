@@ -293,6 +293,9 @@ export class GeminiLiveWebRTCClient {
         name,
         arguments: args,
       });
+      if (conn === this.connection && name === "check_buyer_deal_state") {
+        this.reply.decision(callId, res.result);
+      }
       await conn.send({
         event_type: "function_result",
         call_id: callId,
