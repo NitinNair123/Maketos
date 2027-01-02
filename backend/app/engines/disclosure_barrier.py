@@ -175,10 +175,16 @@ def compile_disclosure_policy(
                 "and were not planning to stretch beyond that unless convinced."
             )
     elif price.budget_disclosure_style == "guarded" and psych.trust_score < 70:
-        budget_inst = (
-            "Do NOT reveal any budget number. If asked your budget, deflect naturally: "
-            "say it depends on whether their offering is actually worth it."
-        )
+        if live:
+            budget_inst = (
+                "Do NOT reveal any personal budget number. Only if asked for your own spending limit, "
+                "say what would make it worth paying for."
+            )
+        else:
+            budget_inst = (
+                "Do NOT reveal any budget number. If asked your budget, deflect naturally: "
+                "say it depends on whether their offering is actually worth it."
+            )
     elif price.budget_disclosure_style == "negotiating_lowball":
         lowball = int(round(price.expected_price * 0.85))
         budget_inst = (
@@ -204,8 +210,10 @@ def compile_disclosure_policy(
                 f"has an option around ₹{comp_amt:,}, which is cheaper."
             )
         else:
+            if not live:
+                comparison = "Only when comparing options or quality"
             competitor_inst = (
-                f"Only when comparing options or quality, you can mention that {comp_name} "
+                f"{comparison}, you can mention that {comp_name} "
                 f"charges around ₹{comp_amt:,} — more expensive, yes, but they have a well-known brand, so you're skeptical "
                 f"whether this ₹{list_price_int:,} option is actually as reliable."
             )
@@ -217,11 +225,14 @@ def compile_disclosure_policy(
     # The first cold exchange has no basis for a personal price anchor.
     # Preserve any commitment already made, including on follow-up calls.
     if is_cold_call_opening and truth.claimed_budget is None:
-        budget_inst = (
-            "Do NOT reveal any budget number or estimate a price on this unsolicited opening. "
-            "If asked what you can spend, first ask what is included or why it is relevant. "
-            "If the caller already explained the offer, respond to that detail instead."
-        )
+        budget_inst = "Do NOT reveal any budget number or estimate a price on this unsolicited opening. "
+        if live:
+            budget_inst += "You can judge a quoted fee using what the caller has explained."
+        else:
+            budget_inst += (
+                "If asked what you can spend, first ask what is included or why it is relevant. "
+                "If the caller already explained the offer, respond to that detail instead."
+            )
         competitor_inst = "Do not volunteer competitor names or figures before understanding the offer."
 
     # 5. Active Objections & Authority Context

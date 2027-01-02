@@ -206,14 +206,16 @@ def _build_live_buyer_system_instruction(
         closing_permission=sanitized.closing_permission,
     )
     if state.provider_mode == "gemini_live_webrtc":
-        trigger = (
-            _LIVE_DEAL_TRIGGER
-            + " A fee alone, 'theek rahega?' or 'budget mein fit?' asks how it feels. "
-              "Give one immediate value judgment in your own words. If a constraint is already clear, "
-              "say what the fee is worth given that constraint. No recap, arithmetic or budget preamble. "
-              "Give no commitment or new figure. A request to recall the fee gets just the last corrected quote. "
-              "If also asked to close or negotiate, the mandatory deal check takes priority."
+        # Keep ordinary fee reactions out of the tool instructions. In
+        # particular "budget mein fit" asks for an opinion on a known quote,
+        # not a request to disclose a spending limit or negotiate a purchase.
+        base_prompt += (
+            "\nWhen a fee is quoted, 'budget mein fit?' or 'theek rahega?' needs one immediate value judgment. "
+            "Start with the part that matters to you. Say how it affects the value in one short clause. "
+            "Skip budget disclaimers. Give no commitment or new figure. "
+            "For fee recall, give the last corrected quote or admit you missed it.\n"
         )
+        trigger = _LIVE_DEAL_TRIGGER + " For a mixed request the mandatory deal check takes priority."
         if relationship_memory and isinstance(relationship_memory[-1], dict):
             base_prompt += recall(relationship_memory[-1].get("public_facts"), prior=True,
                                   language=state.psych.language_style)

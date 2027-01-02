@@ -76,7 +76,12 @@ def test_live_price_reaction_preserves_disclosures_for_direct_questions_only():
         assert "own budget amount" in compile_disclosure_policy(state).budget_instruction
 
     state.price.budget_disclosure_style = "guarded"
-    assert "Do NOT reveal" in compile_disclosure_policy(state).budget_instruction
+    state.truth.claimed_competitor_offer = 30000.0
+    guarded = compile_disclosure_policy(state)
+    assert "Do NOT reveal" in guarded.budget_instruction
+    assert "own spending limit" in guarded.budget_instruction
+    assert "deflect naturally" not in guarded.budget_instruction
+    assert "asked to compare" in guarded.competitor_claim_instruction
     state.price.budget_disclosure_style = "negotiating_lowball"
     state.psych.call_type = "cold_call"
     assert "Do NOT reveal" in compile_disclosure_policy(state).budget_instruction

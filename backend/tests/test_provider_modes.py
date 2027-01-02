@@ -358,6 +358,8 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert "Give no commitment" in sys_inst
         assert "one immediate value judgment" in sys_inst
         assert "last corrected quote" in sys_inst
+        assert sys_inst.index("When a fee is quoted") < sys_inst.index("Tool check_buyer_deal_state")
+        assert "Skip budget disclaimers" in sys_inst
         assert "If asked about budget or pricing" not in sys_inst
         assert "drawing on one earlier detail" not in sys_inst
         assert "mandatory deal check takes priority" in sys_inst
