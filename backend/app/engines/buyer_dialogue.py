@@ -242,10 +242,55 @@ _FAREWELL = {
 }
 
 
+# Only remove a recognizable speed request from an affirmative opening.
+# Match the whole aside so a refusal, appointment or other condition survives.
+_YES = r"(?:haan|han|ha|ji|yes|sure|okay|हाँ|हां|जी)"
+_INVITE = r"(?:boliye|boliye ji|bataiye|bataye|batao|kahiye|poochiye|go ahead|बोलि(?:ए|ये)|बताइ(?:ए|ये)|कहिए|पूछिए)"
+_QUICK_INVITE = re.compile(
+    rf"^(?P<yes>{_YES}[, ]+)?(?:(?:bas|par|lekin|thoda|बस|पर|लेकिन|थोड़ा)\s+){{0,2}}"
+    rf"(?:jaldi(?: mein| se)?|जल्दी(?: में| से)?)\s+(?P<invite>{_INVITE})(?=[\s,.!?।]|$)", re.I,
+)
+_BUSY_PREFACE = re.compile(
+    rf"^(?:देखिए[, ]+)?(?:अभी )?(?:तो )?मैं (?:काम में )?(?:व्यस्त|जल्दी में) (?:हूँ|हूं)[।., ]+"
+    rf"(?:सीधे )?(?={_INVITE}(?:[\s,.!?।]|$))"
+)
+_HURRIED_ASIDE = re.compile(
+    rf"(?P<answer>(?:{_YES}[, ]+){{0,2}}{_INVITE}|{_YES})[, .!।]+"
+    r"(?:(?:bas|par|lekin|thoda|but|please|just|बस|पर|लेकिन|थोड़ा)\s+){0,3}"
+    r"(?:jaldi(?: mein| se)?(?: kariyega| kijiye| bataiye| boliye)?|"
+    r"जल्दी(?: में| से)?(?: करिएगा| कीजिएगा| कीजिए| बताइए| बोलिए)?|"
+    r"(?:(?:jyada|zyada) lamba mat \w+(?: toh)? )?"
+    r"(?:(?:main|abhi|thodi|thoda)\s+){0,3}(?:busy|jaldi mein) (?:hoon|hun)|"
+    r"(?:मैं )?(?:अभी )?(?:जल्दी में|व्यस्त|busy) (?:हूँ|हूं)|"
+    r"thoda (?:time|waqt) hai|(?:ज़्यादा|ज्यादा) टाइम नहीं है|"
+    r"make it quick|be quick|i['’]m (?:in a hurry|busy))"
+    r"(?:[, ]+(?:bas jaldi boliye|main (?:thodi )?busy hoon|busy हूँ))?[.!।]*", re.I,
+)
+
+
+def _unhurried_opening(raw: str) -> str:
+    text = raw.strip()
+    if len(text) > 160:
+        return raw
+    text = _BUSY_PREFACE.sub("", text, count=1)
+    text = _QUICK_INVITE.sub(r"\g<yes>\g<invite>", text, count=1)
+    if match := _HURRIED_ASIDE.fullmatch(text):
+        answer = match["answer"]
+        return answer + ("।" if "।" in text else ".")
+    return text
+
+
 def shape_reply(raw: str, scope: str, language: str) -> str:
     """Bound specific phone moves at thought boundaries. Never edit a callback."""
     if not scope:
         return raw
+    if scope == "unhurried_permission":
+        # Both normal and speculative speech pass through here before captions and TTS.
+        raw = _unhurried_opening(raw)
+        # Let a short, relevant "what's this about?" survive the generic sentence trim.
+        if re.search(r"(?:kis baare mein|kya baat hai|किस बारे में(?: है)?|क्या बात है|what[’\x27]s this about)[?.।]*$", raw, re.I):
+            return raw
+        scope = "permission"
     if scope == "farewell":
         if len(raw.split()) <= 12 and not re.search(r"[?？]", raw) and re.search(
             r"\b(?:goodbye|bye|take care|thanks|thank you)\b|धन्यवाद|நன்றி", raw, re.I
@@ -258,9 +303,9 @@ def shape_reply(raw: str, scope: str, language: str) -> str:
         if scope != "permission" or not tail:
             return raw
         if re.search(
-            r"(?:[0-9०-९₹]|मिनट|सेकंड|लेकिन|पर |अगर|नहीं|बस |बाद|कल|अभी|बजे|पहले|कॉल|फोन|"
+            r"(?:[0-9०-९₹]|मिनट|सेकंड|लेकिन|पर |अगर|नहीं|बस |बाद|कल|अभी|बजे|पहले|कॉल|फोन|जल्दी|"
             r"\b(?:one|two|five|ek|do|paanch|second|minutes?|time|lekin|magar|agar|par|but|if|"
-            r"unless|only|before|later|after|call|don't|no|not|nahi|kal|baad|abhi|pehle|busy)\b)",
+            r"unless|only|before|later|after|call|don't|no|not|nahi|kal|baad|abhi|pehle|busy|jaldi)\b)",
             " ".join(tail), re.I,
         ):
             return raw

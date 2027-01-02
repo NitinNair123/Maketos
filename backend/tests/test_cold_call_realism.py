@@ -8,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.api.live_webrtc import _build_live_buyer_system_instruction
 from app.database import init_db
+from app.engines.buyer_dialogue import shape_reply
 from app.engines.conversation_engine import prepare_fast_speaking_turn
 from app.engines.disclosure_barrier import compile_disclosure_policy
 from app.engines.generator_engine import (
@@ -95,11 +96,56 @@ def test_opening_courtesy_gets_one_local_direction_on_both_routes(lang, question
     state.provider_mode = "gemini_sarvam_voice"
     _, signals, backup, _ = prepare_fast_speaking_turn(state, [], question, phone_focus="permission")
     assert signals.buyer_move == "permission"
+    assert signals.reply_scope == ("permission" if availability == "limited" else "unhurried_permission")
     for prompt in (live, backup):
         assert expected in prompt.splitlines()[-1] and opposite not in prompt
     # A later scheduling question needs the requested day and time, not an opening acknowledgment.
     _, _, booking, _ = prepare_fast_speaking_turn(state, [], "Can I call you tomorrow at 5 pm?")
     assert expected not in booking
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("Haan, jaldi mein bataiye kya baat hai.", "Haan, bataiye kya baat hai."),
+    ("Haan, boliye, thoda time hai.", "Haan, boliye."),
+    ("Haan, boliye. Bas jaldi kariyega, main thodi busy hoon.", "Haan, boliye."),
+    ("Haan, boliye. Lekin main jaldi mein hoon, bas jaldi boliye.", "Haan, boliye."),
+    ("हाँ, बताइए। पर जल्दी में कीजिएगा।", "हाँ, बताइए।"),
+    ("हाँ, बताइए। थोड़ा जल्दी कीजिएगा, busy हूँ।", "हाँ, बताइए।"),
+    ("हाँ, लेकिन जल्दी बताइए।", "हाँ, बताइए।"),
+    ("देखिए, अभी तो मैं काम में व्यस्त हूँ। सीधे बताइये, क्या बात है।", "बताइये, क्या बात है।"),
+    ("हाँ, लेकिन जल्दी बताइए। किस बारे में है?", "हाँ, बताइए। किस बारे में है?"),
+    ("Yes, but make it quick.", "Yes."),
+])
+def test_unhurried_permission_removes_only_the_unearned_hurry(line, expected):
+    lang = "english" if line.startswith("Yes") else "hinglish"
+    assert shape_reply(line, "unhurried_permission", lang) == expected
+    assert shape_reply(line, "", lang) == line
+
+
+@pytest.mark.parametrize("line", [
+    "Haan, boliye. Kal 5 baje call karna.",
+    "अभी नहीं, कल बात करेंगे।",
+    "Haan, lekin sirf do minute hain.",
+    "No, please call later.",
+    "हाँ, बोलिए। लेकिन पहले फीस बताइए।",
+    "Haan, jaldi delivery hogi kya?",
+])
+def test_permission_cleanup_preserves_conditions_refusals_and_product_questions(line):
+    assert shape_reply(line, "unhurried_permission", "hinglish") == line
+
+
+def test_no_cleanup_for_limited_time_or_prior_buyer_statement():
+    state = _build_state()
+    state.psych.call_availability = "limited"
+    question = "Abhi do minute free hain?"
+    raw = "Haan, boliye. Bas jaldi kariyega."
+    _, sig, _, _ = prepare_fast_speaking_turn(state, [], question)
+    assert shape_reply(raw, sig.reply_scope, "hinglish") == raw
+    state.psych.call_availability = "available"
+    history = [{"role": "assistant", "content": "I am in a meeting."}]
+    _, sig, _, _ = prepare_fast_speaking_turn(state, history, question)
+    assert sig.reply_scope == "permission"
+    assert shape_reply(raw, sig.reply_scope, "hinglish") == raw
 
 
 def test_legacy_busy_mood_and_now_occupied_use_different_evidence():

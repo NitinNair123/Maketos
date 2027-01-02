@@ -474,16 +474,17 @@ def prepare_fast_speaking_turn(
     sync_signals.ignored_buyer_question = move.ignored
     prior_friction = state.psych.conversational_friction
     state = evaluate_pricing_and_gates(state, sync_signals)
+    at_pickup = not context.situation and (
+        not prior_user_msgs or (len(prior_user_msgs) == 1 and move.kind == "permission")
+    )
     if move.kind == "exit" and sync_signals.final_farewell and not state.psych.should_hangup_gate:
         sync_signals.reply_scope = "farewell"
     elif state.psych.deal_outcome == "in_progress" and state.psych.language_style in {"english", "hindi", "hinglish"}:
         if move.kind == "permission":
-            sync_signals.reply_scope = "permission"
+            unhurried = at_pickup and state.psych.call_availability != "limited"
+            sync_signals.reply_scope = "unhurried_permission" if unhurried else "permission"
         elif context.situation and move.kind in ("answer", "absorb", "pushback"):
             sync_signals.reply_scope = "short_answer" if move.kind == "answer" else move.kind
-    at_pickup = not context.situation and (
-        not prior_user_msgs or (len(prior_user_msgs) == 1 and move.kind == "permission")
-    )
     sanitized = compile_disclosure_policy(
         state,
         caller_utterance=rep_transcript,
