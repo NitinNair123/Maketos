@@ -7,6 +7,7 @@ from app.config import settings
 from app.engines.languages import get_language_spec
 from app.engines.spoken_brief import ENQUIRY_PREFIX, ENQUIRY_SUFFIX, STUDY_CONCERN, SUPPORT_CONCERN
 from app.models.domain import (
+    CallAvailability,
     CustomerPublicIdentity,
     CustomerWorldState,
     DecisionAuthorityProfile,
@@ -203,8 +204,8 @@ ARCHETYPES = {
         "convertibility": "hard_convertible",
     },
     "busy_impatient_pro": {
-        "personality": ["blunt", "time-pressed", "decisive"],
-        "speaking_style": "fast, clipped executive tone that cuts off rambling and demands the point",
+        "personality": ["blunt", "concise", "decisive"],
+        "speaking_style": "direct and economical, cuts in if the caller rambles",
         "orientation": "quality_conscious",
         "disclosure": "guarded",
         "expected_mult": 0.88,
@@ -313,14 +314,33 @@ _FINANCE_KEYWORDS_RE = re.compile(
     re.I,
 )
 
+# A setting adds texture without imposing a second, conflicting time limit.
 _COLD_CALL_DAILY_CONTEXTS = (
-    "Stepping out for lunch. Can spare a moment if the call is relevant.",
-    "Waiting for a delivery. You picked up because you thought it was the courier.",
-    "In the middle of an errand. Speak briefly if the caller gets to the point.",
-    "On the way home, stopped in a noisy parking lot.",
-    "Checking messages during a short break. You have a couple of minutes.",
-    "At home between tasks. No particular rush, but you weren't expecting this call.",
+    "At home with a cup of tea.",
+    "Sitting at a desk with the phone beside you.",
+    "Looking through messages on the sofa.",
+    "By the window at home.",
+    "At a table with a notebook open.",
+    "Listening to the radio at home.",
 )
+
+
+def choose_call_availability(
+    call_type: Literal["cold_call", "warm_inbound", "followup"], rng: random.Random,
+) -> CallAvailability:
+    """Sample attention at pickup independently of personality and buying intent."""
+    # Percentages of calls with limited time and with a momentary distraction.
+    limited, distracted = {
+        "cold_call": (15, 15),
+        "warm_inbound": (7, 10),
+        "followup": (4, 6),
+    }[call_type]
+    roll = rng.randrange(100)
+    if roll < limited:
+        return "limited"
+    if roll < limited + distracted:
+        return "distracted"
+    return "available"
 
 
 def native_voice_name(gender: str) -> str:
@@ -391,7 +411,7 @@ def _build_persona_self_memory(
             buying_for=f"{child_desc} preparing for competitive exams",
             current_situation=f"School marks are fine (~85%). In {city} the mock test result hardly changes ({mock_pct}).",
             specific_pain_point=STUDY_CONCERN,
-            daily_context=f"Busy workdays (9:30 AM-6:30 PM) as {profession}; I mostly get to check how my child is doing in the evenings and on weekends.",
+            daily_context=f"Workdays (9:30 AM-6:30 PM) as {profession}; I mostly get to check how my child is doing in the evenings and on weekends.",
             family_or_team_context=(
                 f"Household in {city}; usually discuss major fee commitments with my {stakeholder}."
                 if stakeholder != "self"
@@ -407,7 +427,7 @@ def _build_persona_self_memory(
             buying_for=f"My {team_size}-person team at our {city}-based business",
             current_situation=f"Managing {monthly_vol} across spreadsheets, WhatsApp groups, and disconnected legacy tools.",
             specific_pain_point="Manual follow-ups and broken sync cause weekly reporting delays and missed revenue/stockouts.",
-            daily_context=f"Back-to-back internal reviews and ops meetings 10 AM-7 PM as {profession}.",
+            daily_context=f"Regular work hours for reviews and operations 10 AM-7 PM as {profession}.",
             family_or_team_context=(
                 f"Coordinate closely with {stakeholder}, who requires clear ROI, SLA terms, and low migration disruption."
                 if stakeholder != "self"
@@ -422,7 +442,7 @@ def _build_persona_self_memory(
             buying_for="Myself and immediate family financial planning",
             current_situation=f"Working as {profession} in {city}, reviewing options for a {horizon}.",
             specific_pain_point="Hidden charges, fine-print exclusions, and agents who disappear once the policy/plan is sold.",
-            daily_context="Busy weekday office hours 9:30 AM-7 PM; prefer concise numbers and written terms.",
+            daily_context="Weekday office hours 9:30 AM-7 PM; prefer concise numbers and written terms.",
             family_or_team_context=(
                 f"Based in {city}; review major financial commitments with my {stakeholder}."
                 if stakeholder != "self"
@@ -439,7 +459,7 @@ def _build_persona_self_memory(
         buying_for="Myself",
         current_situation=f"Working full-time as {profession} in {city}, focused on {goal}.",
         specific_pain_point="Previously paid for generic programs and dropped off after 3 weeks because nobody followed up.",
-        daily_context="Packed 9:30 AM-7:30 PM weekday schedule; can realistically spare 45 minutes mornings or weekends.",
+        daily_context="Weekday schedule 9:30 AM-7:30 PM; can realistically spare 45 minutes mornings or weekends.",
         family_or_team_context=(
             f"Living in {city}; usually run larger personal spends past my {stakeholder}."
             if stakeholder != "self"
@@ -778,9 +798,10 @@ def generate_customer_world_state(
             call_type=call_type,
             verbosity=verbosity,  # type: ignore[arg-type]
             directness=rng.choice(["direct", "indirect_polite"]),  # type: ignore[arg-type]
-            initial_mood=rng.choice(["cautious", "slightly_rushed", "skeptical", "focused"]),
+            initial_mood=rng.choice(["cautious", "curious", "skeptical", "focused"]),
             # Keep the conversational style stable across reconnects and provider changes.
             response_style=rng.choice(["practical", "reflective", "reserved", "inquisitive"]),
+            call_availability=choose_call_availability(call_type, rng),
             current_emotion="guarded",
             trust_score=initial_trust,
             patience_score=initial_patience,

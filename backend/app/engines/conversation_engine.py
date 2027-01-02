@@ -482,6 +482,10 @@ def prepare_fast_speaking_turn(
     sanitized = compile_disclosure_policy(
         state,
         caller_utterance=rep_transcript,
+        # Let what the buyer actually said take over after the opening.
+        at_pickup=not context.situation and (
+            not prior_user_msgs or (len(prior_user_msgs) == 1 and move.kind == "permission")
+        ),
         current_rep_offer=sync_signals.offered_price,
         relationship_memory=relationship_memory,
         interrupted_this_turn=interrupted_customer,
@@ -540,13 +544,11 @@ def prepare_fast_speaking_turn(
             system_prompt += "\n" + situation_prompt(context.situation)
         if move.kind in ("evaluate", "pending", "review", "react"):
             system_prompt += "\n" + conversation_guidance(context, shared_document_context or "")
-        if move.kind == "permission" and not context.situation:
-            if state.psych.archetype_key == "busy_impatient_pro" or state.psych.initial_mood == "slightly_rushed":
-                system_prompt += "\nYou have limited time. Say how much time you can spare without explaining why."
-            elif state.psych.call_type == "cold_call" and state.psych.archetype_key == "hostile_cold_call":
-                system_prompt += "\nYou dislike unsolicited calls. Be curt without inventing a scheduling conflict."
-            else:
-                system_prompt += "\nYou are available. A normal acknowledgment is enough. No time limit or backstory."
+        if (
+            move.kind == "permission" and not context.situation
+            and state.psych.call_type == "cold_call" and state.psych.archetype_key == "hostile_cold_call"
+        ):
+            system_prompt += "\nYou dislike unsolicited calls. Be curt without inventing a scheduling conflict."
         if move.kind not in ("exit", "schedule", "permission"):
             if prior_friction and move.kind == "absorb" and state.psych.conversational_friction < prior_friction:
                 system_prompt += "\nLet the tension ease. Acknowledge the specific answer briefly. Do not repeat the objection or instantly turn enthusiastic."

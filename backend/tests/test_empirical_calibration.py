@@ -87,7 +87,7 @@ def test_monologue_threshold_and_prompt_version():
     long_monologue = " ".join(["benefit"] * (thresh + 4))
     res = heuristic_rubric_fallback(long_monologue, state)
     assert "pitched_features_without_listening" in res["tags"]
-    assert PROMPT_SUITE_VERSION == "v3.2.5-live-reconnect"
+    assert PROMPT_SUITE_VERSION == "v3.2.6-call-availability"
     assert "CHRONOLOGY & GROUNDING RULE" in COACHING_DEBRIEF_SYSTEM_TEMPLATE
 
 

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import random
 import time
 from datetime import datetime, timezone
 from typing import Literal
@@ -71,7 +72,11 @@ from app.engines.conversation_engine import (
     run_slow_rubric_update,
     sanitize_streamed_chunk,
 )
-from app.engines.generator_engine import filter_lead_card_for_trainee, generate_customer_world_state
+from app.engines.generator_engine import (
+    choose_call_availability,
+    filter_lead_card_for_trainee,
+    generate_customer_world_state,
+)
 from app.engines.languages import LanguageKey, pickup
 from app.engines.llm_client import llm_router
 from app.engines.offer_parser import SyncTurnSignals
@@ -1960,6 +1965,11 @@ async def start_followup_session(
         customer.pipeline_stage = "followup"
 
         # Reset call-level patience & outcome for the fresh call while preserving trust, value, claims, self_memory & pinned voice!
+        world_state.psych.call_availability = choose_call_availability("followup", random.Random())
+        if world_state.self_memory.usual_schedule:
+            # The place they answered the first cold call is not a permanent fact.
+            world_state.self_memory.daily_context = world_state.self_memory.usual_schedule
+            world_state.self_memory.usual_schedule = ""
         world_state.psych.patience_score = max(55, min(80, world_state.psych.patience_score + 25))
         world_state.psych.should_hangup_gate = False
         world_state.psych.deal_outcome = "in_progress"

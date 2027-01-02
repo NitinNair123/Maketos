@@ -125,6 +125,12 @@ async def test_cross_call_followup_preserves_customer_voice_and_memory(monkeypat
         assert end1.status_code == 200
         assert "persona_self_memory" in end1.json()["behind_the_curtain"]
 
+        # Availability belongs to the new call. Keep the same voice and memories.
+        def next_pickup(kind, rng):
+            assert kind == "followup"
+            return "distracted"
+
+        monkeypatch.setattr("app.api.sessions.choose_call_availability", next_pickup)
         # Start Call 2 (Follow-Up, 3 days later, 0 voice credits)
         fu = await client.post(
             f"/api/sessions/{sid1}/followup",
@@ -151,6 +157,7 @@ async def test_cross_call_followup_preserves_customer_voice_and_memory(monkeypat
             cust = await db.get(Customer, s2_row.customer_id)
             assert cust is not None
             assert len(cust.relationship_memory_json) == 1
+            assert cust.world_state_json["psych"]["call_availability"] == "distracted"
 
         get2 = await client.get(f"/api/sessions/{sid2}")
         assert get2.status_code == 200

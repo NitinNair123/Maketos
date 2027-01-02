@@ -8,7 +8,24 @@ import re
 from app.engines.calibration import get_friction_anchors
 from app.engines.languages import get_language_spec
 from app.engines.spoken_brief import concern_cue, enquiry_cue
-from app.models.domain import CustomerWorldState, SanitizedSpeakerPromptState
+from app.models.domain import CallAvailability, CustomerWorldState, SanitizedSpeakerPromptState
+
+
+_PICKUP_CUES: dict[CallAvailability, str] = {
+    "available": (
+        "You are available. Take the call at a normal pace. If asked for a minute, "
+        "just acknowledge or ask who it is if unclear. No time limit or demand for speed."
+    ),
+    "distracted": (
+        "You were looking at something else. Take a beat to tune in, then listen normally. "
+        "You have time. Leave the distraction unspoken."
+    ),
+    "limited": (
+        "You want to get back to what you paused. Listen for the point in a relaxed voice. "
+        "Keep it brief. Only if relevant, hint at the constraint once, in passing. "
+        "Let an interesting detail hold your attention."
+    ),
+}
 
 
 def _safe_prompt_text(text: str, max_len: int = 220) -> str:
@@ -24,7 +41,7 @@ def _qualitative_patience_cue(patience_score: int) -> str:
     if patience_score < 25:
         return "visibly irritated and close to hanging up"
     if patience_score < 45:
-        return "short on time and easily annoyed by fluff"
+        return "quick to lose interest in vague claims"
     if patience_score < 70:
         return "measured and attentive if kept relevant"
     return "patient and willing to hear details"
@@ -39,6 +56,7 @@ def compile_disclosure_policy(
     customer_interrupted_trainee: bool = False,
     shared_document_context: str = "",
     caller_utterance: str = "",
+    at_pickup: bool = True,
 ) -> SanitizedSpeakerPromptState:
     identity = state.identity
     self_mem = state.self_memory
@@ -87,10 +105,11 @@ def compile_disclosure_policy(
         mem_parts.append(f"Current situation: {_safe_prompt_text(self_mem.current_situation, 180)}")
     if self_mem.specific_pain_point:
         mem_parts.append(f"Main pain point: {_safe_prompt_text(concern_cue(self_mem.specific_pain_point), 180)}")
-    if self_mem.daily_context:
-        mem_parts.append(f"Daily schedule: {_safe_prompt_text(self_mem.daily_context, 160)}")
-    if self_mem.usual_schedule:
-        mem_parts.append(f"Usual routine, separate from right now: {_safe_prompt_text(self_mem.usual_schedule, 160)}")
+    routine = self_mem.usual_schedule or self_mem.daily_context
+    if routine:
+        mem_parts.append(f"Usual routine, separate from right now: {_safe_prompt_text(routine, 160)}")
+    if at_pickup and self_mem.usual_schedule and not relationship_memory:
+        mem_parts.append(f"Private setting: {_safe_prompt_text(self_mem.daily_context, 160)}")
     if self_mem.family_or_team_context:
         mem_parts.append(f"Family/team context: {_safe_prompt_text(self_mem.family_or_team_context, 160)}")
     if self_mem.current_alternative_used:
@@ -124,7 +143,7 @@ def compile_disclosure_policy(
         len_directive += " Soften refusals without implying consent. Polite interest is not commitment."
     if not relationship_memory and not psych.conviction_flags.trainee_turns_completed:
         len_directive += {
-            "slightly_rushed": " You have little time. Don't invent a reason.",
+            "curious": " Give an interesting detail a chance to draw you in.",
             "focused": " Listen for the purpose before volunteering anything.",
             "skeptical": " Reserve judgment until you hear something specific.",
             "cautious": " Establish who is calling before revealing personal details.",
@@ -134,7 +153,11 @@ def compile_disclosure_policy(
     # The phone speaker was repeating example objections verbatim, even
     # after the caller had already answered them. Use the buyer's own facts.
     phone = state.provider_mode == "gemini_sarvam_voice" and psych.language_style in {"hindi", "hinglish"}
-    if anchors and not is_cold_call_opening and not phone and not native_voice:
+    # The executive examples invent meetings and countdowns regardless of this call.
+    if (
+        anchors and psych.archetype_key != "busy_impatient_pro"
+        and not is_cold_call_opening and not phone and not native_voice
+    ):
         quoted = " | ".join(f'"{a}"' for a in anchors)
         anchor_cue = f" Natural friction style anchors (adapt freely, never repeat verbatim): {quoted}."
     communication_rules = (
@@ -147,12 +170,19 @@ def compile_disclosure_policy(
         communication_rules += (
             " UNSOLICITED COLD CALL: You did NOT request this call and do NOT know the caller's product until they tell you. "
             "NEVER say their product name before they do. Decide whether to hear them out based on the introduction. "
-            "Being cautious does not mean being busy. Do not invent a meeting or errand."
+            "Stay curious or wary according to the introduction."
         )
     if psych.trust_score < 30 or psych.patience_score < 45:
         communication_rules += (
             " You are annoyed/guarded right now: DO NOT indulge off-topic trivia, directions, or general chat"
             " — shut it down in <=12 words and demand they get to the point or end the call."
+        )
+
+    if at_pickup:
+        communication_rules += (
+            f" At pickup: {_PICKUP_CUES[psych.call_availability]} "
+            "A request for a minute is a courtesy. Never echo the duration, invent a deadline "
+            "or order the caller to hurry. Respect any later change you already stated."
         )
 
     # 3. Sanitized Budget Instruction (NEVER leaks true_budget / hard_budget_cap / reservation_price

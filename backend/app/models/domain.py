@@ -114,6 +114,9 @@ class ConvictionFlags(BaseModel):
     trainee_turns_completed: int = 0
 
 
+CallAvailability = Literal["available", "distracted", "limited"]
+
+
 class DynamicPsychologicalState(BaseModel):
     archetype_key: str
     permanent_personality: list[str]
@@ -142,6 +145,8 @@ class DynamicPsychologicalState(BaseModel):
     verbosity: Literal["blunt_short", "moderate", "talkative"] = "blunt_short"
     directness: Literal["direct", "indirect_polite"] = "direct"
     response_style: Literal["practical", "reflective", "reserved", "inquisitive"] = "practical"
+    # One draw per call, shared by snapshots, reconnects and both speakers.
+    call_availability: CallAvailability = "available"
     initial_mood: str = "cautious"
     current_emotion: str = "guarded"
     trust_score: int = Field(default=42, ge=0, le=100)

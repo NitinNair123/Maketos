@@ -1,11 +1,20 @@
 """Tests for cold-call realism across world generation, greetings, disclosure barrier, and sessions API."""
 
+from collections import Counter
+from unittest.mock import Mock
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.api.live_webrtc import _build_live_buyer_system_instruction
 from app.database import init_db
+from app.engines.conversation_engine import prepare_fast_speaking_turn
 from app.engines.disclosure_barrier import compile_disclosure_policy
-from app.engines.generator_engine import _COLD_CALL_DAILY_CONTEXTS, generate_customer_world_state
+from app.engines.generator_engine import (
+    _COLD_CALL_DAILY_CONTEXTS,
+    choose_call_availability,
+    generate_customer_world_state,
+)
 from app.engines.languages import LANGUAGE_KEYS, get_opening_greeting
 from app.engines.playbooks import FLAGSHIP_JEE_PLAYBOOK
 from app.main import app
@@ -24,6 +33,65 @@ def _build_state(call_type: str = "cold_call", archetype_override: str = "qualit
         seed=seed,
         call_type=call_type,  # type: ignore[arg-type]
     )
+
+
+@pytest.mark.parametrize("kind,limited,distracted", [
+    ("cold_call", 15, 15), ("warm_inbound", 7, 10), ("followup", 4, 6),
+])
+def test_availability_weights_each_use_one_draw(kind, limited, distracted):
+    rng = Mock()
+    rng.randrange.side_effect = range(100)
+    counts = Counter(choose_call_availability(kind, rng) for _ in range(100))
+    assert counts == {"limited": limited, "distracted": distracted, "available": 100 - limited - distracted}
+    rng.randrange.assert_called_with(100)
+
+
+@pytest.mark.parametrize("call_type", ["cold_call", "warm_inbound"])
+def test_pickup_varies_even_for_the_same_skeptic(call_type):
+    buyers = [_build_state(call_type, seed=seed) for seed in range(200)]
+    counts = Counter(b.psych.call_availability for b in buyers)
+    assert 0 < counts["limited"] < 50
+    assert 0 < counts["distracted"] < 50
+    assert counts["available"] > 120
+    assert all(b.psych.initial_mood != "slightly_rushed" for b in buyers)
+
+
+@pytest.mark.parametrize("availability,signal", [
+    ("available", "You are available"),
+    ("distracted", "Take a beat"),
+    ("limited", "hint at the constraint once"),
+])
+def test_time_pressure_is_shared_across_reconnect_and_fallback(availability, signal):
+    state = _build_state("warm_inbound", "busy_impatient_pro")
+    state.psych.call_availability = availability
+    state.psych.patience_score = 40
+    state.provider_mode = "gemini_live_webrtc"
+    live = _build_live_buyer_system_instruction(state, [], "Hello?")
+    restored = type(state).model_validate_json(state.model_dump_json())
+    assert restored.psych.call_availability == availability
+    assert _build_live_buyer_system_instruction(restored, [], "Hello?") == live
+    restored.provider_mode = "gemini_sarvam_voice"
+    _, _, backup, _ = prepare_fast_speaking_turn(restored, [], "Do you have a minute?")
+    for prompt in (live, backup):
+        assert signal in prompt
+        assert "short on time" not in prompt
+        assert "Say how much time" not in prompt
+        assert "time-pressed" not in prompt
+
+
+def test_legacy_busy_mood_and_now_occupied_use_different_evidence():
+    state = _build_state("warm_inbound", "busy_impatient_pro")
+    old = state.model_dump()
+    del old["psych"]["call_availability"]
+    old["psych"]["initial_mood"] = "slightly_rushed"
+    restored = type(state).model_validate(old)
+    _, _, prompt, _ = prepare_fast_speaking_turn(restored, [], "Do you have a minute?")
+    assert "You are available" in prompt and "You have little time" not in prompt
+    assert "meeting mein jaa" not in prompt
+    history = [{"role": "assistant", "content": "I'm in a meeting."}]
+    _, _, prompt, _ = prepare_fast_speaking_turn(restored, history, "Can we talk now?")
+    assert "At pickup:" not in prompt
+    assert "occupied" in prompt
 
 
 def test_cold_call_world_state_unsolicited_and_guarded():
