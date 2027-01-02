@@ -416,7 +416,12 @@ async def test_live_webrtc_bootstrap_live1_and_duplex1_mocked(monkeypatch):
         assert duplex_json["store"] is False
         assert "audio_config" not in duplex_json["generation_config"]
         assert duplex_json["input_mode"] == "silent"
-        assert "this is Anil" in duplex_json["input"][0]["text"]
+        intro, dialogue = duplex_json["input"][0]["text"].split("\n", 1)
+        assert "same phone call between you and me" in intro
+        quotes = json.loads(dialogue)
+        assert set(quotes[0]) == {"You said"}
+        assert quotes[-1] == {"I said": "Namaste, this is Anil from the training team."}
+        assert "Address them directly" in duplex_json["system_instruction"]
         assert "Skip greetings" in duplex_json["system_instruction"]
         assert duplex_json["generation_config"]["thinking_level"] == "low"
         assert duplex_json["generation_config"]["speech_config"][0]["language"] == "en-US"

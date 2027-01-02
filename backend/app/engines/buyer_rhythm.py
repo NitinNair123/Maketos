@@ -134,7 +134,9 @@ def resume_direction(history: list[dict]) -> str:
     """Restore unresolved subjects even when the raw turns have left the context window."""
     exchange = replay(history, "")
     lines = [
-        "Continue the same call. Skip greetings and pick up where you left off.",
+        "Continue the same call. Skip greetings. You are speaking to the same person. "
+        "Address them directly. In the quoted history, 'I said' belongs to the person you hear now "
+        "and 'You said' is your own earlier speech.",
         "If asked what the caller said, give just the requested fact or admit you missed it, then stop. "
         "Hold unanswered concerns for a relevant turn. Never append the same objection to each answer.",
     ]
